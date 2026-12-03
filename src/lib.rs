@@ -1,0 +1,687 @@
+//! fastsecrets: the front door. `get` (a read-only, fast reader for the age-encrypted
+//! secrets store) and `run` (a command with secrets from it, runcmd.rs, DESIGN section 8)
+//! are answered here; every other command is handed to the bash side (handoff.rs,
+//! DESIGN section 9). DESIGN.md is the contract; `libexec/fastsecrets/fastsecrets-get`
+//! `_from_store` is the behavior oracle.
+
+// The tests make X25519 keys and recipients, which age 0.13 marks deprecated for new keys.
+#![cfg_attr(test, allow(deprecated))]
+
+/// `eprintln!`, `eprint!`, `println!` and `print!` panic when the write fails, and the
+/// release profile aborts on a panic: a caller that closed its end of stderr or stdout
+/// would get SIGABRT and a crash report where the contract says exit 0, 1 or 2. These
+/// write the same bytes and ignore a failed write.
+macro_rules! errln {
+    ($($a:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($a)*);
+    }};
+}
+macro_rules! err {
+    ($($a:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stderr(), $($a)*);
+    }};
+}
+macro_rules! outln {
+    ($($a:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($a)*);
+    }};
+}
+macro_rules! out {
+    ($($a:tt)*) => {{
+        use std::io::Write as _;
+        let _ = write!(std::io::stdout(), $($a)*);
+    }};
+}
+
+pub mod armor;
+pub mod audit;
+pub mod bech32;
+pub mod decrypt;
+pub mod handoff;
+pub mod index;
+pub mod keyfile;
+pub mod mask;
+pub mod p256tag;
+pub mod runcmd;
+#[cfg(target_os = "macos")]
+pub mod se_macos;
+pub mod store;
+pub mod trace;
+pub mod util;
+#[cfg(test)]
+mod kat;
+#[cfg(test)]
+mod testutil;
+
+use std::cell::RefCell;
+use std::ffi::OsString;
+use std::io::Write;
+use std::os::fd::FromRawFd;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::time::{Duration, Instant};
+
+use zeroize::Zeroizing;
+
+use decrypt::{Decrypter, Outcome, ScopeResult};
+use store::Answer;
+use util::env_nonempty;
+
+const USAGE: &str = "usage: fastsecrets get NAME [NAME ...] [--deadline-ms N]
+       fastsecrets run [options] SPEC... -- COMMAND [ARG...]   (see: fastsecrets run --help)
+
+Read-only, fast reader for the age-encrypted secrets store. Every other command:
+fastsecrets help
+
+  get NAME          print the value with no trailing newline
+  get NAME1 NAME2   print NAME=value lines, in the order given; all or nothing
+  get NAME --copy   put one on the clipboard instead, cleared after 30 s (handed to
+                    the helper scripts, like every command but get and run)
+  --deadline-ms N   give up (exit 1, print nothing) if output has not started after N ms
+  -h, --help        this help
+  -V, --version     version
+
+exit status:
+  0  found
+  1  missing, empty, expired, unreadable, defined in more than one readable scope, or
+     the identity file holds a key type this tool cannot use (it then reads nothing)
+  2  usage error (including an invalid NAME)
+
+environment (empty means unset):
+  SECRETS_DIR        default $HOME/.config/fastsecrets
+  AGE_KEY            default $HOME/.config/age/key.txt
+  SECRETS_STATE_DIR  default ${XDG_STATE_HOME:-$HOME/.local/state}/fastsecrets
+  SECRETS_FAST_AGE   absolute path of an age binary to hand files to when the identity
+                     file holds a key type this tool cannot use; unset: such a read fails.
+                     PATH is never searched; the binary runs with PATH set to its own
+                     directory, so a plugin it needs must sit next to it
+";
+
+pub struct Config {
+    pub secrets_dir: PathBuf,
+    pub age_key: PathBuf,
+    pub state_dir: PathBuf,
+}
+
+impl Config {
+    /// Bash `${VAR:-default}` for every variable.
+    pub fn from_env() -> Config {
+        let home = std::env::var_os("HOME").unwrap_or_default().into_vec();
+        let with_home = |suffix: &str| PathBuf::from(OsString::from_vec([home.as_slice(), suffix.as_bytes()].concat()));
+        let state_base = env_nonempty("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| with_home("/.local/state"));
+        Config {
+            secrets_dir: env_nonempty("SECRETS_DIR").map(PathBuf::from).unwrap_or_else(|| with_home("/.config/fastsecrets")),
+            age_key: env_nonempty("AGE_KEY").map(PathBuf::from).unwrap_or_else(|| with_home("/.config/age/key.txt")),
+            state_dir: env_nonempty("SECRETS_STATE_DIR").map(PathBuf::from).unwrap_or_else(|| {
+                let mut p = state_base.into_os_string();
+                p.push("/fastsecrets");
+                PathBuf::from(p)
+            }),
+        }
+    }
+}
+
+// ---- watchdog -----------------------------------------------------------------------
+
+const ARMED: u8 = 0;
+const DISARMED: u8 = 1;
+const FIRED: u8 = 2;
+static WATCHDOG: AtomicU8 = AtomicU8::new(ARMED);
+
+fn arm_watchdog(ms: u64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(ms));
+        if WATCHDOG.compare_exchange(ARMED, FIRED, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            let _ = std::io::stderr().write_all(b"fastsecrets get: deadline exceeded\n");
+            // SAFETY: immediate exit; nothing has been written to stdout.
+            unsafe { libc::_exit(1) };
+        }
+    });
+}
+
+/// Called before any output. If the watchdog already fired, it is exiting the process:
+/// wait for that instead of printing.
+fn disarm_watchdog() {
+    if WATCHDOG.compare_exchange(ARMED, DISARMED, Ordering::SeqCst, Ordering::SeqCst).is_err()
+        && WATCHDOG.load(Ordering::SeqCst) == FIRED
+    {
+        loop {
+            std::thread::park();
+        }
+    }
+}
+
+// ---- process hygiene ----------------------------------------------------------------
+
+/// Set by the binary's pre-main constructor (main.rs) when fd 1 was closed at exec.
+pub static STDOUT_CLOSED_AT_EXEC: AtomicBool = AtomicBool::new(false);
+
+/// Set by the binary's pre-main constructor when SIGPIPE was already ignored at exec. The
+/// Rust runtime then ignores it for this process; `run` hands the command what the caller had.
+pub static SIGPIPE_IGNORED_AT_EXEC: AtomicBool = AtomicBool::new(false);
+
+/// macOS: the caller's own `__CF_USER_TEXT_ENCODING=...` entry, set by the pre-main
+/// constructor (it points into the environment block from exec, which lives as long as
+/// the process). Null when the caller had none: CoreFoundation then added the variable to
+/// this process, and `run` does not pass it on.
+pub static CF_ENCODING_AT_EXEC: std::sync::atomic::AtomicPtr<std::os::raw::c_char> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+pub const CF_ENCODING_VAR: &[u8] = b"__CF_USER_TEXT_ENCODING=";
+
+/// What the caller had, so `run` can hand it back to the command it starts.
+pub(crate) struct CallerLimits {
+    pub umask: libc::mode_t,
+    /// The soft core limit, when it could be read.
+    pub core: Option<libc::rlim_t>,
+}
+
+pub(crate) fn harden_process() -> CallerLimits {
+    // SAFETY: plain syscalls on this process.
+    unsafe {
+        let umask = libc::umask(0o077);
+        let mut core = None;
+        let mut rl = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        if libc::getrlimit(libc::RLIMIT_CORE, &mut rl) == 0 {
+            core = Some(rl.rlim_cur);
+            rl.rlim_cur = 0;
+            libc::setrlimit(libc::RLIMIT_CORE, &rl);
+        }
+        CallerLimits { umask, core }
+    }
+}
+
+// ---- CLI ----------------------------------------------------------------------------
+
+enum Parsed {
+    Exit(i32),
+    Get { names: Vec<Vec<u8>>, deadline_ms: Option<u64> },
+}
+
+fn usage_error(msg: &str) -> Parsed {
+    errln!("fastsecrets: {msg}");
+    err!("{USAGE}");
+    Parsed::Exit(2)
+}
+
+fn parse_args(args: &[OsString]) -> Parsed {
+    let mut names = Vec::new();
+    let mut deadline_ms = None;
+    let mut seen_get = false;
+    let mut it = args.iter().skip(1);
+    while let Some(a) = it.next() {
+        let b = a.as_bytes();
+        match b {
+            b"-h" | b"--help" => {
+                out!("{USAGE}");
+                return Parsed::Exit(0);
+            }
+            b"-V" | b"--version" => {
+                outln!("fastsecrets {}", env!("CARGO_PKG_VERSION"));
+                return Parsed::Exit(0);
+            }
+            _ => {}
+        }
+        let deadline_val = if b == b"--deadline-ms" {
+            Some(it.next().map(|v| v.as_bytes().to_vec()).unwrap_or_default())
+        } else {
+            b.strip_prefix(b"--deadline-ms=").map(|v| v.to_vec())
+        };
+        if let Some(v) = deadline_val {
+            match std::str::from_utf8(&v).ok().filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())).and_then(|s| s.parse::<u64>().ok()) {
+                Some(n) => deadline_ms = Some(n),
+                None => return usage_error("--deadline-ms needs a whole number of milliseconds"),
+            }
+            continue;
+        }
+        if b.starts_with(b"-") {
+            return usage_error(&format!("unknown option: {}", a.to_string_lossy()));
+        }
+        if !seen_get {
+            if b != b"get" {
+                return usage_error(&format!("unknown command: {}", a.to_string_lossy()));
+            }
+            seen_get = true;
+            continue;
+        }
+        names.push(b.to_vec());
+    }
+    if !seen_get || names.is_empty() {
+        return usage_error("expected: get NAME [NAME ...]");
+    }
+    Parsed::Get { names, deadline_ms }
+}
+
+// ---- reading ------------------------------------------------------------------------
+
+struct Scope {
+    file: OsString,
+    label: String,
+    /// None when reading the file failed.
+    bytes: Option<Vec<u8>>,
+}
+
+struct Ctx<'a> {
+    cfg: &'a Config,
+    dec: Decrypter<'a>,
+    scopes: Vec<Scope>,
+    names: &'a [Vec<u8>],
+    now: i64,
+    /// Set when a scope could not be decided and nothing may be answered (fail closed).
+    refused: RefCell<Option<String>>,
+}
+
+impl Ctx<'_> {
+    fn decrypt(&self, s: &Scope) -> ScopeResult {
+        let r = match &s.bytes {
+            Some(b) => self.dec.decrypt(b),
+            None => ScopeResult { outcome: Outcome::Unreadable, clean: false, undecided: None, delegated: false, ms: 0.0 },
+        };
+        if let Some(why) = &r.undecided {
+            let what = match &r.outcome {
+                Outcome::Refused(_) => "refused",
+                _ if r.delegated => "delegated",
+                _ => "unreadable",
+            };
+            audit::fast(&self.cfg.state_dir, &format!("{what} {}: {why}", s.label), r.ms, self.names);
+        }
+        if let Outcome::Refused(why) = &r.outcome {
+            self.refused.borrow_mut().get_or_insert_with(|| format!("scope {}: {why}", s.label));
+        }
+        r
+    }
+
+    /// Warm read from a valid index. None means "do a full scan instead".
+    fn warm(&self, body: &index::Body) -> Option<Vec<Answer>> {
+        let mut plains: Vec<(usize, Zeroizing<Vec<u8>>)> = Vec::new();
+        let mut answers = Vec::with_capacity(self.names.len());
+        for name in self.names {
+            let hits = index::lookup(body, name);
+            let ans = match hits.len() {
+                0 => Answer::Missing { readable: body.len() },
+                1 => {
+                    let i = self.scopes.iter().position(|s| s.file.as_bytes() == hits[0])?;
+                    if !plains.iter().any(|(j, _)| *j == i) {
+                        match self.decrypt(&self.scopes[i]).outcome {
+                            Outcome::Plain(mut p) => {
+                                store::strip_nul(&mut p);
+                                plains.push((i, p));
+                            }
+                            _ => return None,
+                        }
+                    }
+                    let plain = &plains.iter().find(|(j, _)| *j == i)?.1;
+                    store::find_value(plain, name)?;
+                    store::resolve(name, &[(self.scopes[i].label.as_str(), &plain[..])], self.now)
+                }
+                _ => Answer::Duplicate(
+                    hits.iter()
+                        .filter_map(|h| self.scopes.iter().find(|s| s.file.as_bytes() == *h))
+                        .map(|s| s.label.clone())
+                        .collect(),
+                ),
+            };
+            answers.push(ans);
+        }
+        Some(answers)
+    }
+
+    /// Full scan of every scope. Returns the answers and, when every scope either
+    /// decrypted cleanly or definitively was not ours, the index body to cache.
+    fn full(&self) -> (Vec<Answer>, Option<index::Body>) {
+        let mut readable: Vec<(&Scope, Zeroizing<Vec<u8>>)> = Vec::new();
+        let mut all_clean = true;
+        for s in &self.scopes {
+            let r = self.decrypt(s);
+            all_clean &= r.clean;
+            if let Outcome::Plain(mut p) = r.outcome {
+                store::strip_nul(&mut p);
+                readable.push((s, p));
+            }
+        }
+        let view: Vec<(&str, &[u8])> = readable.iter().map(|(s, p)| (s.label.as_str(), &p[..])).collect();
+        let answers = self.names.iter().map(|n| store::resolve(n, &view, self.now)).collect();
+        let body = all_clean.then(|| {
+            readable.iter().map(|(s, p)| (s.file.as_bytes().to_vec(), store::names_in(p))).collect()
+        });
+        (answers, body)
+    }
+}
+
+pub(crate) fn say_fail(cmd: &str, name: &[u8], a: &Answer, total_scopes: usize, cfg: &Config) {
+    let n = String::from_utf8_lossy(name);
+    match a {
+        Answer::Found(_) => {}
+        Answer::Missing { readable: 0 } => errln!(
+            "fastsecrets {cmd}: '{n}': this machine's key decrypts none of the {total_scopes} scope(s) in {}",
+            cfg.secrets_dir.join("store").display()
+        ),
+        Answer::Missing { readable } => {
+            errln!("fastsecrets {cmd}: '{n}' not found in the {readable} scope(s) this machine can read")
+        }
+        Answer::Duplicate(s) => errln!(
+            "fastsecrets {cmd}: '{n}' is defined in more than one readable scope: {}; refusing to guess which one wins",
+            s.join(" ")
+        ),
+        Answer::Empty => errln!("fastsecrets {cmd}: '{n}' is empty"),
+        Answer::Expired(t) => errln!("fastsecrets {cmd}: '{n}' expired at {} (Unix time {t})", util::utc_stamp(*t)),
+    }
+}
+
+/// Fail closed: nothing is printed, every name is reported, exit 1.
+fn refuse(cmd: &str, names: &[Vec<u8>], why: &str) -> i32 {
+    fail_all(
+        cmd,
+        names,
+        &format!(
+            "not read: {why}. Nothing is answered from a store this tool cannot fully read. \
+             Set {} to the absolute path of an age binary to hand such files to it",
+            decrypt::AGE_ENV
+        ),
+    )
+}
+
+fn fail_all(cmd: &str, names: &[Vec<u8>], msg: &str) -> i32 {
+    disarm_watchdog();
+    for n in names {
+        errln!("fastsecrets {cmd}: '{}': {msg}", String::from_utf8_lossy(n));
+    }
+    1
+}
+
+/// What a read of some names concluded, plus what is still owed after the answer is out.
+pub(crate) struct Read {
+    /// One per requested name, in order. Zeroized on drop.
+    pub answers: Vec<Answer>,
+    pub cfg: Config,
+    pub total_scopes: usize,
+    header: Option<Vec<u8>>,
+    new_body: Option<index::Body>,
+    t0: Instant,
+}
+
+impl Read {
+    pub fn all_found(&self) -> bool {
+        self.answers.iter().all(|a| matches!(a, Answer::Found(_)))
+    }
+
+    /// After the answer is out: cache the scope index, note a slow read.
+    pub fn finish(&mut self, names: &[Vec<u8>]) {
+        if let (Some(h), Some(body)) = (self.header.take(), self.new_body.take()) {
+            if audit::ensure_dir(&self.cfg.state_dir) {
+                let _ = index::write(&self.cfg.state_dir, &index::render(&h, &body));
+            }
+        }
+        let ms = self.t0.elapsed().as_secs_f64() * 1000.0;
+        if ms > 50.0 {
+            audit::fast(&self.cfg.state_dir, "slow read", ms, names);
+        }
+    }
+}
+
+/// Resolves `names` (already validated) against the store: one decrypt per scope, however
+/// many names. Err is the exit code, with the reason already on stderr under `cmd`.
+pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Read, i32> {
+    let cfg = Config::from_env();
+    trace::mark("args, hygiene, config");
+
+    // Any readable non-directory, as `age -i` takes it: a pipe (AGE_KEY=/dev/stdin) is valid, not only a regular file.
+    if !std::fs::metadata(&cfg.age_key).is_ok_and(|m| !m.is_dir()) {
+        return Err(fail_all(cmd, names, &format!("no age identity at {}", cfg.age_key.display())));
+    }
+    let key_bytes = match std::fs::read(&cfg.age_key) {
+        Ok(b) => Zeroizing::new(b),
+        Err(_) => return Err(fail_all(cmd, names, &format!("cannot read the age identity at {}", cfg.age_key.display()))),
+    };
+    trace::mark("identity read");
+    let store_dir = cfg.secrets_dir.join("store");
+    let files = store::list_scopes(&store_dir).unwrap_or_default();
+    if files.is_empty() {
+        return Err(fail_all(cmd, names, &format!("no scopes in {}", store_dir.display())));
+    }
+    trace::mark("scopes listed");
+    let scopes: Vec<Scope> = files
+        .into_iter()
+        .map(|f| Scope { label: store::scope_label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
+        .collect();
+    trace::mark("scopes read");
+
+    let kf = keyfile::parse(&key_bytes);
+    let loader = se_loader(&kf);
+    trace::mark("identity parsed");
+    let ctx = Ctx {
+        cfg: &cfg,
+        dec: Decrypter::new(&kf, cfg.age_key.as_os_str(), loader, env_nonempty(decrypt::AGE_ENV)),
+        scopes,
+        names,
+        now: util::now_secs(),
+        refused: RefCell::new(None),
+    };
+    if let (Some(why), false) = (ctx.dec.unsupported(), ctx.dec.delegates()) {
+        audit::fast(&cfg.state_dir, &format!("refused: {why}"), 0.0, names);
+        return Err(refuse(cmd, names, &format!("the identity file {} cannot be used natively ({why})", cfg.age_key.display())));
+    }
+
+    let header = index_header(&cfg, &ctx.scopes, &key_bytes);
+    trace::mark("index header (hashes, canonical dir)");
+    let warm = header.as_ref().and_then(|h| {
+        let file = index::read(&cfg.state_dir)?;
+        let body = index::parse(&file, h)?;
+        trace::mark("index read and parsed");
+        ctx.warm(&body)
+    });
+    trace::mark(if warm.is_some() { "warm read done" } else { "warm read not used" });
+    let (answers, new_body) = match warm {
+        Some(a) => (a, None),
+        None if ctx.refused.borrow().is_some() => (Vec::new(), None),
+        None => ctx.full(),
+    };
+    if let Some(why) = ctx.refused.take() {
+        return Err(refuse(cmd, names, &why));
+    }
+    let total_scopes = ctx.scopes.len();
+    drop(ctx);
+    Ok(Read { answers, cfg, total_scopes, header, new_body, t0 })
+}
+
+/// `fastsecrets`, `-h`, `--help`, `help`: the full command list from the helper scripts.
+/// Before they are installed (a plain `cargo install`), the native help and how to get
+/// the rest, still exit 0: asking for help is not an error.
+fn top_help() -> i32 {
+    if handoff::libexec_dir().is_ok_and(|d| d.join("fastsecrets-help").is_file()) {
+        return handoff::exec(b"help", &[]);
+    }
+    out!("{USAGE}");
+    errln!("fastsecrets: the other commands (init, set, list, ...) need the helper scripts;");
+    errln!("fastsecrets: after 'cargo install fastsecrets' run 'fastsecrets setup-libexec'");
+    0
+}
+
+/// The whole program. Returns the exit code; every secret buffer is dropped (zeroized)
+/// before it returns.
+pub fn run(args: Vec<OsString>) -> i32 {
+    trace::begin();
+    // The front door (DESIGN section 9): one comparison of the first word, nothing else,
+    // before a native `get` or `run` starts.
+    match args.get(1).map(|a| a.as_bytes()) {
+        Some(b"run") => return runcmd::main(&args[2..]),
+        Some(b"get") => {
+            if args[2..].iter().any(|a| a.as_bytes() == b"--copy") {
+                return handoff::exec(b"get", &args[2..]);
+            }
+        }
+        Some(b"version" | b"-V" | b"--version") => {
+            outln!("fastsecrets {}", env!("CARGO_PKG_VERSION"));
+            return 0;
+        }
+        Some(b"setup-libexec") => return handoff::setup_libexec(&args[2..]),
+        Some(b"help") => match args.get(2).map(|a| a.as_bytes()) {
+            Some(b"get") => {
+                out!("{USAGE}");
+                return 0;
+            }
+            Some(b"run") => return runcmd::main(&[OsString::from("--help")]),
+            None => return top_help(),
+            _ => return handoff::exec(b"help", &args[2..]),
+        },
+        None | Some(b"-h" | b"--help") => return top_help(),
+        // An option first is the native `get` with its options before the word `get`.
+        Some(w) if w.starts_with(b"-") => {}
+        Some(w) => return handoff::exec(w, &args[2..]),
+    }
+    let (names, deadline_ms) = match parse_args(&args) {
+        Parsed::Exit(c) => return c,
+        Parsed::Get { names, deadline_ms } => (names, deadline_ms),
+    };
+    let invalid: Vec<&Vec<u8>> = names.iter().filter(|n| !store::valid_name(n)).collect();
+    if !invalid.is_empty() {
+        for n in invalid {
+            errln!(
+                "fastsecrets get: invalid name '{}' (letters, numbers and _ only, not starting with a number)",
+                String::from_utf8_lossy(n)
+            );
+        }
+        return 2;
+    }
+    harden_process();
+    if let Some(ms) = deadline_ms {
+        arm_watchdog(ms);
+    }
+    let mut read = match read_names("get", &names, Instant::now()) {
+        Ok(r) => r,
+        Err(code) => return code,
+    };
+
+    disarm_watchdog();
+    let code = if read.all_found() {
+        let out = render(&names, &read.answers);
+        // Straight to fd 1: std's stdout would copy a short value into its own buffer,
+        // which is never zeroized. A fd 1 that was closed at exec (the runtime has since
+        // reopened it on /dev/null) is a failed write, as for bash's printf.
+        // SAFETY: fd 1 is open (closed ones were reopened); ManuallyDrop never closes it.
+        let mut fd1 = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(1) });
+        let written = !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed) && fd1.write_all(&out).is_ok();
+        trace::mark("value written");
+        if written {
+            let op = env_nonempty("_SECRETS_AUDIT_OP").map(|v| v.into_vec()).unwrap_or_else(|| b"get".to_vec());
+            audit::access(&read.cfg.state_dir, &op, &names);
+            trace::mark("access log appended");
+            0
+        } else {
+            1
+        }
+    } else {
+        for (n, a) in names.iter().zip(&read.answers) {
+            say_fail("get", n, a, read.total_scopes, &read.cfg);
+        }
+        1
+    };
+    read.answers = Vec::new();
+    read.finish(&names);
+    code
+}
+
+/// The index header: macOS only, and only when every scope file could be read and hashed.
+fn index_header(cfg: &Config, scopes: &[Scope], key: &[u8]) -> Option<Vec<u8>> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let list = scopes
+        .iter()
+        .map(|s| Some((s.file.as_bytes().to_vec(), util::sha256(s.bytes.as_deref()?))))
+        .collect::<Option<Vec<_>>>()?;
+    let canon = std::fs::canonicalize(&cfg.secrets_dir).ok()?;
+    Some(index::header(canon.as_os_str().as_bytes(), &util::sha256(key), &list))
+}
+
+/// One name: the raw value. Several: `NAME=value\n` per name, in the order given. Sized
+/// up front so no reallocation leaves a copy of a value behind.
+fn render(names: &[Vec<u8>], answers: &[Answer]) -> Zeroizing<Vec<u8>> {
+    let multi = names.len() > 1;
+    let found = || names.iter().zip(answers).filter_map(|(n, a)| match a {
+        Answer::Found(v) => Some((n, v)),
+        _ => None,
+    });
+    let len = found().map(|(n, v)| v.len() + if multi { n.len() + 2 } else { 0 }).sum();
+    let mut out = Zeroizing::new(Vec::with_capacity(len));
+    for (n, v) in found() {
+        if multi {
+            out.extend_from_slice(n);
+            out.push(b'=');
+        }
+        out.extend_from_slice(v);
+        if multi {
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn se_loader(kf: &keyfile::KeyFile) -> Option<p256tag::Loader<'_>> {
+    let se = kf.se.as_ref()?;
+    Some(Box::new(move || {
+        se_macos::SeKey::load(&se.handle).map(|k| Box::new(k) as Box<dyn p256tag::Ecdh>)
+    }))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn se_loader(_kf: &keyfile::KeyFile) -> Option<p256tag::Loader<'_>> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use age::secrecy::ExposeSecret;
+    use testutil::encrypt as enc;
+
+    /// The warm path decrypts only the scope the index names: a broken second scope is
+    /// never touched (nothing is logged for it), while a full scan does touch it.
+    #[test]
+    fn warm_read_decrypts_only_the_indexed_scope() {
+        let dir = testutil::TempDir::new("warm");
+        let me = age::x25519::Identity::generate();
+        let key = me.to_string().expose_secret().to_string();
+        let kf = keyfile::parse(key.as_bytes());
+        let cfg = Config {
+            secrets_dir: dir.path().join("s"),
+            age_key: dir.path().join("k"),
+            state_dir: dir.path().join("state"),
+        };
+        let names = vec![b"FOO".to_vec()];
+        let ctx = Ctx {
+            cfg: &cfg,
+            dec: Decrypter::new(&kf, cfg.age_key.as_os_str(), None, None),
+            refused: RefCell::new(None),
+            scopes: vec![
+                Scope { file: "a.env.age".into(), label: "a".into(), bytes: Some(enc(&me.to_public(), b"FOO=1\n")) },
+                Scope { file: "b.env.age".into(), label: "b".into(), bytes: Some(b"not age".to_vec()) },
+            ],
+            names: &names,
+            now: 0,
+        };
+        let body: index::Body = vec![(b"a.env.age".to_vec(), [b"FOO".to_vec()].into())];
+        let a = ctx.warm(&body).unwrap();
+        assert_eq!(a, vec![Answer::Found(Zeroizing::new(b"1".to_vec()))]);
+        assert!(!cfg.state_dir.join("fast.log").exists());
+        // not in any scope / in two scopes: answered from the index alone
+        let two: index::Body =
+            vec![(b"a.env.age".to_vec(), [b"FOO".to_vec()].into()), (b"b.env.age".to_vec(), [b"FOO".to_vec()].into())];
+        assert_eq!(ctx.warm(&two).unwrap(), vec![Answer::Duplicate(vec!["a".into(), "b".into()])]);
+        assert_eq!(ctx.warm(&vec![]).unwrap(), vec![Answer::Missing { readable: 0 }]);
+        assert!(!cfg.state_dir.join("fast.log").exists());
+        // the index claims a scope that does not hold the name: full scan instead
+        let lie: index::Body = vec![(b"b.env.age".to_vec(), [b"FOO".to_vec()].into())];
+        assert!(ctx.warm(&lie).is_none());
+        // the full scan reaches b, and with b unreadable writes no index body
+        let (answers, body) = ctx.full();
+        assert_eq!(answers, vec![Answer::Found(Zeroizing::new(b"1".to_vec()))]);
+        assert!(body.is_none());
+        let log = std::fs::read_to_string(cfg.state_dir.join("fast.log")).unwrap();
+        assert!(log.contains("unreadable b:"), "{log}");
+    }
+}

@@ -1,0 +1,99 @@
+# Release: on a tag v*, build the four targets, package them (scripts/package.sh), write
+# SHA256SUMS, create the GitHub Release, and publish the Homebrew formula with its sha256
+# values filled in (scripts/render-formula.sh). The release needs no secret: fastsecrets.rb is
+# always attached to the release, and the owner pushes it to abe238/homebrew-tap. The tap
+# step runs only if the optional HOMEBREW_TAP_TOKEN secret is set, and is skipped otherwise.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Read-only by default; only the release job, which creates the GitHub Release, can write.
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: 4
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-14 }
+          - { target: x86_64-apple-darwin, os: macos-14 }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: The tag matches the version
+        run: |
+          v="$(cat libexec/fastsecrets/VERSION)"
+          test "${GITHUB_REF_NAME#v}" = "$v" || { echo "tag $GITHUB_REF_NAME, VERSION $v"; exit 1; }
+          grep -q "^version = \"$v\"$" Cargo.toml || { echo "Cargo.toml version is not $v"; exit 1; }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: musl tools
+        if: contains(matrix.target, 'linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Smoke test (targets this runner can execute)
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: |
+          b="target/${{ matrix.target }}/release/fastsecrets"
+          test "$("$b" version)" = "fastsecrets $(cat libexec/fastsecrets/VERSION)"
+      - name: Package
+        run: scripts/package.sh "${{ matrix.target }}" "target/${{ matrix.target }}/release/fastsecrets" dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/fastsecrets-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: |
+          cd dist
+          test "$(ls fastsecrets-*.tar.gz | wc -l)" = 4
+          sha256sum fastsecrets-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - name: Homebrew formula
+        run: scripts/render-formula.sh "${GITHUB_REF_NAME#v}" dist/SHA256SUMS > dist/fastsecrets.rb
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes \
+            dist/fastsecrets-*.tar.gz dist/SHA256SUMS dist/fastsecrets.rb install.sh
+      - name: Update the Homebrew tap (through the contents API, no git identity needed)
+        if: env.TAP_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          path=repos/abe238/homebrew-tap/contents/Formula/fastsecrets.rb
+          sha="$(gh api "$path" --jq .sha 2>/dev/null || true)"
+          set -- -X PUT "$path" -f message="fastsecrets ${GITHUB_REF_NAME#v}" -f content="$(base64 -w0 dist/fastsecrets.rb)"
+          if [ -n "$sha" ]; then set -- "$@" -f sha="$sha"; fi
+          gh api "$@" --jq .commit.sha

@@ -1,0 +1,388 @@
+//! The front door (DESIGN section 9): `get` and `run` native, everything else handed to
+//! `<prefix>/libexec/fastsecrets/fastsecrets-<cmd>` next to the canonicalized binary,
+//! never found on PATH. Each test builds its own prefix in a temp dir with a copy of the
+//! binary; nothing outside it is read or written, and every spawn clears the environment.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+struct Prefix {
+    root: PathBuf,
+}
+
+impl Prefix {
+    fn new(tag: &str) -> Prefix {
+        let mut rnd = [0u8; 8];
+        fastsecrets::util::random_bytes(&mut rnd);
+        let root = std::env::temp_dir().join(format!("fastsecrets-fd.{tag}.{}", fastsecrets::util::hex(&rnd)));
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
+        std::fs::copy(env!("CARGO_BIN_EXE_fastsecrets"), root.join("bin/fastsecrets")).unwrap();
+        Prefix { root }
+    }
+    fn bin(&self) -> PathBuf {
+        self.root.join("bin/fastsecrets")
+    }
+    fn libexec(&self) -> PathBuf {
+        self.root.join("libexec/fastsecrets")
+    }
+    /// A stand-in script at libexec/fastsecrets/fastsecrets-<cmd>.
+    fn stub(&self, cmd: &str, body: &str) {
+        std::fs::create_dir_all(self.libexec()).unwrap();
+        let p = self.libexec().join(format!("fastsecrets-{cmd}"));
+        std::fs::write(&p, format!("#!/bin/bash\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fn cmd(&self, exe: &Path) -> Command {
+        let mut c = Command::new(exe);
+        c.env_clear().env("HOME", self.root.join("home")).env("PATH", "/usr/bin:/bin").current_dir(&self.root);
+        c
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        self.cmd(&self.bin()).args(args).stdin(Stdio::null()).output().unwrap()
+    }
+}
+
+impl Drop for Prefix {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn s(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+const ECHO: &str = r#"printf 'ran:%s' "$0"; for a in "$@"; do printf '|%s' "$a"; done"#;
+
+#[test]
+fn a_bash_command_execs_its_script_with_the_arguments() {
+    let p = Prefix::new("exec");
+    p.stub("list", ECHO);
+    let o = p.run(&["list", "--scope", "a b"]);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    let want = format!("ran:{}|--scope|a b", p.libexec().join("fastsecrets-list").display());
+    assert_eq!(s(&o.stdout), want);
+}
+
+#[test]
+fn the_script_gets_the_callers_environment_and_sigpipe() {
+    let p = Prefix::new("env");
+    // 141 = 128 + SIGPIPE: `yes` died of SIGPIPE, as it does under any shell, so the
+    // runtime's ignored SIGPIPE was not passed on.
+    p.stub("verify", r#"printf '%s|' "$FASTSECRETS_TEST_VAR"; yes | head -1 >/dev/null; printf '%s' "${PIPESTATUS[0]}""#);
+    let o = p.cmd(&p.bin()).arg("verify").env("FASTSECRETS_TEST_VAR", "kept").output().unwrap();
+    assert_eq!(s(&o.stdout), "kept|141", "{}", s(&o.stderr));
+}
+
+#[test]
+fn a_symlink_to_the_binary_uses_the_real_binarys_libexec() {
+    let real = Prefix::new("real");
+    real.stub("key", "printf real");
+    let other = Prefix::new("link");
+    other.stub("key", "printf decoy");
+    let link = other.root.join("bin/fastsecrets-link");
+    std::os::unix::fs::symlink(real.bin(), &link).unwrap();
+    let o = other.cmd(&link).arg("key").output().unwrap();
+    assert_eq!(s(&o.stdout), "real", "{}", s(&o.stderr));
+}
+
+#[test]
+fn a_missing_libexec_is_a_clear_error_and_path_is_never_searched() {
+    let p = Prefix::new("missing");
+    // A decoy on PATH, with the name the script would have: it must not run.
+    let decoy = p.root.join("decoy");
+    std::fs::create_dir_all(&decoy).unwrap();
+    for name in ["fastsecrets-list", "list"] {
+        let f = decoy.join(name);
+        std::fs::write(&f, "#!/bin/sh\nprintf DECOY\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let o = p.cmd(&p.bin()).arg("list").env("PATH", format!("{}:/usr/bin:/bin", decoy.display())).output().unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(o.stdout.is_empty(), "{}", s(&o.stdout));
+    let err = s(&o.stderr);
+    assert!(err.contains("not installed at") && err.contains(&p.libexec().display().to_string()), "{err}");
+    assert!(err.contains("fastsecrets setup-libexec"), "{err}");
+    // Help still answers (exit 0) before the scripts are installed: the native usage,
+    // with --copy, and how to install the rest.
+    for args in [&[][..], &["-h"], &["--help"], &["help"]] {
+        let o = p.run(args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", s(&o.stderr));
+        assert!(s(&o.stdout).starts_with("usage: fastsecrets get") && s(&o.stdout).contains("--copy"), "{args:?}");
+        assert!(s(&o.stderr).contains("fastsecrets setup-libexec"), "{args:?}: {}", s(&o.stderr));
+    }
+    assert_eq!(p.run(&["help", "set"]).status.code(), Some(1), "one command's help still needs the scripts");
+}
+
+#[test]
+fn an_unknown_command_is_a_usage_error_and_never_a_path() {
+    let p = Prefix::new("unknown");
+    p.stub("list", ECHO);
+    for bad in ["frobnicate", "../libexec/fastsecrets/fastsecrets-list", "list/..", "LIST", ""] {
+        let o = p.run(&[bad]);
+        assert_eq!(o.status.code(), Some(2), "{bad:?}: {}", s(&o.stderr));
+        assert!(o.stdout.is_empty(), "{bad:?}");
+    }
+}
+
+#[test]
+fn get_and_run_stay_native_and_their_exceptions_are_handed_off() {
+    let p = Prefix::new("native");
+    p.stub("get", ECHO);
+    p.stub("run", ECHO);
+    p.stub("help", ECHO);
+    // Native: no key in this HOME, so they fail by themselves, and no script ran.
+    for args in [&["get", "NAME"][..], &["run", "NAME", "--", "true"], &["get", "A", "B"]] {
+        let o = p.run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert!(o.stdout.is_empty(), "{args:?}: {}", s(&o.stdout));
+        assert!(s(&o.stderr).contains("no age identity"), "{args:?}: {}", s(&o.stderr));
+    }
+    // get --copy and a website login SPEC: the bash side, with the arguments as given.
+    let o = p.run(&["get", "NAME", "--copy"]);
+    assert_eq!(s(&o.stdout), format!("ran:{}|NAME|--copy", p.libexec().join("fastsecrets-get").display()));
+    let o = p.run(&["run", "--mask", "A", "P=login:example.com", "--", "cmd", "x"]);
+    assert_eq!(
+        s(&o.stdout),
+        format!("ran:{}|--mask|A|P=login:example.com|--|cmd|x", p.libexec().join("fastsecrets-run").display())
+    );
+    // help: the bash command list; help get / help run / version: native.
+    assert_eq!(s(&p.run(&["help", "set"]).stdout), format!("ran:{}|set", p.libexec().join("fastsecrets-help").display()));
+    assert_eq!(s(&p.run(&[]).stdout), format!("ran:{}", p.libexec().join("fastsecrets-help").display()));
+    assert_eq!(s(&p.run(&["--help"]).stdout), format!("ran:{}", p.libexec().join("fastsecrets-help").display()));
+    assert!(s(&p.run(&["help", "get"]).stdout).starts_with("usage: fastsecrets get"));
+    assert!(s(&p.run(&["help", "run"]).stdout).starts_with("usage: fastsecrets run"));
+    assert_eq!(s(&p.run(&["version"]).stdout), format!("fastsecrets {}\n", env!("CARGO_PKG_VERSION")));
+    assert_eq!(s(&p.run(&["-V"]).stdout), format!("fastsecrets {}\n", env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
+fn setup_libexec_installs_the_bash_side_as_shipped() {
+    let p = Prefix::new("setup");
+    let o = p.run(&["setup-libexec"]);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
+    let mut n = 0;
+    for e in std::fs::read_dir(&src).unwrap() {
+        let e = e.unwrap();
+        let got = p.libexec().join(e.file_name());
+        assert_eq!(std::fs::read(&got).unwrap(), std::fs::read(e.path()).unwrap(), "{}", got.display());
+        let mode = std::fs::metadata(&got).unwrap().permissions().mode() & 0o777;
+        let fname = e.file_name().to_string_lossy().into_owned();
+        let want = if fname == "VERSION" || fname == "_fastsecrets-lib" { 0o644 } else { 0o755 };
+        assert_eq!(mode, want, "{}", got.display());
+        n += 1;
+    }
+    assert!(n > 15);
+    // Run again: an upgrade overwrites in place.
+    assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
+    assert_eq!(p.run(&["setup-libexec", "extra"]).status.code(), Some(2));
+}
+
+/// Where age is, for the test that runs the real bash side. None: that test is skipped.
+fn age_dir() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from))
+        .find(|d| d.join("age").is_file() && d.join("age-keygen").is_file())
+}
+
+/// A first-time user: init on an empty HOME (software key), set, then the native get and
+/// run, and init again changes nothing. Real scripts, installed by setup-libexec.
+#[test]
+fn init_then_set_then_get_on_a_fresh_home() {
+    let Some(age) = age_dir() else {
+        eprintln!("skipped: age is not installed");
+        return;
+    };
+    let p = Prefix::new("init");
+    assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
+    let home = p.root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    // Commands that could reach the login session, the keychain or the clipboard fail.
+    let stubs = p.root.join("stubs");
+    std::fs::create_dir_all(&stubs).unwrap();
+    for c in ["security", "launchctl", "crontab", "osascript", "pbcopy", "pbpaste", "sudo"] {
+        let f = stubs.join(c);
+        std::fs::write(&f, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let gitconfig = p.root.join("gitconfig");
+    std::fs::write(
+        &gitconfig,
+        "[user]\n\tname = fastsecrets test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n",
+    )
+    .unwrap();
+    let path = format!("{}:{}:/usr/bin:/bin", stubs.display(), age.display());
+    let fs = |args: &[&str], stdin: Option<&str>| -> Output {
+        let mut c = p.cmd(&p.bin());
+        c.args(args)
+            .env("PATH", &path)
+            .env("TMPDIR", &p.root)
+            .env("SECRETS_BACKEND", "age")
+            .env("GIT_CONFIG_GLOBAL", &gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        {
+            use std::io::Write;
+            let mut w = child.stdin.take().unwrap();
+            if let Some(v) = stdin {
+                w.write_all(v.as_bytes()).unwrap();
+            }
+        }
+        child.wait_with_output().unwrap()
+    };
+
+    let o = fs(&["init", "--file"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert!(s(&o.stdout).starts_with("age1"), "{}", s(&o.stdout));
+    // The defaults: the store, the key and the recipients list live under this HOME.
+    let store = home.join(".config/fastsecrets");
+    assert!(store.join(".git").is_dir());
+    assert!(store.join(".gitignore").is_file());
+    let rcpt = std::fs::read_to_string(store.join("recipients/all.txt")).unwrap();
+    assert!(rcpt.contains(s(&o.stdout).trim()), "{rcpt}");
+    let key = std::fs::read_to_string(home.join(".config/age/key.txt")).unwrap();
+    assert!(key.contains("AGE-SECRET-KEY-"), "a software key");
+    assert_eq!(std::fs::metadata(home.join(".config/age/key.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+
+    let o = fs(&["set", "DEMO_TOKEN"], Some("dummy-value-for-tests"));
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert!(store.join("store/all.env.age").is_file());
+    let o = fs(&["get", "DEMO_TOKEN"], None);
+    assert_eq!((o.status.code(), s(&o.stdout)), (Some(0), "dummy-value-for-tests".to_string()), "{}", s(&o.stderr));
+    let o = fs(&["run", "DEMO_TOKEN", "--", "sh", "-c", "test \"$DEMO_TOKEN\" = dummy-value-for-tests"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_eq!(s(&fs(&["list"], None).stdout).contains("DEMO_TOKEN"), true);
+
+    // A website login through the hand-off, then read back by a run with a login SPEC.
+    let o = fs(&["login", "set", "example.com", "--user", "alice"], Some("dummy-login-password"));
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    let o = fs(&["run", "P=login:example.com", "--", "sh", "-c", "test \"$P\" = dummy-login-password"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+
+    // Again, over the store it made and now holds secrets: nothing changes, exit 0.
+    let head = || {
+        Command::new("git").arg("-C").arg(&store).args(["rev-parse", "HEAD"]).env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap().stdout
+    };
+    let before = head();
+    let o = fs(&["init", "--file"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("nothing changed"), "{}", s(&o.stderr));
+    assert_eq!(head(), before);
+    // With a second recipient beside this machine's key (a recovery key, another
+    // machine): still this machine's store, still nothing to do.
+    std::fs::write(store.join("recipients/all.txt"), format!("{rcpt}# other\nage1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n")).unwrap();
+    let o = fs(&["init", "--file"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_eq!(head(), before);
+    // A store this machine's key is not in: refused, untouched.
+    std::fs::write(store.join("recipients/all.txt"), "# other\nage1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n").unwrap();
+    let o = fs(&["init", "--file"], None);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("already holds a store"), "{}", s(&o.stderr));
+    assert_eq!(head(), before);
+}
+
+/// init twice in a row before any secret: the second run is a no-op with exit 0.
+#[test]
+fn init_is_idempotent_and_never_clobbers() {
+    let Some(age) = age_dir() else {
+        eprintln!("skipped: age is not installed");
+        return;
+    };
+    let p = Prefix::new("idem");
+    assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
+    let home = p.root.join("home");
+    let gitconfig = p.root.join("gitconfig");
+    std::fs::write(&gitconfig, "[user]\n\tname = t\n\temail = t@example.invalid\n[commit]\n\tgpgsign = false\n").unwrap();
+    let path = format!("{}:/usr/bin:/bin", age.display());
+    let fs = |args: &[&str], dir: &Path| -> Output {
+        p.cmd(&p.bin())
+            .args(args)
+            .env("PATH", &path)
+            .env("SECRETS_DIR", dir)
+            .env("AGE_KEY", home.join("key.txt"))
+            .env("SECRETS_BACKEND", "age")
+            .env("GIT_CONFIG_GLOBAL", &gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let store = p.root.join("store");
+    assert_eq!(fs(&["init", "--file"], &store).status.code(), Some(0));
+    let o = fs(&["init", "--file"], &store);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("nothing changed"), "{}", s(&o.stderr));
+    // A folder with someone else's files: refused, untouched.
+    let other = p.root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("notes.txt"), "mine").unwrap();
+    let o = fs(&["init", "--file"], &other);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    assert_eq!(std::fs::read_dir(&other).unwrap().count(), 1);
+    // A usage error.
+    assert_eq!(fs(&["init", "--nope"], &store).status.code(), Some(2));
+    // The key at AGE_KEY was made by the first init and reused by the second.
+    let key = std::fs::read_to_string(home.join("key.txt")).unwrap();
+    let rcpt = std::fs::read_to_string(store.join("recipients/all.txt")).unwrap();
+    assert_eq!(rcpt.lines().filter(|l| l.starts_with("age1")).count(), 1);
+    assert!(key.contains("AGE-SECRET-KEY-"));
+}
+
+/// An existing key is reused for a new store, and a first commit that fails (git has no
+/// identity) leaves a store that the next init finishes.
+#[test]
+fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
+    let Some(age) = age_dir() else {
+        eprintln!("skipped: age is not installed");
+        return;
+    };
+    let p = Prefix::new("resume");
+    assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
+    let key = p.root.join("key.txt");
+    let st = Command::new(age.join("age-keygen")).arg("-o").arg(&key).env_clear().stderr(Stdio::null()).status().unwrap();
+    assert!(st.success());
+    let pubkey = Command::new(age.join("age-keygen")).arg("-y").arg(&key).env_clear().output().unwrap().stdout;
+    let pubkey = s(&pubkey).trim().to_string();
+    assert!(pubkey.starts_with("age1"));
+    // First, git with no identity it may use: the commit fails.
+    let noid = p.root.join("noid.gitconfig");
+    std::fs::write(&noid, "[user]\n\tuseConfigOnly = true\n[commit]\n\tgpgsign = false\n").unwrap();
+    let withid = p.root.join("id.gitconfig");
+    std::fs::write(&withid, "[user]\n\tname = t\n\temail = t@example.invalid\n[commit]\n\tgpgsign = false\n").unwrap();
+    let store = p.root.join("store");
+    let path = format!("{}:/usr/bin:/bin", age.display());
+    let fs = |gitconfig: &Path| -> Output {
+        p.cmd(&p.bin())
+            .args(["init", "--file"])
+            .env("PATH", &path)
+            .env("SECRETS_DIR", &store)
+            .env("AGE_KEY", &key)
+            .env("SECRETS_BACKEND", "age")
+            .env("GIT_CONFIG_GLOBAL", gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("EMAIL", "")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let o = fs(&noid);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("using this machine's existing file key"), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("picks up where it stopped"), "{}", s(&o.stderr));
+    let rcpt = std::fs::read_to_string(store.join("recipients/all.txt")).unwrap();
+    assert!(rcpt.lines().any(|l| l == pubkey), "{rcpt}");
+    // Again, with an identity: finished, and the key was never replaced.
+    let o = fs(&withid);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_eq!(s(&o.stdout).trim(), pubkey);
+    let head = Command::new("git").arg("-C").arg(&store).args(["log", "--format=%s"]).env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
+    assert_eq!(s(&head.stdout).trim(), "fastsecrets init: all scope");
+}

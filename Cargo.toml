@@ -1,0 +1,51 @@
+[package]
+name = "fastsecrets"
+version = "0.4.0"
+edition = "2021"
+description = "Encrypted secrets for people and AI agents: an age-encrypted git store with a millisecond read path and Secure Enclave keys"
+license = "Apache-2.0"
+repository = "https://github.com/abe238/fastsecrets"
+homepage = "https://github.com/abe238/fastsecrets"
+readme = "README.md"
+keywords = ["secrets", "age", "secure-enclave", "cli", "agents"]
+categories = ["command-line-utilities", "cryptography"]
+rust-version = "1.88"
+# The bash side is embedded for `fastsecrets setup-libexec` (cargo install), so it ships
+# in the crate; tests and fixtures stay in the repository.
+include = ["src/**/*.rs", "libexec/fastsecrets/*", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE-APACHE", "NOTICE"]
+
+[dependencies]
+# No plugin support: the Secure Enclave path is native. `armor` because `age -d` reads
+# armored files too.
+age = { version = "=0.13.0", features = ["armor"] }
+# Stanza and FileKey types for the age::Identity implementation (same version age uses).
+age-core = "=0.13.0"
+hkdf = "0.13"
+sha2 = "0.11"
+chacha20poly1305 = { version = "0.11", default-features = false }
+zeroize = "1"
+libc = "0.2"
+base64 = "0.23"
+# Point validation and decompression of stanza shares (same version age 0.13 uses); in the
+# tests also the software ECDH stand-in for the Secure Enclave.
+p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
+
+[features]
+# macOS: link Security.framework and CoreFoundation at launch, the fastest start for a Secure
+# Enclave key (the Mac default). Without it (`--no-default-features`) they are loaded only when
+# a Secure Enclave key is used: a software-key read never pays for them (about 1 to 2 ms on an
+# Apple silicon Mac), and a Secure Enclave read costs up to 0.7 ms more.
+default = ["prelink-frameworks"]
+prelink-frameworks = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Proc macros and build scripts only (the shipped binary stays stripped): a stripped
+# proc-macro dylib is rejected by the macOS 27 loader ("mis-aligned LINKEDIT string pool").
+[profile.release.build-override]
+strip = false

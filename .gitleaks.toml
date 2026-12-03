@@ -1,0 +1,16 @@
+# gitleaks configuration: the default rules, plus allowlisted paths that hold DUMMY test
+# material only.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test vectors and dummy test keys that protect nothing"
+paths = [
+  # Committed X25519 and post-quantum test identities for the known-answer vectors
+  # (src/kat.rs, tests/harness/make-vectors.sh). They encrypt only tests/fixtures/vector.plain,
+  # a dummy plaintext, and are published on purpose so anyone can re-check the vectors.
+  '''tests/fixtures/[a-z0-9-]+\.identity''',
+  # Cargo's build output (gitignored, never committed): crate metadata of the RustCrypto
+  # dependencies carries their documentation's example keys. Matters only for --no-git.
+  '''^target/''',
+]

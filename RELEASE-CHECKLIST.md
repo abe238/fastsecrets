@@ -1,0 +1,69 @@
+# Release checklist
+
+Nothing here is done yet. The repository is local and private until every box is checked.
+
+## Decisions made (owner)
+
+- The repository is public, at `github.com/abe238/fastsecrets`, with a fresh history.
+- License: Apache-2.0 only (`LICENSE-APACHE`; `NOTICE` keeps the third-party credits).
+- Default backend is `age`; the macOS keychain copy is opt-in with `SECRETS_BACKEND=keychain`.
+- First public version: 0.4.0.
+- The Homebrew formula is pushed to the tap by the owner session, not by a token in this
+  repository. The release workflow needs no secret and attaches `fastsecrets.rb` to the release.
+
+## Before the repository goes public (once)
+
+- [ ] **Owner approval** to publish the repository, the name `fastsecrets`, the license
+      (Apache-2.0) and the README's claims.
+- [ ] **Secrets scan clean**, on the working tree and on every commit:
+      `gitleaks detect --no-git --redact -c .gitleaks.toml` and
+      `gitleaks detect --redact -c .gitleaks.toml` (the history). The only allowlisted paths
+      are the two dummy test identities in `tests/fixtures/` (see `.gitleaks.toml`).
+- [ ] **No personal or private data**: grep the tree and `git log -p --all` for real
+      names, home paths (`/Users/`, `/home/`), host names, private repository names and
+      email addresses. The history must stay this repository's own fresh history: never
+      import commits, `store/` or `recipients/` from a private store.
+- [ ] **NOTICE** reviewed: age-plugin-se (MIT) for the ported Secure Enclave identity code,
+      age (BSD 3-Clause) for the armor port and the test vectors. Recheck that
+      age-plugin-se 0.3.0 (the ported version) is still MIT; the text in NOTICE is from
+      0.2.1.
+- [ ] **Benchmark link**: confirm the secrets-index repository is public at the URL the
+      README and llms.txt use (https://github.com/abe238/secrets-index), or change both.
+- [ ] Create `github.com/abe238/fastsecrets` (public), push `main`.
+- [ ] CI (`.github/workflows/ci.yml`) green on macOS and Ubuntu. It has never run: expect
+      to fix runner details (age download URL, musl tools) on the first push.
+- [ ] **Release signing**: decide whether to sign releases or add build attestations (today
+      `SHA256SUMS` comes from the same place as the tarballs: integrity, not authenticity).
+- [ ] **Workflow actions** are pinned by full commit SHA (`actions/checkout`,
+      `upload-artifact`, `download-artifact`, `dtolnay/rust-toolchain`) in both workflows,
+      with the tag as a trailing comment. Recheck the SHAs against GitHub before the tag.
+- [ ] **Never run yet**: `init` and `key new` with a Secure Enclave key, the `keychain`
+      backend's write path (`set`, `load`, sync), any Linux runtime, and the Homebrew
+      formula. `rust-version = "1.88"` in `Cargo.toml` was never built with 1.88.
+
+## Distribution channels (once)
+
+- [ ] **crates.io**: reserve the name `fastsecrets` (`cargo publish --dry-run`, then
+      `cargo publish` from a clean checkout of the tag). Check `cargo package --list` holds
+      `libexec/fastsecrets/*` (the binary embeds them for `setup-libexec`).
+- [ ] **Homebrew tap**: create `github.com/abe238/homebrew-tap` with a `Formula/` folder;
+      after the release, the owner session pushes the attached `fastsecrets.rb` to it. No
+      token secret is needed (the optional `HOMEBREW_TAP_TOKEN` step is skipped when absent).
+- [ ] First public release is 0.4.0 (decided); confirm `Cargo.toml` and `libexec/fastsecrets/VERSION` say so.
+
+## Every release
+
+- [ ] Same version in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit test checks).
+- [ ] Full test run on a Mac and on Linux: `cargo test`, `tests/bash/run-all.sh`,
+      `tests/harness/differential.sh target/debug/fastsecrets`,
+      `tests/install-local.sh target/release/fastsecrets`. With the machine owner's say-so,
+      also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` and
+      `cargo test --test secure_enclave -- --ignored` on a Mac (real keychain search list,
+      clipboard and Secure Enclave).
+- [ ] gitleaks on tree and history, as above.
+- [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
+      four targets, writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
+- [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
+      machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
+      fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.
+- [ ] `cargo publish`.
