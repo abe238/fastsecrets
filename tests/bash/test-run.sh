@@ -163,6 +163,20 @@ err="$(S run --env-file no-such-file -- true 2>&1)"; eq "a missing file: exit" "
 has "a missing file: the message" "$err" "cannot read env file 'no-such-file'"
 err="$(S run --env-file folder -- true 2>&1)"; eq "a folder: exit" "$?" "2"
 has "a folder: the message" "$err" "cannot read env file 'folder'"
+err="$(S run --env-file /dev/null -- true 2>&1)"; eq "not a regular file: exit" "$?" "2"
+has "not a regular file: the message" "$err" "cannot read env file '/dev/null'"
+printf 'A=fastsecrets://ALPHA\n' >locked; chmod 000 locked
+if [ "$(id -u)" != 0 ]; then  # root reads it anyway
+  err="$(S run --env-file locked -- true 2>&1)"; eq "an unreadable file: exit" "$?" "2"
+  has "an unreadable file: the message" "$err" "cannot read env file 'locked'"
+fi
+chmod 600 locked
+for nm in - -x; do
+  printf 'A=fastsecrets://ALPHA\n' >"$nm"
+  eq "a file named '$nm' is a file" "$(S run --env-file "$nm" -- sh -c 'printf %s "$A"' 2>&1)" "alpha-value-1"
+done
+printf 'A=fastsecrets://AL\0PHA\n' >-
+rc "a file named '-' with a NUL byte" 2 S run --env-file - -- true
 for a in "" "--"; do
   err="$(S run --env-file "$a" -- true 2>&1)"; eq "--env-file '$a': exit" "$?" "2"
   has "--env-file '$a': the message" "$err" "--env-file needs a file name"

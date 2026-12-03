@@ -729,12 +729,22 @@ fn an_env_file_with_anything_but_references_is_refused_and_nothing_runs() {
     for (args, want) in [
         (vec!["--env-file", "no-such-file"], "cannot read env file 'no-such-file'"),
         (vec!["--env-file", "folder"], "cannot read env file 'folder'"),
+        (vec!["--env-file", "/dev/null"], "cannot read env file '/dev/null'"),
         (vec!["--env-file", ""], "--env-file needs a file name"),
         (vec!["--env-file"], "--env-file needs a file name"),
     ] {
         let o = run(&s, &[&args[..], &["--", "/usr/bin/touch", ran.to_str().unwrap()]].concat());
         assert_eq!(code(&o), 2, "{args:?}: {}", show(&o.stderr));
         assert!(String::from_utf8_lossy(&o.stderr).contains(want), "{args:?}: {}", show(&o.stderr));
+        assert!(!ran.exists());
+    }
+    // an unreadable file (root reads it anyway: then there is nothing to check)
+    let locked = env_file(&s, "locked", b"A=fastsecrets://ALPHA\n");
+    std::fs::set_permissions(s.root.join(&locked), std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(s.root.join(&locked)).is_err() {
+        let o = run(&s, &["--env-file", &locked, "--", "/usr/bin/touch", ran.to_str().unwrap()]);
+        assert_eq!(code(&o), 2, "{}", show(&o.stderr));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("cannot read env file 'locked'"), "{}", show(&o.stderr));
         assert!(!ran.exists());
     }
     let o = run(&s, &["--env-file", "--", "/usr/bin/true"]);
@@ -746,4 +756,9 @@ fn an_env_file_with_anything_but_references_is_refused_and_nothing_runs() {
     assert_eq!(code(&o), 2);
     assert!(String::from_utf8_lossy(&o.stderr).contains("name at least one secret"));
     assert!(!log(&s).contains("\trun\t"), "a refused run was logged as an access");
+    // a file named like an option or stdin is a file
+    for nm in ["-", "-x"] {
+        let f = env_file(&s, nm, b"A=fastsecrets://ALPHA\n");
+        same(&out(&s, &["--env-file", &f, "--", "/bin/sh", "-c", "printf %s \"$A\""]), ALPHA, nm);
+    }
 }
