@@ -558,14 +558,52 @@ fn a_secret_on_a_file_descriptor_is_not_in_the_environment() {
     );
     // only the requested descriptor is open in the command, with and without the filter
     let probe = "for n in 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do if (: <&$n) 2>/dev/null; then echo open-$n; fi; done; echo done";
-    // Control: the same probe with no tool in front (the shell itself keeps a descriptor or two).
-    let control = Command::new("/bin/sh").args(["-c", probe]).env_clear().env("PATH", "/usr/bin:/bin").output().unwrap().stdout;
-    let control = String::from_utf8(control).unwrap();
-    assert!(!control.contains("open-3\n") && !control.contains("open-7\n") && control.ends_with("done\n"), "control: {control}");
+    // Control: the same probe with no tool in front, started with exactly the descriptor the tool
+    // is asked to add. The shell keeps a descriptor or two of its own, and which ones can depend on
+    // the descriptors it starts with (on a macOS 15 CI runner, 4 showed up when 7 was open), so each
+    // case is compared with a control that starts the same way. A descriptor the tool leaked would
+    // still be missing from the control and fail the comparison.
+    let control = |fd: Option<i32>| -> String {
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", probe]).env_clear().env("PATH", "/usr/bin:/bin");
+        let mut p = [0 as libc::c_int; 2];
+        if let Some(t) = fd {
+            // SAFETY: plain pipe/fcntl/close on descriptors made here. The read end is close-on-exec,
+            // so no other test thread's child inherits it; dup2 in the child clears the flag on `t`.
+            unsafe {
+                assert_eq!(libc::pipe(p.as_mut_ptr()), 0);
+                libc::fcntl(p[0], libc::F_SETFD, libc::FD_CLOEXEC);
+                libc::close(p[1]);
+            }
+            let r = p[0];
+            // SAFETY: async-signal-safe calls only, between fork and exec.
+            unsafe {
+                c.pre_exec(move || {
+                    if r == t {
+                        libc::fcntl(t, libc::F_SETFD, 0);
+                    } else if libc::dup2(r, t) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+        }
+        let o = c.output().unwrap().stdout;
+        if fd.is_some() {
+            // SAFETY: closing the read end made above.
+            unsafe { libc::close(p[0]) };
+        }
+        String::from_utf8(o).unwrap()
+    };
+    let bare = control(None);
+    assert!(!bare.contains("open-3\n") && !bare.contains("open-7\n") && bare.ends_with("done\n"), "control: {bare}");
+    let with3 = control(Some(3));
+    let with7 = control(Some(7));
+    assert!(with3.starts_with("open-3\n") && with7.contains("open-7\n"), "control with a descriptor: {with3} / {with7}");
     for mask in ["--no-mask", "--mask"] {
-        same(&out(&s, &[mask, "ALPHA", "--", "/bin/sh", "-c", probe]), &control, "no descriptor of this tool is passed on");
-        same(&out(&s, &[mask, "--fd", "3", "ALPHA", "--", "/bin/sh", "-c", probe]), &format!("open-3\n{control}"), "only descriptor 3 is added");
-        same(&out(&s, &[mask, "--fd", "7", "ALPHA", "--", "/bin/sh", "-c", probe]), &format!("open-7\n{control}"), "only descriptor 7 is added");
+        same(&out(&s, &[mask, "ALPHA", "--", "/bin/sh", "-c", probe]), &bare, "no descriptor of this tool is passed on");
+        same(&out(&s, &[mask, "--fd", "3", "ALPHA", "--", "/bin/sh", "-c", probe]), &with3, "only descriptor 3 is added");
+        same(&out(&s, &[mask, "--fd", "7", "ALPHA", "--", "/bin/sh", "-c", probe]), &with7, "only descriptor 7 is added");
     }
     // 4 KiB fits
     let o = out(&s, &["--fd", "3", "BIG", "--", "/bin/sh", "-c", "wc -c <&3 | tr -d ' '"]);
