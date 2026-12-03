@@ -57,8 +57,16 @@ You use credentials. You never see them.
 - Never read `store/*.age` with `age` directly, the machine key (`~/.config/age/key.txt`),
   or the macOS keychain with `security`. Go through `fastsecrets run`.
 - Never run `fastsecrets export`, `fastsecrets recovery` or `fastsecrets edit` (it opens
-  every value in an editor). They are for the user at their own terminal, and two of them
-  refuse an agent's shell anyway.
+  every value in an editor). They are for the user at their own terminal, and `export`,
+  `recovery init` and `edit` refuse a recognized agent's shell anyway.
+- Never delete. `fastsecrets rm`, `fastsecrets login rm`, `fastsecrets purge` and
+  `fastsecrets edit --reencrypt` (which cuts a machine off) are for the user. In a recognized
+  agent shell they refuse with exit 1 and one line, `refused in an AI agent's shell; ask the
+  person to run '...' in their own terminal`, and change nothing: give the user that command.
+  Do not get around it (unsetting variables, editing the store, overwriting with `set`). The
+  check reads environment variables, so it is a guardrail and never a security boundary: if a
+  delete does not refuse, still leave it to the user. Creating or replacing a value with
+  `fastsecrets set` is allowed.
 - Never use `set -x` or `bash -x` around a command that holds a secret.
 
 ## Storing a new secret
@@ -93,6 +101,7 @@ where it lands in the transcript and in shell history.
 | `not found` | no secret of that name on this machine | check `fastsecrets list`; ask the user to store it |
 | `expired at ...` | it was stored with a time limit | ask the user to set it again if still needed |
 | `more than one readable scope` | the name exists twice | tell the user; they remove one with `fastsecrets rm NAME --scope S` |
+| `refused in an AI agent's shell` | a delete or re-encrypt is for the user | give the user the quoted command to run in their own terminal |
 | `cannot push to the store's remote` | this machine has read-only access | make the change on a machine that can push |
 | `decrypts none of the scope(s)` | this machine's key is not a recipient | tell the user; see "Enrolling a new machine" in the README |
 | `helper scripts, which are not installed` | a `cargo install` without the bash side | the user runs `fastsecrets setup-libexec` |
@@ -102,5 +111,6 @@ where it lands in the transcript and in shell history.
 secret looks stale or missing, and report its `problem:` lines to the user rather than
 fixing them by editing the store yourself.
 
-Other commands: `fastsecrets rm NAME`, `fastsecrets load` (pull and refresh this machine),
-`fastsecrets sync status`, `fastsecrets log [NAME]` (who read what, names only).
+Other commands: `fastsecrets load` (pull and refresh this machine),
+`fastsecrets sync status`, `fastsecrets log [NAME]` (who read what, names only). For the user
+only: `fastsecrets rm NAME`, `fastsecrets login rm NAME`, `fastsecrets purge`.

@@ -345,7 +345,10 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   looked up on PATH (the same rule as section 4). A name outside the list is a usage error (exit 2), so a
   command name never becomes a path. A missing script: exit 1 and a message naming the folder and how to
   install it. The script gets the caller's environment (macOS: the caller's own `__CF_USER_TEXT_ENCODING`
-  or none, as in section 8) and SIGPIPE disposition; nothing was hardened before the hand-off.
+  or none, as in section 8) and SIGPIPE disposition; nothing was hardened before the hand-off. The agent
+  variables pass through as they are, so the bash side's refusals in an agent shell (`rm`, `login rm`,
+  `purge`, `edit --reencrypt`, an interactive `edit`, `export`, `recovery init`) hold through the front
+  door. No command the binary answers itself deletes anything.
 - `setup-libexec` writes the bash side, embedded in the binary at build time, to that folder (each file to
   a temp name, then renamed into place). It exists for `cargo install`, which installs only `bin/`.
 - Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/fastsecrets-<command>`,
@@ -353,4 +356,5 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   equals the crate version (unit test).
 - Tests: `tests/frontdoor.rs` (a copied binary in a temp prefix with stand-in scripts: arguments, a
   symlinked binary, a missing folder with a decoy on PATH, unknown names, SIGPIPE, `setup-libexec`, and
-  `init`, `set`, `get`, `run` and a login `run` on a fresh temp HOME with a software key).
+  `init`, `set`, `get`, `run` and a login `run` on a fresh temp HOME with a software key, and the
+  destructive commands refused with `SECRETS_AGENT=1` or `CLAUDECODE=1` while `set` still works).

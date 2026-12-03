@@ -168,6 +168,13 @@ fastsecrets run --mask --env-file .fastsecrets -- npm test                 # the
   `NAME=value` lines, all or nothing. Never run a bare `get` where an agent reads the output.
 - **Never** have a user type a value into an agent's chat or a command line. They run
   `fastsecrets set NAME` in their own terminal.
+- **Deleting is for the person.** In a shell recognized as an agent's (the same check that
+  turns on `--mask`), `rm`, `login rm`, `purge` and `edit --reencrypt` refuse with exit 1 and
+  one line asking the person to run that command in their own terminal; nothing changes.
+  `set` and `login set` still create and replace values there, and there is no option to
+  skip the check. It guards against an agent deleting by mistake. It is an environment
+  check, so a guardrail and never a security boundary: a shell without those variables is
+  not recognized, and an agent that unsets them gets past it.
 
 `skill/SKILL.md` is a ready-made skill with these rules. Link it into your agent's skills
 folder, for example `ln -sfn "$PWD/skill" ~/.claude/skills/fastsecrets`. `AGENTS.md` has the
@@ -198,9 +205,9 @@ fastsecrets get NAME [NAME...]                 print values (one name: the bare 
 fastsecrets get NAME --copy                    to the clipboard, cleared after 30 s
 fastsecrets list [--scope S]                   names and scopes, never values
 fastsecrets set NAME [--scope S] [--ttl 2h]    create or replace (prompts, or stdin)
-fastsecrets rm NAME [--scope S]                delete
+fastsecrets rm NAME [--scope S]                delete (people only)
 fastsecrets edit [--reencrypt] [--logins] [S]  edit a whole scope in $EDITOR (people only)
-fastsecrets purge                              drop secrets past their time limit
+fastsecrets purge                              drop secrets past their time limit (people only)
 fastsecrets login set|get|list|rm              website logins
 fastsecrets load [--no-pull] [--render PATH]   pull and verify; with SECRETS_BACKEND=keychain fill the login keychain
 fastsecrets sync install|remove|status|run     run load every hour (LaunchAgent or cron)
@@ -229,7 +236,7 @@ with a website login are handed to the bash scripts in
 | `AGE_KEY` | `~/.config/age/key.txt` | this machine's key |
 | `SECRETS_STATE_DIR` | `${XDG_STATE_HOME:-~/.local/state}/fastsecrets` | access log, sync log, index |
 | `SECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
-| `SECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on, editors refused) |
+| `SECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge` and `edit --reencrypt` refused) |
 | `SECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
 | `SECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
 | `SECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
@@ -285,7 +292,8 @@ fastsecrets load && fastsecrets sync install && fastsecrets verify
 A server can pull with a read-only deploy key; it can then read but never rewrite the store.
 
 **Removing a machine:** delete its lines from `recipients/*.txt` and run
-`fastsecrets edit --reencrypt <scope>` for each scope. It already read the current values, and
+`fastsecrets edit --reencrypt <scope>` for each scope, in your own terminal (an agent's shell
+refuses it). It already read the current values, and
 git history keeps every old ciphertext, so rotate the secrets at their source too.
 
 **Keeping machines current:** `fastsecrets sync install` runs `fastsecrets load` every hour (a
@@ -314,6 +322,9 @@ Protects against:
   the `age` on PATH; see "Does NOT protect against".
 - Silent corruption: every write proves its ciphertext decrypts back before replacing the old
   one, and `verify` checks recipients against ciphertext.
+- An agent deleting by mistake: in a recognized agent shell, `rm`, `login rm`, `purge` and
+  `edit --reencrypt` refuse and change nothing. This is a guardrail; see "Does NOT protect
+  against".
 
 Does NOT protect against:
 
@@ -332,6 +343,10 @@ Does NOT protect against:
 - **Anything running as you.** A process in your account can run `fastsecrets`, use this
   machine's key, read the keychain cache, or edit the access log. The Secure Enclave stops the
   key being copied, not being used.
+- **An agent that sets out to delete.** Agent detection reads environment variables
+  (`CLAUDECODE`, `CODEX_THREAD_ID`, `SECRETS_AGENT`, ...). An agent can unset them, overwrite a
+  value with `set` (allowed on purpose), or change the store's files and git history
+  directly. The refusal catches a mistaken command and nothing more.
 - A program you hand a secret to: it holds the value, and can print or send it in any form.
 - Software key mode at rest: the key file is the whole key; disk encryption is your
   protection.
