@@ -72,7 +72,7 @@ use store::Answer;
 use util::env_nonempty;
 
 const USAGE: &str = "usage: fastsecrets get NAME [NAME ...] [--deadline-ms N]
-       fastsecrets run [options] SPEC... -- COMMAND [ARG...]   (see: fastsecrets run --help)
+       fastsecrets run [options] [SPEC...] -- COMMAND [ARG...]   (see: fastsecrets run --help)
 
 Read-only, fast reader for the age-encrypted secrets store. Every other command:
 fastsecrets help

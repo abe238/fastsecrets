@@ -131,8 +131,27 @@ value printed at it.
 fastsecrets run --mask OPENAI_API_KEY -- python app.py
 fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user                 # another variable name
 fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./post.sh   # a website login
+fastsecrets run --mask --env-file .fastsecrets -- npm test                 # the names a repo committed
 ```
 
+- **A committed env file says which secrets a command needs.** One `VAR=fastsecrets://NAME`
+  per line, blank lines and `#` comments allowed:
+
+  ```
+  # .fastsecrets: names only, no values
+  OPENAI_API_KEY=fastsecrets://OPENAI_API_KEY
+  GH_TOKEN=fastsecrets://GITHUB_TOKEN
+  ```
+
+  `run --env-file FILE` reads it as if each line were a `VAR=NAME` SPEC (repeatable: a later
+  file wins for the same VAR, a SPEC on the command line wins over every file; every name in
+  the files is still read, all or nothing). Any other line, such as a literal value pasted
+  by mistake, is refused with the file and line number and never echoed, and nothing is read
+  or run (exit 2). Website logins go on the command line, not in the file. The file holds no values, so
+  a repository can commit it. It does show which secret names the project uses, and it
+  decides which of your secrets a command receives, so read one from a repository you do
+  not trust before you run with it. (Different from `load --render`, which writes a file
+  that does hold values.)
 - **One `run` per step, every name in it.** A step that needs three keys asks for all three
   in one call. Separate calls cost separate process starts and, with a Secure Enclave key,
   separate chip operations that queue behind each other. A website login spec
@@ -141,8 +160,10 @@ fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./pos
 - **`--mask`** replaces any secret value the program prints with `[secret:NAME]`. It turns
   on by itself in a shell that sets a known agent variable (`CLAUDECODE`, `CODEX_THREAD_ID`,
   `GEMINI_CLI`, `CURSOR_AGENT`, `OPENCODE`, `AI_AGENT`, ...) or `SECRETS_AGENT=1`; pass it
-  anyway. It is a guard against an accidental echo, not a security boundary: an encoded
-  form (base64, URL-encoded) is not recognized.
+  anyway. That detection is an environment check, a guardrail and never a security
+  boundary: a shell without those variables is not recognized. Masking is a guard against
+  an accidental echo, not a security boundary: an encoded form (base64, URL-encoded) is not
+  recognized.
 - **`get` is for scripts**: `v="$(fastsecrets get NAME)"`, or `fastsecrets get A B C` for
   `NAME=value` lines, all or nothing. Never run a bare `get` where an agent reads the output.
 - **Never** have a user type a value into an agent's chat or a command line. They run
@@ -171,7 +192,7 @@ copied, not against a process on this Mac using it.
 
 ```
 fastsecrets init [--scope S] [--file]          create a store and this machine's key
-fastsecrets run [--mask] [--fd N NAME] SPEC... -- COMMAND
+fastsecrets run [--mask] [--fd N NAME] [--env-file FILE] [SPEC...] -- COMMAND
                                                COMMAND with secrets in its environment
 fastsecrets get NAME [NAME...]                 print values (one name: the bare value)
 fastsecrets get NAME --copy                    to the clipboard, cleared after 30 s
@@ -192,7 +213,8 @@ fastsecrets help [COMMAND] | version | setup-libexec
 ```
 
 SPEC for `run`: `NAME`, `VAR=NAME`, or `VAR=login:SITE[:FIELD]` (FIELD: password, username,
-url, note). Exit codes: 0 success, 1 failure (missing, expired, refused), 2 usage error; `run`
+url, note). `--env-file FILE` adds the SPECs written in FILE as `VAR=fastsecrets://NAME` lines
+(no logins); with it, a SPEC on the command line is optional. Exit codes: 0 success, 1 failure (missing, expired, refused), 2 usage error; `run`
 exits with the program's status (126 / 127 when it cannot be executed / is not found).
 
 `get` and `run` are answered by the binary. Every other command, `get --copy`, and a `run`

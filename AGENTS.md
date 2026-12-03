@@ -9,7 +9,8 @@ Rules for coding agents that use fastsecrets or work on this repository.
 - Never run a bare `fastsecrets get` or `fastsecrets login get`: the value is the output, and
   the output lands in your transcript. In a script, assign it: `v="$(fastsecrets get NAME)"`.
 - Ask for every name a step needs in one `run` call (one decrypt per scope file, however many
-  names). For voice and other hot paths, one call per step.
+  names). For voice and other hot paths, one call per step. When a project commits an env
+  file (`VAR=fastsecrets://NAME` lines, no values), prefer `run --mask --env-file FILE`.
 - Never put a value in a command line, a file, a commit, a log, a memory or a message. Never
   read `store/*.age`, the key file or the keychain directly. Never run `edit`, `export` or
   `recovery`: they are for the user at their own terminal.

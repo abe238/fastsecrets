@@ -626,3 +626,124 @@ fn a_secret_on_a_file_descriptor_is_not_in_the_environment() {
     // the same value in the environment is fine
     same(&out(&s, &["HUGE", "--", "/bin/sh", "-c", "printf %s \"$HUGE\" | wc -c | tr -d ' '"]), "100000\n", "100 kB in the environment");
 }
+
+// ---- --env-file: a committed file that names secrets and holds no values ----------------
+
+/// Writes `body` to `name` in the sandbox (the command's working directory).
+fn env_file(s: &Sandbox, name: &str, body: &[u8]) -> String {
+    std::fs::write(s.root.join(name), body).unwrap();
+    name.to_string()
+}
+
+/// The access log's `run` names, in order.
+fn run_names(s: &Sandbox) -> Vec<String> {
+    log(s).lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|f| f[1] == "run").map(|f| f[2].to_string()).collect()
+}
+
+#[test]
+fn an_env_file_is_the_same_as_its_specs_on_the_command_line() {
+    let s = sandbox("run-envfile");
+    // comments, blank and whitespace-only lines are skipped; no newline after the last line
+    let f = env_file(&s, "app.fastsecrets", b"# what app.py needs\n\nA=fastsecrets://ALPHA\n \t\n#G=fastsecrets://BETA\nG=fastsecrets://GAMMA");
+    let probe = ["--", "/bin/sh", "-c", "printf %s \"$A/$G/${ALPHA-unset}\""];
+    let from_file = out(&s, &[&["--env-file", &f][..], &probe].concat());
+    let l1 = run_names(&s);
+    let from_specs = out(&s, &[&["A=ALPHA", "G=GAMMA"][..], &probe].concat());
+    let l2 = run_names(&s)[l1.len()..].to_vec();
+    same(&from_file, &format!("{ALPHA}/{GAMMA}/unset"), "the command gets the file's secrets under its names");
+    assert!(from_file == from_specs, "env file and SPECs differ: {} / {}", show(&from_file), show(&from_specs));
+    assert_eq!(l1, ["ALPHA", "GAMMA"]);
+    assert_eq!(l1, l2, "the access log differs");
+    assert!(!log(&s).contains(ALPHA));
+
+    // later files win for the same VAR; a SPEC wins over every file, wherever it is given
+    let f1 = env_file(&s, "one", b"A=fastsecrets://ALPHA\nB=fastsecrets://BETA\n");
+    let f2 = env_file(&s, "two", b"A=fastsecrets://GAMMA\n");
+    let p = ["--", "/bin/sh", "-c", "printf %s \"$A|$B\""];
+    same(&out(&s, &[&["--env-file", &f1, "--env-file", &f2][..], &p].concat()), &format!("{GAMMA}|{BETA}"), "a later file wins");
+    same(&out(&s, &[&["--env-file", &f2, "--env-file", &f1][..], &p].concat()), &format!("{ALPHA}|{BETA}"), "in either order");
+    same(&out(&s, &[&["A=UNI", "--env-file", &f1, "--env-file", &f2][..], &p].concat()), &format!("{UNI}|{BETA}"), "a SPEC before the files wins");
+    same(&out(&s, &[&["--env-file", &f2, "A=UNI"][..], &p].concat()), &format!("{UNI}|"), "a SPEC after the file wins");
+    // the file's SPECs come first in the access log, then the command line's
+    let before = run_names(&s).len();
+    out(&s, &["--env-file", &f2, "ALPHA", "--", "/usr/bin/true"]);
+    assert_eq!(run_names(&s)[before..], ["GAMMA", "ALPHA"]);
+
+    // all or nothing, also for a name another file or a SPEC overrides
+    let gone = env_file(&s, "gone", b"A=fastsecrets://NOPE\n");
+    let ran = s.root.join("ran");
+    for args in [vec!["--env-file", &gone, "A=ALPHA"], vec!["--env-file", &gone, "--env-file", &f1], vec!["--env-file", &f1, "--env-file", &gone]] {
+        let o = run(&s, &[&args[..], &["--", "/usr/bin/touch", ran.to_str().unwrap()]].concat());
+        assert_eq!(code(&o), 1, "{args:?}: {}", show(&o.stderr));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("'NOPE'"), "{}", show(&o.stderr));
+        assert!(!ran.exists());
+    }
+
+    // masking hides a value under the file's VAR; --fd works beside a file
+    let x = env_file(&s, "x", b"X=fastsecrets://ALPHA\n");
+    let o = run(&s, &["--mask", "--env-file", &x, "--", "/bin/sh", "-c", "echo \"$X\""]);
+    same(&o.stdout, "[secret:X]\n", "masked under the file's VAR");
+    let o = out(&s, &["--fd", "3", "BETA", "--env-file", &x, "--", "/bin/sh", "-c", "printf '%s|%s' \"$(cat <&3)\" \"$X\""]);
+    same(&o, &format!("{BETA}|{ALPHA}"), "--fd beside a file");
+}
+
+#[test]
+fn an_env_file_with_anything_but_references_is_refused_and_nothing_runs() {
+    let s = sandbox("run-envfile-bad");
+    let ran = s.root.join("ran");
+    let pasted = "sk-pasted-by-mistake-0123456789";
+    let good = env_file(&s, "good", b"A=fastsecrets://ALPHA\n");
+    let cases: Vec<(&[u8], &str)> = vec![
+        (b"A=fastsecrets://ALPHA\nTOKEN=sk-pasted-by-mistake-0123456789\n", "f:2: the value is not fastsecrets://SECRET_NAME; a literal value is never used"),
+        (b"sk-pasted-by-mistake-0123456789\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
+        (b"sk-pasted-by-mistake-0123456789==\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
+        (b"bad-var=fastsecrets://ALPHA\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
+        (b"export A=fastsecrets://ALPHA\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
+        (b"  A=fastsecrets://ALPHA\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
+        (b"=fastsecrets://ALPHA\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
+        (b"A=\"fastsecrets://ALPHA\"\n", "f:1: the value is not fastsecrets://SECRET_NAME"),
+        (b"A=\n", "f:1: the value is not fastsecrets://SECRET_NAME"),
+        (b"A=ALPHA\n", "f:1: the value is not fastsecrets://SECRET_NAME"),
+        (b"P=login:example.com\n", "f:1: website logins are not supported in an env file"),
+        (b"P=fastsecrets://login:example.com:username\n", "f:1: website logins are not supported in an env file"),
+        (b"A=fastsecrets://bad-name\n", "f:1: the secret name after fastsecrets:// is not valid"),
+        (b"A=fastsecrets://\n", "f:1: the secret name after fastsecrets:// is not valid"),
+        (b"A=fastsecrets://ALPHA \n", "f:1: the secret name after fastsecrets:// is not valid"),
+        (b"A=fastsecrets://ALPHA\r\n", "f:1: the secret name after fastsecrets:// is not valid"),
+        (b"# x\nA=fastsecrets://ALPHA\n\nA=fastsecrets://GAMMA\n", "f:4: A is set twice in this file (first on line 2)"),
+        (b"A=fastsecrets://AL\0PHA\n", "env file 'f' contains a NUL byte"),
+    ];
+    for (body, want) in cases {
+        let f = env_file(&s, "f", body);
+        for args in [vec!["--env-file", &f], vec!["--env-file", &good, "--env-file", &f, "GAMMA"]] {
+            let o = run(&s, &[&args[..], &["--", "/usr/bin/touch", ran.to_str().unwrap()]].concat());
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert_eq!(code(&o), 2, "{}: {}", show(body), show(&o.stderr));
+            assert!(err.contains(&format!("fastsecrets run: {want}")), "{}: {}", show(body), show(&o.stderr));
+            assert!(!err.contains(pasted), "a pasted value was echoed");
+            assert!(o.stdout.is_empty() && !ran.exists(), "{}", show(body));
+        }
+    }
+    // the file names: missing, a folder, none
+    std::fs::create_dir_all(s.root.join("folder")).unwrap();
+    for (args, want) in [
+        (vec!["--env-file", "no-such-file"], "cannot read env file 'no-such-file'"),
+        (vec!["--env-file", "folder"], "cannot read env file 'folder'"),
+        (vec!["--env-file", ""], "--env-file needs a file name"),
+        (vec!["--env-file"], "--env-file needs a file name"),
+    ] {
+        let o = run(&s, &[&args[..], &["--", "/usr/bin/touch", ran.to_str().unwrap()]].concat());
+        assert_eq!(code(&o), 2, "{args:?}: {}", show(&o.stderr));
+        assert!(String::from_utf8_lossy(&o.stderr).contains(want), "{args:?}: {}", show(&o.stderr));
+        assert!(!ran.exists());
+    }
+    let o = run(&s, &["--env-file", "--", "/usr/bin/true"]);
+    assert_eq!(code(&o), 2);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("--env-file needs a file name"));
+    // a file with no references and no SPEC: nothing to run with
+    let empty = env_file(&s, "empty", b"# nothing yet\n\n");
+    let o = run(&s, &["--env-file", &empty, "--", "/usr/bin/true"]);
+    assert_eq!(code(&o), 2);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("name at least one secret"));
+    assert!(!log(&s).contains("\trun\t"), "a refused run was logged as an access");
+}

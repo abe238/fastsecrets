@@ -20,6 +20,14 @@ You use credentials. You never see them.
   - Different variable name: `fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user`
   - Website login: `fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./script`
   - Several at once: `fastsecrets run --mask A B C -- COMMAND`
+- **Prefer a committed env file when the repository has one.** It lists the secrets a
+  command needs as `VAR=fastsecrets://NAME` lines and holds no values:
+  `fastsecrets run --mask --env-file .fastsecrets -- npm test`. Look for it in the README
+  or the repository root before you pick names yourself. Extra SPECs on the command line
+  win over the file. Read the file first: it decides which secrets the command receives.
+  If you write one, put only `VAR=fastsecrets://NAME` lines and `#` comments in it, never a
+  value (a value is refused anyway, without being echoed). Website logins stay on the
+  command line (`P=login:SITE`); the file does not accept them.
 - **Prefer `run` over `get`.** `run` hands values to the command; `get` prints them, and
   whatever is printed can land in your transcript.
 - **Batch the names a step needs into one call.** One `run` with five names costs about
@@ -31,7 +39,8 @@ You use credentials. You never see them.
 - Always pass `--mask`. It replaces any secret the command prints with `[secret:NAME]`
   before the output reaches you. (It turns on by itself when the shell sets a known agent
   variable such as `CLAUDECODE` or `CODEX_THREAD_ID`, or `SECRETS_AGENT=1`, but do not rely
-  on being recognized.) If you see that marker, the command echoed a secret: do not try to
+  on being recognized: that is an environment check, a guardrail and never a security
+  boundary.) If you see that marker, the command echoed a secret: do not try to
   get around it. Use `--no-mask` only when the command is meant to write the value
   somewhere (rendering a config file to disk), and never when its output comes back to you.
 - The filter matches exact values only. Do not run a command whose purpose is to print,

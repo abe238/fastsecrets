@@ -265,6 +265,30 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     let o = fs(&["run", "P=login:example.com", "--", "sh", "-c", "test \"$P\" = dummy-login-password"], None);
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    // An env file read natively, and beside a login SPEC, which hands both to the bash side.
+    let envf = p.root.join("app.fastsecrets");
+    std::fs::write(&envf, "# names only\nT=fastsecrets://DEMO_TOKEN\n").unwrap();
+    let envf = envf.to_str().unwrap();
+    let o = fs(&["run", "--env-file", envf, "--", "sh", "-c", "test \"$T\" = dummy-value-for-tests"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    let o = fs(
+        &["run", "--env-file", envf, "P=login:example.com", "--", "sh", "-c", "test \"$T|$P\" = dummy-value-for-tests\\|dummy-login-password"],
+        None,
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    // A login in the file is refused by both halves, with the same message.
+    std::fs::write(p.root.join("bad.fastsecrets"), "P=fastsecrets://login:example.com\n").unwrap();
+    let bad = p.root.join("bad.fastsecrets");
+    let bad = bad.to_str().unwrap();
+    for extra in [&[][..], &["Q=login:example.com"]] {
+        let o = fs(&[&["run", "--env-file", bad][..], extra, &["--", "true"]].concat(), None);
+        assert_eq!(o.status.code(), Some(2), "{extra:?}: {}", s(&o.stderr));
+        assert_eq!(
+            s(&o.stderr),
+            format!("fastsecrets run: {bad}:1: website logins are not supported in an env file; give VAR=login:SITE on the command line\n"),
+            "{extra:?}"
+        );
+    }
 
     // Again, over the store it made and now holds secrets: nothing changes, exit 0.
     let head = || {

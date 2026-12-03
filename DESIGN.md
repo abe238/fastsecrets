@@ -240,13 +240,28 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 6. `tests/bash/run-all.sh` (bash suite) still passes once at the end.
 
 ## 8. `run`: a command with secrets (0.3.0)
-`fastsecrets run [--mask|--no-mask] [--fd N NAME]... [--keep-env] SPEC... -- COMMAND [ARG...]`
+`fastsecrets run [--mask|--no-mask] [--fd N NAME]... [--env-file FILE]... [--keep-env] [SPEC...] -- COMMAND [ARG...]`
 `libexec/fastsecrets/fastsecrets-run` is the oracle; `tests/run.rs` mirrors `tests/bash/test-run.sh`. Still read-only on the store.
 - SPEC: `NAME` or `VAR=NAME`, names as in section 2. All specs are checked before anything is read (exit 2).
   Then every name is resolved through the same read path as `get` (sections 2 to 5: expiry, duplicates,
   empty values, fail-closed identities, the scope index), all or nothing: one failure, exit 1, the reason per
   failing name on stderr, COMMAND not run. Several names cost one decrypt per scope, so one Secure Enclave
   operation when they sit in one scope and the index is warm.
+- `--env-file FILE` (repeatable): a file that names secrets and holds no values, so a project can commit
+  it. Grammar, per line (split on `\n`, a last line without one counts): empty or only spaces and tabs:
+  skipped; first byte `#`: skipped; otherwise `VAR=fastsecrets://NAME`, VAR and NAME as in section 2, split at
+  the first `=`, nothing trimmed. Refused, exit 2, before any secret is read, with `FILE:LINE:` and a fixed
+  reason that never quotes the line (a literal value pasted by mistake must not reach a transcript), in this
+  order: no `=` or a bad VAR; a value starting with `login:` or `fastsecrets://login:` (website logins only
+  as command-line SPECs); a value without the scheme (a literal, quotes, `export VAR=...`); a bad NAME
+  (also a trailing space or CR); a VAR given twice in one file. Also refused: a file that is not a regular
+  readable file, a NUL byte anywhere in it, `--env-file` with no name or `--`.
+  The files' entries become SPECs ahead of the command line's, file by file, wherever `--env-file` sits
+  in the arguments, so "the last SPEC for a variable wins" makes a later file beat an earlier one and a SPEC
+  beat every file. They are ordinary SPECs from then on: every one is read (all or nothing, also one that
+  is overridden), logged, masked under its VAR. With a file, a SPEC on the command line is optional; with
+  no entries and no SPEC it is the usual usage error. The bash `fastsecrets-run` implements the same
+  grammar and messages (a login SPEC on the command line hands it the whole command, files included).
 - Access log: one `run` line per SPEC, in order, written when every name resolved and before COMMAND starts.
   The index and `fast.log` are written before COMMAND starts too.
 - No value on any command line: values go from the plaintext into the environment block or a pipe.
@@ -313,7 +328,9 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   - under `--mask` a signal sent to this tool is passed on to COMMAND (bash: the tool dies and COMMAND
     keeps running), and no job-status line ("Terminated: 15") is printed when a signal ends COMMAND;
   - a value that does not fit `--fd` leaves its `run NAME` lines in the access log although nothing ran;
-  - overlapping values are hidden as one region (bash's filter shows the rest of the second value).
+  - overlapping values are hidden as one region (bash's filter shows the rest of the second value);
+  - with both a bad command-line SPEC and a bad env file, this side reports the SPEC and bash the file
+    (bash checks every file before any read, but each command-line SPEC only when it reads it).
 
 ## 9. The front door: one `fastsecrets` command
 - The `fastsecrets` binary answers `get` and `run` itself, with no added startup work: the first argument

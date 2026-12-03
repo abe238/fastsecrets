@@ -99,4 +99,78 @@ popd >/dev/null
 rm -f "$T/needle" "$T/err"
 
 has "run is logged as run" "$(cat "$T/state/access.log")" "$(printf 'run\tALPHA')"
+
+# ---- --env-file: a committed file that names secrets and holds no values ----
+# The same rules and messages as the native run (tests/run.rs).
+mkdir "$T/ef"; pushd "$T/ef" >/dev/null || exit 1
+printf '# what app.py needs\n\nA=fastsecrets://ALPHA\n \t\n#G=fastsecrets://BETA\nG=fastsecrets://GAMMA' >app
+eq "an env file: the command gets its secrets (no newline after the last line)" \
+   "$(S run --env-file app -- sh -c 'printf %s "$A/$G/${ALPHA-unset}"')" "alpha-value-1/gamma-value-3/unset"
+printf 'A=fastsecrets://ALPHA\nB=fastsecrets://BETA\n' >one
+printf 'A=fastsecrets://GAMMA\n' >two
+eq "a later file wins" "$(S run --env-file one --env-file two -- sh -c 'printf %s "$A|$B"')" "gamma-value-3|beta value with spaces"
+eq "in either order" "$(S run --env-file two --env-file one -- sh -c 'printf %s "$A|$B"')" "alpha-value-1|beta value with spaces"
+eq "a SPEC before the files wins" "$(S run A=TINY --env-file one --env-file two -- sh -c 'printf %s "$A"')" "short"
+eq "a SPEC after the file wins" "$(S run --env-file two A=TINY -- sh -c 'printf %s "$A"')" "short"
+eq "a website login SPEC beside an env file" \
+   "$(S run --env-file two P=login:example.com -- sh -c 'printf %s "$A|$P"')" "gamma-value-3|pw-for-site-9"
+: >"$T/state/access.log"
+S run --env-file two ALPHA -- true
+eq "the file's names are logged first, then the command line's" \
+   "$(cut -f2,3 "$T/state/access.log" | tr '\t\n' ': ')" "run:GAMMA run:ALPHA "
+out="$(SECRETS_AGENT=1 "$FS" run --env-file app -- sh -c 'echo "$A"' 2>/dev/null)"
+eq "masked under the file's VAR" "$out" "[secret:A]"
+printf 'A=fastsecrets://NOPE\n' >gone
+rc "a missing name in a file exits 1" 1 S run --env-file gone A=ALPHA -- touch "$T/ran"
+no "and the command was not run" test -e "$T/ran"
+# Refused: exit 2, file and line named, the line never echoed, nothing read or run.
+pasted=sk-pasted-by-mistake-0123456789
+: >"$T/state/access.log"
+ef_refused() {  # DESC WANT BODY (printf format)
+  local err
+  # shellcheck disable=SC2059  # BODY is a printf format on purpose (\n, \r, \0)
+  printf "$3" >f
+  for extra in "" "--env-file app"; do
+    # shellcheck disable=SC2086
+    err="$(S run $extra --env-file f GAMMA -- touch "$T/ran" 2>&1 >/dev/null)"
+    eq "$1: exit status $extra" "$?" "2"
+    has "$1: the message $extra" "$err" "fastsecrets run: $2"
+    hasnt "$1: no pasted value in the message" "$err" "$pasted"
+    no "$1: the command was not run" test -e "$T/ran"
+  done
+}
+ef_refused "a literal value" "f:2: the value is not fastsecrets://SECRET_NAME; a literal value is never used" "A=fastsecrets://ALPHA\nTOKEN=$pasted\n"
+ef_refused "a bare value" "f:1: expected VAR=fastsecrets://SECRET_NAME" "$pasted\n"
+ef_refused "a value ending in =" "f:1: expected VAR=fastsecrets://SECRET_NAME" "$pasted==\n"
+ef_refused "a bad VAR" "f:1: expected VAR=fastsecrets://SECRET_NAME" "bad-var=fastsecrets://ALPHA\n"
+ef_refused "export" "f:1: expected VAR=fastsecrets://SECRET_NAME" "export A=fastsecrets://ALPHA\n"
+ef_refused "leading spaces" "f:1: expected VAR=fastsecrets://SECRET_NAME" "  A=fastsecrets://ALPHA\n"
+ef_refused "no VAR" "f:1: expected VAR=fastsecrets://SECRET_NAME" "=fastsecrets://ALPHA\n"
+ef_refused "quotes" "f:1: the value is not fastsecrets://SECRET_NAME" "A=\"fastsecrets://ALPHA\"\n"
+ef_refused "an empty value" "f:1: the value is not fastsecrets://SECRET_NAME" "A=\n"
+ef_refused "a bare name" "f:1: the value is not fastsecrets://SECRET_NAME" "A=ALPHA\n"
+ef_refused "a login" "f:1: website logins are not supported in an env file" "P=login:example.com\n"
+ef_refused "a login after the scheme" "f:1: website logins are not supported in an env file" "P=fastsecrets://login:example.com:username\n"
+ef_refused "a bad name" "f:1: the secret name after fastsecrets:// is not valid" "A=fastsecrets://bad-name\n"
+ef_refused "no name" "f:1: the secret name after fastsecrets:// is not valid" "A=fastsecrets://\n"
+ef_refused "a trailing space" "f:1: the secret name after fastsecrets:// is not valid" "A=fastsecrets://ALPHA \n"
+ef_refused "a CRLF line" "f:1: the secret name after fastsecrets:// is not valid" "A=fastsecrets://ALPHA\r\n"
+ef_refused "a VAR set twice" "f:4: A is set twice in this file (first on line 2)" "# x\nA=fastsecrets://ALPHA\n\nA=fastsecrets://GAMMA\n"
+ef_refused "a NUL byte" "env file 'f' contains a NUL byte" "A=fastsecrets://AL\0PHA\n"
+eq "a refused env file reads nothing" "$(wc -c <"$T/state/access.log" | tr -d ' ')" "0"
+mkdir folder
+err="$(S run --env-file no-such-file -- true 2>&1)"; eq "a missing file: exit" "$?" "2"
+has "a missing file: the message" "$err" "cannot read env file 'no-such-file'"
+err="$(S run --env-file folder -- true 2>&1)"; eq "a folder: exit" "$?" "2"
+has "a folder: the message" "$err" "cannot read env file 'folder'"
+for a in "" "--"; do
+  err="$(S run --env-file "$a" -- true 2>&1)"; eq "--env-file '$a': exit" "$?" "2"
+  has "--env-file '$a': the message" "$err" "--env-file needs a file name"
+done
+err="$(S run --env-file 2>&1)"; eq "--env-file last: exit" "$?" "2"
+has "--env-file last: the message" "$err" "--env-file needs a file name"
+printf '# nothing yet\n\n' >empty
+err="$(S run --env-file empty -- true 2>&1)"; eq "an empty file and no SPEC: exit" "$?" "2"
+has "an empty file and no SPEC: the message" "$err" "name at least one secret"
+popd >/dev/null || exit 1
 finish
