@@ -1,0 +1,6 @@
+# Every crawler and AI agent is welcome. The agent-facing summaries are /llms.txt and /llms-full.txt.
+User-agent: *
+Allow: /
+Disallow: /scripts/
+
+Sitemap: https://fastsecrets.abediaz.ai/sitemap.xml

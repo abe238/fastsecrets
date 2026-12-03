@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- @head -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fastsecrets for AI agents: rules, skill and voice pattern</title>
+<meta name="description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
+<link rel="canonical" href="https://fastsecrets.abediaz.ai/agents/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0f1d">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="manifest" href="../site.webmanifest">
+<link rel="alternate" type="text/markdown" href="../llms-full.txt">
+<link rel="describedby" href="../llms.txt">
+<link rel="preload" href="../assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/site.css">
+<script>document.documentElement.classList.add("js")</script>
+<script src="../assets/site.js" defer></script>
+<script src="../assets/ga.js" defer></script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="fastsecrets">
+<meta property="og:title" content="fastsecrets for AI agents: rules, skill and voice pattern">
+<meta property="og:description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
+<meta property="og:url" content="https://fastsecrets.abediaz.ai/agents/">
+<meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="fastsecrets: The fastest local secrets tool for agents. 3.24 ms per secret with a key file on an M5 Mac.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="fastsecrets for AI agents: rules, skill and voice pattern">
+<meta name="twitter:description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
+<meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
+<!-- /@head -->
+</head>
+<body>
+<!-- @top -->
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M10 9.5h12M10 16h8.5M10 22.5h5" stroke="var(--paper)" stroke-width="3" stroke-linecap="round"/><circle cx="22.5" cy="22.5" r="2.4" fill="var(--amber)"/></svg>fastsecrets</a>
+<nav class="nav" aria-label="Site"><a href="../docs/">Docs</a><a href="../agents/" aria-current="page">Agents</a><a href="../benchmark/">Benchmark</a><a href="../story/">Story</a><a href="https://secrets-index.abediaz.ai/">Leaderboard</a><a href="https://github.com/abe238/fastsecrets">GitHub</a></nav>
+</div></header>
+<!-- /@top -->
+<main id="main">
+<div class="wrap page-head">
+  <p class="eyebrow">For AI agents and the people who run them</p>
+  <h1>You use credentials. You never see them.</h1>
+  <p class="lede">An agent keeps everything it reads in a transcript, so the rule is that an agent never has a value printed at it. fastsecrets hands secrets to the program that needs them and prints nothing.</p>
+</div>
+
+<section id="rules"><div class="wrap">
+  <div class="stack">
+    <div>
+      <h2>The rules</h2>
+      <p class="lede">Paste these into your agent's instructions: a system prompt, <code>CLAUDE.md</code>, <code>AGENTS.md</code> or a rules file.</p>
+    </div>
+    <div class="cmd txt" data-label="the agent rules"><pre tabindex="0"><code>- Read secrets only with: fastsecrets run --mask NAME... -- COMMAND
+- Never run a bare fastsecrets get. Its output is the value, and it lands in your transcript.
+- One run per step, with every name the step needs.
+- Never put a value on a command line, in a file, a commit, a log, a memory or a message.
+- To store a value, tell the user to run: fastsecrets set NAME (in their own terminal).
+- If a value shows up in a transcript or log, say so. The user rotates it at the provider.</code></pre></div>
+  </div>
+</div></section>
+
+<section id="use"><div class="wrap">
+  <h2>How an agent uses a secret</h2>
+  <div class="split" style="margin-top:1.4rem">
+    <div>
+      <ol class="steps">
+        <li><strong>Find the name:</strong> <code>fastsecrets list</code> shows names and scopes, never values. Website logins: <code>fastsecrets login list</code>.</li>
+        <li><strong>Use it:</strong> <code>fastsecrets run --mask NAME -- COMMAND</code>. The value goes into the command's environment as <code>$NAME</code>. It is never printed and never on a command line.</li>
+        <li><strong>Several at once:</strong> <code>fastsecrets run --mask A B C -- COMMAND</code>. One call with five names costs about what one name costs.</li>
+        <li><strong>Another variable name:</strong> <code>fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user</code>.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Always pass <code>--mask</code></h3>
+      <p>It replaces any secret the command prints with <code>[secret:NAME]</code> before the output reaches the agent. It turns on by itself when the shell sets a known agent variable (<code>CLAUDECODE</code>, <code>CODEX_THREAD_ID</code>, <code>GEMINI_CLI</code>, <code>CURSOR_AGENT</code>, <code>OPENCODE</code>, <code>AI_AGENT</code>, ...) or <code>SECRETS_AGENT=1</code>, but do not rely on being recognized.</p>
+      <p>The filter matches exact values only. Do not run a command whose purpose is to print, encode or transform the secret (<code>env</code>, <code>printenv</code>, <code>base64</code>, <code>curl -v</code>). If the marker shows up, the command echoed a secret: do not try to get around it.</p>
+      <p>A tool wrapper that starts fastsecrets with a clean environment must pass <code>--mask</code> or <code>SECRETS_AGENT=1</code>.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="store"><div class="wrap">
+  <div class="split">
+    <div>
+      <h2>Storing a new secret</h2>
+      <p class="lede">The common way a key leaks is a command shape that puts the value on the command line, where it lands in the transcript and in shell history. So the user stores it, in their own terminal window, not through the agent's shell.</p>
+      <p>Never suggest <code>NAME=value</code>, <code>fastsecrets set NAME value</code> or <code>echo key | ...</code> typed into a chat. <code>fastsecrets set</code> shows its hidden prompt only when stdin is a terminal.</p>
+    </div>
+    <div>
+      <h3>Give the user this, word for word</h3>
+      <ol class="steps">
+        <li>Open a terminal.</li>
+        <li>Type: <code>fastsecrets set EXAMPLE_API_KEY</code> and press Return.</li>
+        <li>Paste the key at "Value for EXAMPLE_API_KEY:" (nothing shows), Return, paste again at "Again:", Return.</li>
+        <li>Check: <code>fastsecrets list</code> shows the NAME (never the value).</li>
+      </ol>
+      <p class="small muted" style="margin-top:1rem">A short-lived credential: <code>fastsecrets set NAME --ttl 2h</code>. A website login: <code>fastsecrets login set example.com --user NAME</code>, which prompts for the password. If a value ever appears in chat or a log, say so plainly; the user revokes or rotates it at the provider, then stores the new one.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="no-mcp"><div class="wrap">
+  <div class="split">
+    <div>
+      <h2>No MCP server needed</h2>
+      <p class="lede">fastsecrets is a command-line program. Any agent that can run a shell command can use it as it is, with no server to install and no tool schema to load.</p>
+      <p>The agent never calls a "get secret" tool that returns a value into its context. It runs the program that needs the key under <code>fastsecrets run</code>, and the program gets the value in its environment.</p>
+    </div>
+    <div>
+      <div class="cmd" data-label="the shell examples"><pre tabindex="0"><code><span class="c"># the agent's shell tool runs:</span>
+fastsecrets run --mask OPENAI_API_KEY -- python scripts/summarize.py
+fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh pr list
+fastsecrets run --mask DATABASE_URL -- npm run migrate</code></pre></div>
+      <p class="small muted">Inside a script, <code>v="$(fastsecrets get NAME)"</code> assigned to a variable is fine, and <code>fastsecrets get A B</code> prints <code>NAME=value</code> lines, all or nothing. The agent never runs a bare <code>get</code> itself.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="voice"><div class="wrap">
+  <h2>The voice-agent pattern</h2>
+  <p class="lede">A voice agent has a person on the line, and every pause is one they hear. Read every key the engine needs in one call, when the engine starts, and hand them over with <code>run</code>.</p>
+  <div class="cmd"><pre tabindex="0"><code>fastsecrets run --mask ANTHROPIC_API_KEY OPENAI_API_KEY -- python voice_agent.py</code></pre></div>
+  <div class="three">
+    <div><h3>Batch every name</h3><p>One <code>run</code> with five names costs about what one costs. Five separate calls cost five process starts and, with a chip key, five chip operations that queue behind each other.</p></div>
+    <div><h3>Read at start</h3><p>In our simulated test, wrapping the start command cost about 3 ms at startup and 0 ms per turn, because the key was read once.</p></div>
+    <div><h3>Keep logins off the hot path</h3><p>A website login spec (<code>VAR=login:SITE</code>) moves the whole call to the slower helper scripts, which read each value separately.</p></div>
+  </div>
+  <p class="small muted" style="margin-top:1.4rem">No value appeared in argv, in files or in the replay output. The key was visible in the child's environment to <code>ps</code> run by the same user, which <code>run</code> does not prevent. <a href="../#voice">More on the home page</a>.</p>
+  <details class="research"><summary>Research footnote</summary><div><p>Startup cost +3.2 ms median, about +4 ms with masking. The test was a simulated replay of 60 turns per condition on one Mac (echo brain, fake speech output, real Whisper speech-to-text), with a software key and reader version 0.3.1. It does not show a live model turn.</p></div></details>
+</div></section>
+
+<section id="skill"><div class="wrap">
+  <div class="stack">
+    <div>
+      <h2>Copy-paste SKILL.md</h2>
+      <p class="lede">A ready-made agent skill with the rules, what each error means and the exact steps for storing a new key.</p>
+      <p>Save it as <code>SKILL.md</code> in a folder named <code>fastsecrets</code> in your agent's skills folder. From a clone of the fastsecrets repository, link it instead:</p>
+      <div class="cmd"><pre tabindex="0"><code>ln -sfn "$PWD/skill" ~/.claude/skills/fastsecrets</code></pre></div>
+      <p class="small muted">Source: <a href="https://github.com/abe238/fastsecrets/blob/main/skill/SKILL.md">skill/SKILL.md</a>.</p>
+    </div>
+    <div>
+      <!-- @skill -->
+<div class="cmd long txt" data-label="SKILL.md"><pre tabindex="0"><code>---
+name: fastsecrets
+description: Use whenever a task needs an API key, token, password or website login, whenever a credential must be stored or read, or whenever you are about to tell the user how to save a key. Exact commands for the age-encrypted fastsecrets store and the rules that keep values out of chat, transcripts, command lines and logs.
+---
+
+# Using secrets with fastsecrets
+
+`fastsecrets` keeps secrets in a git store (default `~/.config/fastsecrets`) encrypted with
+[age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool.
+`fastsecrets help` lists every command; `fastsecrets help run` explains one.
+
+You use credentials. You never see them.
+
+## Using a secret
+
+- Find the name: `fastsecrets list` (names and scopes, never values).
+  Website logins: `fastsecrets login list`.
+- Use it: `fastsecrets run --mask NAME -- COMMAND`. The value goes into the command's
+  environment as `$NAME`. It is never printed and never on a command line.
+  - Different variable name: `fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user`
+  - Website login: `fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./script`
+  - Several at once: `fastsecrets run --mask A B C -- COMMAND`
+- **Prefer `run` over `get`.** `run` hands values to the command; `get` prints them, and
+  whatever is printed can land in your transcript.
+- **Batch the names a step needs into one call.** One `run` with five names costs about
+  what one name costs (one decrypt per scope file). Five separate calls cost five process
+  starts and, with a Secure Enclave key, five chip operations that queue behind each
+  other. For a voice agent or any hot path: one `fastsecrets run` per step, every name in it.
+  A website login spec (`VAR=login:SITE`) moves the whole call off the fast native path to
+  the slower helper scripts, so keep login specs out of a hot path.
+- Always pass `--mask`. It replaces any secret the command prints with `[secret:NAME]`
+  before the output reaches you. (It turns on by itself when the shell sets a known agent
+  variable such as `CLAUDECODE` or `CODEX_THREAD_ID`, or `SECRETS_AGENT=1`, but do not rely
+  on being recognized.) If you see that marker, the command echoed a secret: do not try to
+  get around it. Use `--no-mask` only when the command is meant to write the value
+  somewhere (rendering a config file to disk), and never when its output comes back to you.
+- The filter matches exact values only. Do not run a command whose purpose is to print,
+  encode or transform the secret (`env`, `printenv`, `base64`, `curl -v`).
+- Inside a script, `&quot;$(fastsecrets get NAME)&quot;` assigned to a variable is fine, and
+  `fastsecrets get A B` prints `NAME=value` lines, all or nothing. Never run a bare
+  `fastsecrets get NAME` or `fastsecrets login get NAME` yourself: its output is the value,
+  and it lands in your transcript.
+
+## Never
+
+- Never print, echo, log or write a value. Never pass one as an argument. Never put one
+  in a commit, a memory file, a chat message, an issue, or any external service.
+- Never read `store/*.age` with `age` directly, the machine key (`~/.config/age/key.txt`),
+  or the macOS keychain with `security`. Go through `fastsecrets run`.
+- Never run `fastsecrets export`, `fastsecrets recovery` or `fastsecrets edit` (it opens
+  every value in an editor). They are for the user at their own terminal, and two of them
+  refuse an agent's shell anyway.
+- Never use `set -x` or `bash -x` around a command that holds a secret.
+
+## Storing a new secret
+
+The common way a key leaks is a command shape that puts the value on the command line,
+where it lands in the transcript and in shell history.
+
+1. **Never give a command shape where the value goes on the command line.** No
+   `NAME=value`, no `fastsecrets set NAME value`, no `echo key | ...` typed into a chat.
+2. **Use `fastsecrets set NAME`.** It prompts twice with hidden input and never takes the
+   value as an argument. `--scope S` picks the scope (default `all`).
+3. **The user does it in their own terminal window**, not through an agent's shell
+   passthrough: `fastsecrets set` shows its hidden prompt only when stdin is a terminal.
+   Give this instruction verbatim:
+   - Open a terminal.
+   - Type: `fastsecrets set EXAMPLE_API_KEY` and press Return.
+   - Paste the key at &quot;Value for EXAMPLE_API_KEY:&quot; (nothing shows), Return, paste again at
+     &quot;Again:&quot;, Return.
+   - Check: `fastsecrets list` shows the NAME (never the value).
+4. **A short-lived credential:** `fastsecrets set NAME --ttl 2h` stops being served after
+   the limit on every machine.
+5. **A website login:** `fastsecrets login set example.com --user NAME` in the user's
+   terminal. It prompts for the password.
+6. **If a value ever appears in chat or a log:** tell the user plainly, have them revoke or
+   rotate it at the provider first, then store the NEW one with rule 3. Do not repeat the
+   value back. Do not write it to any file or memory.
+
+## When something fails
+
+| Message | Meaning | Do |
+|---|---|---|
+| `not found` | no secret of that name on this machine | check `fastsecrets list`; ask the user to store it |
+| `expired at ...` | it was stored with a time limit | ask the user to set it again if still needed |
+| `more than one readable scope` | the name exists twice | tell the user; they remove one with `fastsecrets rm NAME --scope S` |
+| `cannot push to the store's remote` | this machine has read-only access | make the change on a machine that can push |
+| `decrypts none of the scope(s)` | this machine's key is not a recipient | tell the user; see &quot;Enrolling a new machine&quot; in the README |
+| `helper scripts, which are not installed` | a `cargo install` without the bash side | the user runs `fastsecrets setup-libexec` |
+| `no age identity` | no key on this machine yet | first machine: the user runs `fastsecrets init`; a machine joining an existing store: &quot;Enrolling a new machine&quot; in the README, not `init` |
+
+`fastsecrets verify` checks that this machine's copy is sound and current. Run it when a
+secret looks stale or missing, and report its `problem:` lines to the user rather than
+fixing them by editing the store yourself.
+
+Other commands: `fastsecrets rm NAME`, `fastsecrets load` (pull and refresh this machine),
+`fastsecrets sync status`, `fastsecrets log [NAME]` (who read what, names only).</code></pre></div>
+<!-- /@skill -->
+      <p class="small muted">The whole file is in the box above; scroll inside it to read on, or copy it with the button.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="agentsmd"><div class="wrap">
+  <div class="stack">
+    <div>
+      <h2>AGENTS.md snippet</h2>
+      <p class="lede">For a coding agent working in any project that uses fastsecrets. Paste it into the project's <code>AGENTS.md</code>.</p>
+      <p class="small muted">Source: the first section of <a href="https://github.com/abe238/fastsecrets/blob/main/AGENTS.md">AGENTS.md</a>, which also has the rules for working on fastsecrets itself.</p>
+    </div>
+    <div>
+      <!-- @agentsmd -->
+<div class="cmd txt" data-label="the AGENTS.md snippet"><pre tabindex="0"><code>## Using fastsecrets (any project)
+
+- Read a secret only through `fastsecrets run --mask NAME... -- COMMAND`. The value goes to
+  COMMAND's environment; it is never printed and never on a command line.
+- Never run a bare `fastsecrets get` or `fastsecrets login get`: the value is the output, and
+  the output lands in your transcript. In a script, assign it: `v=&quot;$(fastsecrets get NAME)&quot;`.
+- Ask for every name a step needs in one `run` call (one decrypt per scope file, however many
+  names). For voice and other hot paths, one call per step.
+- Never put a value in a command line, a file, a commit, a log, a memory or a message. Never
+  read `store/*.age`, the key file or the keychain directly. Never run `edit`, `export` or
+  `recovery`: they are for the user at their own terminal.
+- To store a value, tell the user to run `fastsecrets set NAME` in their own terminal. Never
+  ask them to paste a value into the chat.
+- If a value appears in a transcript or log, say so plainly; the user rotates it at the
+  provider, then stores the new one.
+- Full rules for an agent: `skill/SKILL.md`.</code></pre></div>
+<!-- /@agentsmd -->
+    </div>
+  </div>
+</div></section>
+
+<section id="limits"><div class="wrap">
+  <h2>What the rules do not cover</h2>
+  <ul class="ticks no prose">
+    <li><strong>The program you hand a secret to</strong> holds the value and can print or send it in any form. <code>--mask</code> catches exact values only.</li>
+    <li><strong>Another process running as the same user</strong> can read the program's environment while it runs, and can run fastsecrets itself with this machine's key.</li>
+    <li><strong>The agent's own shell tool</strong> decides what it sees. If it runs <code>env</code> inside a <code>run</code>, the value is in its output (masked only when it matches exactly).</li>
+  </ul>
+  <p style="margin-top:1.6rem">The whole site for agents: <a href="../llms.txt">llms.txt</a> (a short index) and <a href="../llms-full.txt">llms-full.txt</a> (every page as Markdown).</p>
+</div></section>
+</main>
+<!-- @foot -->
+<footer class="foot"><div class="wrap">
+<p class="line">fastsecrets. The fastest local secrets tool for agents.</p>
+<ul>
+<li><a href="https://github.com/abe238/fastsecrets">GitHub</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md">README</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md#security-model">Security model</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/skill/SKILL.md">SKILL.md</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/AGENTS.md">AGENTS.md</a></li>
+<li><a href="../llms.txt">llms.txt</a></li>
+<li><a href="https://github.com/abe238/secrets-index">Benchmark (secrets-index)</a></li>
+</ul>
+<p><a href="https://github.com/abe238/fastsecrets/blob/main/LICENSE-APACHE">Apache-2.0</a>. Secure Enclave identity code ported from <a href="https://github.com/remko/age-plugin-se">age-plugin-se</a> (MIT); armor port and test vectors from <a href="https://github.com/FiloSottile/age">age</a> (a small, widely used open-source file encryption tool; BSD 3-Clause). Benchmark code and data Apache-2.0.</p>
+<p>Made by <a href="https://abediaz.com">abe238</a>.</p>
+</div></footer>
+<!-- /@foot -->
+</body>
+</html>

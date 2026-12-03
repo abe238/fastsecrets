@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- @head -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fastsecrets docs: install, store, read, sync</title>
+<meta name="description" content="The full fastsecrets guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, sync, verify, recovery, environment variables, troubleshooting and uninstall.">
+<link rel="canonical" href="https://fastsecrets.abediaz.ai/docs/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0f1d">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="manifest" href="../site.webmanifest">
+<link rel="alternate" type="text/markdown" href="../llms-full.txt">
+<link rel="describedby" href="../llms.txt">
+<link rel="preload" href="../assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/site.css">
+<script>document.documentElement.classList.add("js")</script>
+<script src="../assets/site.js" defer></script>
+<script src="../assets/ga.js" defer></script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="fastsecrets">
+<meta property="og:title" content="fastsecrets docs: install, store, read, sync">
+<meta property="og:description" content="The full fastsecrets guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, sync, verify, recovery, environment variables, troubleshooting and uninstall.">
+<meta property="og:url" content="https://fastsecrets.abediaz.ai/docs/">
+<meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="fastsecrets: The fastest local secrets tool for agents. 3.24 ms per secret with a key file on an M5 Mac.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="fastsecrets docs: install, store, read, sync">
+<meta name="twitter:description" content="The full fastsecrets guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, sync, verify, recovery, environment variables, troubleshooting and uninstall.">
+<meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
+<!-- /@head -->
+</head>
+<body>
+<!-- @top -->
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M10 9.5h12M10 16h8.5M10 22.5h5" stroke="var(--paper)" stroke-width="3" stroke-linecap="round"/><circle cx="22.5" cy="22.5" r="2.4" fill="var(--amber)"/></svg>fastsecrets</a>
+<nav class="nav" aria-label="Site"><a href="../docs/" aria-current="page">Docs</a><a href="../agents/">Agents</a><a href="../benchmark/">Benchmark</a><a href="../story/">Story</a><a href="https://secrets-index.abediaz.ai/">Leaderboard</a><a href="https://github.com/abe238/fastsecrets">GitHub</a></nav>
+</div></header>
+<!-- /@top -->
+<main id="main"><div class="wrap doc">
+<aside class="toc">
+  <nav aria-label="On this page">
+    <p class="toc-h">On this page</p>
+    <ol>
+      <li><a href="#install">Install</a></li>
+      <li><a href="#init">Create a store</a></li>
+      <li><a href="#set">Add a secret</a></li>
+      <li><a href="#run">Use a secret: run</a></li>
+      <li><a href="#get">Read a secret: get</a></li>
+      <li><a href="#manage">List, change, delete</a></li>
+      <li><a href="#scopes">Scopes</a></li>
+      <li><a href="#machines">More machines</a></li>
+      <li><a href="#keys">Secure Enclave or software key</a></li>
+      <li><a href="#sync">Sync</a></li>
+      <li><a href="#keychain">Keychain</a></li>
+      <li><a href="#verify">Verify</a></li>
+      <li><a href="#recovery">Recovery key</a></li>
+      <li><a href="#env">Environment variables</a></li>
+      <li><a href="#commands">All commands</a></li>
+      <li><a href="#troubleshooting">Troubleshooting</a></li>
+      <li><a href="#uninstall">Uninstall</a></li>
+      <li><a href="#limits">Limits</a></li>
+    </ol>
+  </nav>
+</aside>
+<article class="doc-body">
+<header>
+  <h1>The fastsecrets guide</h1>
+  <p class="lede">One store, many machines. Each secret lives in an <a href="https://github.com/FiloSottile/age">age</a>-encrypted file (age is a small, widely used open-source file encryption tool) in a git repository you own. Each machine holds its own key (inside the Secure Enclave on a Mac) and decrypts only the scopes it was encrypted to. <code>get</code> and <code>run</code> are a single native call with no daemon and no plaintext cache of their own.</p>
+  <!-- @status -->
+
+<!-- /@status -->
+</header>
+
+<h2 id="install">Install</h2>
+<p>Pick one. All three install <code>fastsecrets</code> with its helper scripts next to it (<code>install.sh</code> tells you when its <code>bin</code> folder is not on your PATH yet).</p>
+<!-- @install-docs -->
+<div class="install" data-tabs><div class="tabs" role="tablist" aria-label="Install with"><button class="tab" type="button" role="tab" id="docs-t-curl" aria-controls="docs-p-curl" aria-selected="true">curl</button><button class="tab" type="button" role="tab" id="docs-t-brew" aria-controls="docs-p-brew" aria-selected="false" tabindex="-1">brew</button><button class="tab" type="button" role="tab" id="docs-t-cargo" aria-controls="docs-p-cargo" aria-selected="false" tabindex="-1">cargo</button></div><div class="panel" role="tabpanel" id="docs-p-curl" aria-labelledby="docs-t-curl"><div class="panel-label">curl</div><div class="cmd" data-label="the curl install command"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/abe238/fastsecrets/main/install.sh | sh</code></pre></div><p>Prebuilt for macOS and Linux, arm64 and x86_64. Checks the sha256. Never uses sudo.</p></div><div class="panel" role="tabpanel" id="docs-p-brew" aria-labelledby="docs-t-brew"><div class="panel-label">brew</div><div class="cmd" data-label="the brew install command"><pre tabindex="0"><code>brew install abe238/tap/fastsecrets</code></pre></div><p>macOS and Linux.</p></div><div class="panel" role="tabpanel" id="docs-p-cargo" aria-labelledby="docs-t-cargo"><div class="panel-label">cargo</div><div class="cmd" data-label="the cargo install command"><pre tabindex="0"><code>cargo install fastsecrets &amp;&amp; fastsecrets setup-libexec</code></pre></div><p>From source. Run setup-libexec again after every upgrade.</p></div></div>
+<!-- /@install-docs -->
+<ul>
+  <li><code>install.sh</code> installs into <code>~/.local</code>. Use <code>--prefix DIR</code> to change it and <code>--version vX.Y.Z</code> to pin one.</li>
+  <li>The prebuilt macOS binaries need macOS 14 or newer. On an older Mac, build from source.</li>
+  <li>After <code>cargo install</code>, <code>fastsecrets setup-libexec</code> writes the helper scripts (built into the binary) to <code>~/.cargo/libexec/fastsecrets</code>. Run it again after every <code>cargo install</code> upgrade.</li>
+  <li><strong>The write side needs <a href="https://github.com/FiloSottile/age">age</a> 1.3 or newer and git.</strong> On a Mac: <code>brew install age age-plugin-se</code> (<a href="https://github.com/remko/age-plugin-se">age-plugin-se</a> gives you a Secure Enclave key). On Linux: git and <a href="https://github.com/FiloSottile/age">age</a> 1.3 or newer. Many distributions still package an older <a href="https://github.com/FiloSottile/age">age</a>; the <a href="https://github.com/FiloSottile/age/releases">age releases</a> have static binaries. <code>get</code> and <code>run</code> need neither.</li>
+</ul>
+
+<h2 id="init">Create a store</h2>
+<div class="cmd"><pre tabindex="0"><code>fastsecrets init</code></pre></div>
+<p><code>init</code> creates <code>~/.config/fastsecrets</code> (a git repository), a key at <code>~/.config/age/key.txt</code> (a Secure Enclave key on a Mac with <a href="https://github.com/remko/age-plugin-se">age-plugin-se</a>, else a plain <a href="https://github.com/FiloSottile/age">age</a> key file, mode 600), the recipients list for the <code>all</code> scope, and a first commit. It never touches an existing store: run again, it reports there is nothing to do. <code>init --file</code> makes a software key file instead of a Secure Enclave key.</p>
+<p>Nothing is copied into the Mac login keychain unless you opt in with <code>SECRETS_BACKEND=keychain</code>; then writes also copy values into it, as a cache for other programs. See <a href="#sync">Sync</a> and the <a href="../#security">security model</a>.</p>
+
+<h2 id="set">Add a secret</h2>
+<div class="cmd"><pre tabindex="0"><code>fastsecrets set OPENAI_API_KEY</code></pre></div>
+<p><code>set</code> prompts for the value twice (hidden) and never takes it as an argument, because arguments are visible in <code>ps</code> and end up in shell history and transcripts. Run it in your own terminal, never in an agent's chat. Piping works:</p>
+<div class="cmd"><pre tabindex="0"><code>printf '%s' "$TOKEN" | fastsecrets set NAME</code></pre></div>
+<ul>
+  <li><code>--ttl 2h</code> (s m h d w, for example <code>1h30m</code>) stops it being served after the limit on every machine.</li>
+  <li><code>--scope S</code> picks the scope (default <code>all</code>).</li>
+  <li>Each write is checked and committed, and pushed when there is a remote. A write that cannot be committed or pushed is undone on this machine.</li>
+</ul>
+<details class="research"><summary>Research footnote</summary><div><p>Each write validates first, re-encrypts, proves the result decrypts back, commits, pushes when there is a remote, and refreshes this machine. Only one write runs at a time (a kernel file lock). A machine whose remote is read-only refuses writes up front.</p></div></details>
+
+<h2 id="run">Use a secret: run</h2>
+<p><code>run</code> puts values into a program's environment and prints nothing. This is the way an agent should use a secret.</p>
+<div class="cmd" data-label="the run examples"><pre tabindex="0"><code>fastsecrets run OPENAI_API_KEY -- python app.py
+fastsecrets run --mask OPENAI_API_KEY -- python app.py
+fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user                 <span class="c"># another variable name</span>
+fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./post.sh   <span class="c"># a website login</span></code></pre></div>
+<ul>
+  <li><strong>SPEC</strong> is <code>NAME</code>, <code>VAR=NAME</code>, or <code>VAR=login:SITE[:FIELD]</code> (FIELD: password, username, url, note).</li>
+  <li><strong>All or nothing.</strong> A missing, empty, expired or ambiguous secret exits 1 and prints nothing; the program is not started with half of what it asked for.</li>
+  <li><strong>One <code>run</code> per step, every name in it.</strong> A read that asks for five names costs one decrypt per scope file, the same as one name. Separate calls cost separate process starts and, with a Secure Enclave key, separate chip operations that queue behind each other.</li>
+  <li><strong>Without <code>--mask</code></strong>, <code>run</code> becomes the program itself, so no process holding the values stays behind.</li>
+  <li><strong><code>--mask</code></strong> replaces any secret value the program prints with <code>[secret:NAME]</code>, and fastsecrets stays alive as a filter on the program's output. It turns on by itself in a shell that sets a known agent variable (<code>CLAUDECODE</code>, <code>CODEX_THREAD_ID</code>, <code>GEMINI_CLI</code>, <code>CURSOR_AGENT</code>, <code>OPENCODE</code>, <code>AI_AGENT</code>, ...) or <code>SECRETS_AGENT=1</code>; pass it anyway. It guards against an accidental echo of an exact value only: an encoded form (base64, URL-encoded) gets through.</li>
+  <li><strong><code>--fd N NAME</code></strong> hands a value on file descriptor N instead of the environment.</li>
+  <li><strong>A website login spec</strong> moves the whole call to the bash side, which is slower and reads each value separately. Keep login specs out of a hot path.</li>
+  <li><strong>Exit codes:</strong> <code>run</code> exits with the program's status (126 when it cannot be executed, 127 when it is not found).</li>
+</ul>
+
+<h2 id="get">Read a secret: get</h2>
+<p><code>get</code> prints values, so it is for scripts. Never run a bare <code>get</code> where an agent reads the output.</p>
+<div class="cmd" data-label="the get examples"><pre tabindex="0"><code>v="$(fastsecrets get NAME)"           <span class="c"># one name: the bare value</span>
+fastsecrets get A B C                   <span class="c"># NAME=value lines, all or nothing</span>
+fastsecrets get NAME --copy             <span class="c"># to the clipboard, cleared after 30 s</span></code></pre></div>
+<p>Exit codes: 0 success, 1 failure (missing, expired, refused), 2 usage error.</p>
+<details class="research"><summary>Research footnote</summary><div><p><code>get</code> and <code>run</code> are answered by the binary; <code>get --copy</code> and a <code>run</code> with a website login go to the bash scripts in <code>&lt;prefix&gt;/libexec/fastsecrets/</code>, found next to the binary itself and never on PATH.</p></div></details>
+
+<h2 id="manage">List, change, delete</h2>
+<div class="cmd" data-label="the management commands"><pre tabindex="0"><code>fastsecrets list [--scope S]                   <span class="c"># names and scopes, never values</span>
+fastsecrets rm NAME [--scope S]                <span class="c"># delete</span>
+fastsecrets edit [--reencrypt] [--logins] [S]  <span class="c"># edit a whole scope in $EDITOR (people only)</span>
+fastsecrets purge                              <span class="c"># drop secrets past their time limit</span>
+fastsecrets log [NAME]                         <span class="c"># access log, names only</span>
+fastsecrets login set|get|list|rm              <span class="c"># website logins</span></code></pre></div>
+<p>Deleting is not revoking: rotate the secret at its source too. Old versions stay in git history.</p>
+<p>Website logins: <code>fastsecrets login set example.com --user NAME</code> prompts for the password.</p>
+
+<h2 id="scopes">Scopes</h2>
+<p>A scope is a recipients list. <code>store/&lt;scope&gt;.env.age</code> is encrypted only to the public keys in <code>recipients/&lt;scope&gt;.txt</code>, so a machine outside that list cannot read it even while holding the file. The boundary is cryptography.</p>
+<ul>
+  <li><code>init</code> makes <code>all</code>. Make more by writing <code>recipients/&lt;scope&gt;.txt</code> and <code>fastsecrets set NAME --scope &lt;scope&gt;</code>.</li>
+  <li>A name lives in one scope only.</li>
+  <li>Website logins default to a scope named <code>mac</code> when the store has one (a scope kept to your desktops), else to <code>all</code> while <code>all</code> reaches only this machine (a recovery key aside). When <code>all</code> is shared with other machines, <code>login set</code> asks for <code>--scope</code>, so a website password never lands on a server by default.</li>
+</ul>
+
+<h2 id="machines">More machines</h2>
+<p>Give the store a private git remote:</p>
+<div class="cmd"><pre tabindex="0"><code>git -C ~/.config/fastsecrets remote add origin URL &amp;&amp; git -C ~/.config/fastsecrets push -u origin HEAD</code></pre></div>
+<h3>Enroll a new machine</h3>
+<p>A private key is never copied between machines.</p>
+<div class="cmd" data-label="the enrollment steps"><pre tabindex="0"><code><span class="c"># on the new machine: install fastsecrets and age, then</span>
+git clone &lt;your store remote&gt; ~/.config/fastsecrets
+fastsecrets key new                        <span class="c"># prints this machine's public key</span>
+
+<span class="c"># on a machine that can push: add a "# name" line and the key to recipients/&lt;scope&gt;.txt</span>
+fastsecrets edit --reencrypt &lt;scope&gt;       <span class="c"># required: the list does nothing until re-encrypted</span>
+
+<span class="c"># back on the new machine</span>
+fastsecrets load &amp;&amp; fastsecrets sync install &amp;&amp; fastsecrets verify</code></pre></div>
+<p>A server can pull with a read-only deploy key; it can then read but never rewrite the store.</p>
+<h3>Remove a machine</h3>
+<p>Delete its lines from <code>recipients/*.txt</code> and run <code>fastsecrets edit --reencrypt &lt;scope&gt;</code> for each scope. It already read the current values, and git history keeps every old ciphertext, so rotate the secrets at their source too.</p>
+
+<h2 id="keys">Secure Enclave or software key</h2>
+<div class="tscroll" tabindex="0" role="region" aria-label="Secure Enclave and software key compared">
+<table>
+  <thead><tr><th scope="col"></th><th scope="col">Secure Enclave (Mac with <a href="https://github.com/remko/age-plugin-se">age-plugin-se</a>)</th><th scope="col">Software key (Linux, or <code>--file</code>)</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Key file at <code>~/.config/age/key.txt</code></th><td>a handle only this Mac's chip can use</td><td>the whole private key, mode 600</td></tr>
+    <tr><th scope="row">A copy of the key file (backup, synced folder, stolen disk image)</th><td>decrypts nothing anywhere else</td><td>decrypts every scope it is a recipient of</td></tr>
+    <tr><th scope="row">Per-use prompt</th><td>none (<code>--access-control none</code>, so jobs and agents work unattended)</td><td>none</td></tr>
+    <tr><th scope="row">Survives a new logic board or a new Mac</th><td>no: that is what the recovery key is for</td><td>yes, if you copy the file</td></tr>
+    <tr><th scope="row">Public key</th><td><code>age1tag1...</code>, which <a href="https://github.com/FiloSottile/age">age</a> 1.3+ encrypts to with no plugin</td><td><code>age1...</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p><code>fastsecrets key</code> shows this machine's key and its kind; <code>fastsecrets key new [--file]</code> makes one (<code>init</code> does this for you). The Secure Enclave protects against the key being copied, not against a process on this Mac using it. Only with the opt-in <code>keychain</code> backend does the login keychain hold copies of the values.</p>
+<p>Speed: in the benchmark on the M5, a software key reads one secret in 3.24 ms and a Secure Enclave key in 9.05 ms. <a href="../benchmark/">All results</a>.</p>
+<details class="research"><summary>Research footnote</summary><div><p>About 4.5 ms of every chip read is the Secure Enclave itself. Both numbers are medians of session medians for the get1 row, Apple M5 Pro.</p></div></details>
+
+<h2 id="sync">Sync</h2>
+<div class="cmd" data-label="the sync commands"><pre tabindex="0"><code>fastsecrets sync install     <span class="c"># run load every hour</span>
+fastsecrets sync status
+fastsecrets sync remove
+fastsecrets load             <span class="c"># pull and verify</span></code></pre></div>
+<p><code>sync install</code> runs <code>fastsecrets load</code> every hour: a LaunchAgent labeled <code>com.fastsecrets.sync</code> on macOS, a cron line tagged <code># fastsecrets-sync</code> on Linux. With the opt-in <code>keychain</code> backend on a Mac, <code>load</code> also fills the login keychain as a cache for other programs, and prunes what the store no longer defines. <code>fastsecrets verify</code> reports a sync that stopped.</p>
+<div class="callout">
+  <p><strong>The Mac keychain cache is off by default.</strong> To opt in, set <code>SECRETS_BACKEND=keychain</code> on your fastsecrets calls. To keep it on for the sync job, add the variable to the LaunchAgent's <code>EnvironmentVariables</code> yourself: <code>sync install</code> does not carry it into the job.</p>
+</div>
+
+<h2 id="keychain">Keychain</h2>
+<p>fastsecrets keeps no keychain copy unless you opt in. <code>get</code> and <code>run</code> read the encrypted store.</p>
+<p>The opt-in, on a Mac: with <code>SECRETS_BACKEND=keychain</code>, every write (<code>set</code>, <code>rm</code>, <code>edit</code>) and every <code>load</code> or hourly sync copies each value of the scopes this Mac reads into the login keychain, for programs that read secrets from the keychain. <code>load</code> also prunes what the store no longer defines.</p>
+<ul>
+  <li><strong>The native <code>get</code> and <code>run</code> never read the copy.</strong> Only the bash side does: <code>get --copy</code> and a <code>run</code> with a website login. When the login keychain is locked in the session (over SSH, for example), they read the store with this machine's key instead.</li>
+  <li><strong>The copies are guarded by the login keychain, not by the Secure Enclave key.</strong> They are written as items any app can read (<code>-A</code>).</li>
+  <li><strong>It is a second copy of every secret</strong>, refreshed by writes and <code>load</code>.</li>
+</ul>
+<p>Why we leave it off, with the numbers: <a href="../#keychain">Why not the Keychain?</a></p>
+
+<h2 id="verify">Verify</h2>
+<div class="cmd"><pre tabindex="0"><code>fastsecrets verify [--offline]</code></pre></div>
+<p>Checks that this machine's copy is sound and current: recipients against ciphertext, and a sync that stopped. Run it when a secret looks stale or missing, and read its <code>problem:</code> lines.</p>
+
+<h2 id="recovery">Recovery key</h2>
+<div class="cmd"><pre tabindex="0"><code>fastsecrets recovery init</code></pre></div>
+<p>In your own terminal, <code>recovery init</code> makes one extra key, locked with a passphrase, adds it to every scope, and re-encrypts. Move the file off your machines. <code>fastsecrets recovery test FILE</code> proves it still opens every scope. With only the file, the passphrase and a copy of the store, plain <a href="https://github.com/FiloSottile/age">age</a> reads it, without fastsecrets:</p>
+<div class="cmd"><pre tabindex="0"><code>age -d -i fastsecrets-recovery-key.age store/all.env.age</code></pre></div>
+<p>A Secure Enclave key does not survive a new logic board or a new Mac. That is what the recovery key is for.</p>
+
+<h2 id="env">Environment variables</h2>
+<div class="tscroll" tabindex="0" role="region" aria-label="Environment variables">
+<table class="env">
+  <thead><tr><th scope="col">Variable</th><th scope="col">Default</th><th scope="col">What</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>SECRETS_DIR</code></th><td><code>~/.config/fastsecrets</code></td><td>the store (a git repository)</td></tr>
+    <tr><th scope="row"><code>AGE_KEY</code></th><td><code>~/.config/age/key.txt</code></td><td>this machine's key</td></tr>
+    <tr><th scope="row"><code>SECRETS_STATE_DIR</code></th><td><code>${XDG_STATE_HOME:-<wbr>~/.local/state}<wbr>/fastsecrets</code></td><td>access log, sync log, index</td></tr>
+    <tr><th scope="row"><code>SECRETS_BACKEND</code></th><td><code>age</code></td><td>bash side: <a href="https://github.com/FiloSottile/age"><code>age</code></a> reads the store; <code>keychain</code> (macOS opt-in) also keeps a login-keychain copy</td></tr>
+    <tr><th scope="row"><code>SECRETS_AGENT</code></th><td>unset</td><td><code>1</code>: treat this shell as an agent's (masking on, editors refused)</td></tr>
+    <tr><th scope="row"><code>SECRETS_ALLOW_KEYCHAIN</code></th><td>unset</td><td><code>1</code>: let <code>load</code> fill the login keychain from a store outside the default path</td></tr>
+    <tr><th scope="row"><code>SECRETS_KEYCHAIN</code></th><td>login keychain</td><td>a keychain file for the cache (tests)</td></tr>
+    <tr><th scope="row"><code>SECRETS_LOCK_WAIT</code></th><td><code>120</code></td><td>seconds a write waits for another write to finish</td></tr>
+    <tr><th scope="row"><code>SECRETS_COPY_SECONDS</code></th><td><code>30</code></td><td>how long <code>--copy</code> leaves a value on the clipboard</td></tr>
+    <tr><th scope="row"><code>SECRETS_FAST_AGE</code></th><td>unset</td><td>absolute path of an <a href="https://github.com/FiloSottile/age"><code>age</code></a> binary for key types the reader cannot use natively</td></tr>
+    <tr><th scope="row"><code>SECRETS_FAST_TRACE</code></th><td>unset</td><td><code>1</code>: phase timings on stderr (names and times only)</td></tr>
+    <tr><th scope="row"><code>EDITOR</code></th><td><code>vi</code></td><td>for <code>edit</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p>An empty value counts as unset.</p>
+
+<h2 id="commands">All commands</h2>
+<div class="cmd" data-label="the command list"><pre tabindex="0"><code>fastsecrets init [--scope S] [--file]          create a store and this machine's key
+fastsecrets run [--mask] [--fd N NAME] SPEC... -- COMMAND
+                                               COMMAND with secrets in its environment
+fastsecrets get NAME [NAME...]                 print values (one name: the bare value)
+fastsecrets get NAME --copy                    to the clipboard, cleared after 30 s
+fastsecrets list [--scope S]                   names and scopes, never values
+fastsecrets set NAME [--scope S] [--ttl 2h]    create or replace (prompts, or stdin)
+fastsecrets rm NAME [--scope S]                delete
+fastsecrets edit [--reencrypt] [--logins] [S]  edit a whole scope in $EDITOR (people only)
+fastsecrets purge                              drop secrets past their time limit
+fastsecrets login set|get|list|rm              website logins
+fastsecrets load [--no-pull] [--render PATH]   pull and verify; with SECRETS_BACKEND=keychain fill the login keychain
+fastsecrets sync install|remove|status|run     run load every hour (LaunchAgent or cron)
+fastsecrets verify [--offline]                 is this machine's copy sound and current?
+fastsecrets key [new [--file]]                 this machine's key
+fastsecrets recovery init|test                 an offline, passphrase-locked recovery key
+fastsecrets export FILE.xlsx|.csv [--logins]   everything in plain text (people only)
+fastsecrets log [NAME]                         access log, names only
+fastsecrets help [COMMAND] | version | setup-libexec</code></pre></div>
+
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="tscroll" tabindex="0" role="region" aria-label="Error messages">
+<table>
+  <thead><tr><th scope="col">Message</th><th scope="col">Meaning</th><th scope="col">Do</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>not found</code></th><td>no secret of that name on this machine</td><td>check <code>fastsecrets list</code>; store it with <code>fastsecrets set NAME</code></td></tr>
+    <tr><th scope="row"><code>expired at ...</code></th><td>it was stored with a time limit</td><td>set it again if still needed</td></tr>
+    <tr><th scope="row"><code>more than one readable scope</code></th><td>the name exists twice</td><td>remove one with <code>fastsecrets rm NAME --scope S</code></td></tr>
+    <tr><th scope="row"><code>cannot push to the store's remote</code></th><td>this machine has read-only access</td><td>make the change on a machine that can push</td></tr>
+    <tr><th scope="row"><code>decrypts none of the scope(s)</code></th><td>this machine's key is not a recipient</td><td>see <a href="#machines">Enroll a new machine</a></td></tr>
+    <tr><th scope="row"><code>helper scripts, which are not installed</code></th><td>a <code>cargo install</code> without the bash side</td><td>run <code>fastsecrets setup-libexec</code></td></tr>
+    <tr><th scope="row"><code>no age identity</code></th><td>no key on this machine yet</td><td>first machine: <code>fastsecrets init</code>; a machine joining an existing store: <a href="#machines">Enroll a new machine</a>, not <code>init</code></td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>A secret looks stale or missing:</strong> run <code>fastsecrets verify</code> and read its <code>problem:</code> lines.</li>
+  <li><strong>The output shows <code>[secret:NAME]</code>:</strong> the program echoed a secret value and <code>--mask</code> hid it.</li>
+  <li><strong>A key type the reader cannot use natively</strong> (for example a post-quantum Secure Enclave key, an ssh key or a passphrase file): nothing is read, the call exits 1, and the message names <code>SECRETS_FAST_AGE</code>, which takes the absolute path of an <a href="https://github.com/FiloSottile/age"><code>age</code></a> binary to hand those reads to.</li>
+  <li><strong>Where a read spent its time:</strong> <code>SECRETS_FAST_TRACE=1</code> prints phase timings on stderr (names and times only).</li>
+</ul>
+
+<h2 id="uninstall">Uninstall</h2>
+<p>fastsecrets has no uninstall command. These steps remove what this guide says it creates.</p>
+<ol class="steps">
+  <li><strong>Stop the hourly sync:</strong> <code>fastsecrets sync remove</code>.</li>
+  <li><strong>Keep a way back in, or decide you do not need one.</strong> Your secrets are in the store, encrypted to this machine's key. A Secure Enclave key cannot be copied: once it is gone, only a recovery key or another enrolled machine opens the store. If other machines use the store, remove this machine first (see <a href="#machines">Remove a machine</a>).</li>
+  <li><strong>Remove the program.</strong> Homebrew: <code>brew uninstall fastsecrets</code>. Cargo: <code>cargo uninstall fastsecrets</code>, then delete <code>~/.cargo/libexec/fastsecrets</code>. <code>install.sh</code>: delete <code>~/.local/bin/fastsecrets</code> and <code>~/.local/libexec/fastsecrets</code> (or the same two under the <code>--prefix</code> you chose).</li>
+  <li><strong>Remove the data you no longer want:</strong> the store at <code>~/.config/fastsecrets</code> (and its git remote), the key at <code>~/.config/age/key.txt</code>, and the state folder at <code>~/.local/state/fastsecrets</code> (access log, sync log, index). These are the defaults; <code>SECRETS_DIR</code>, <code>AGE_KEY</code> and <code>SECRETS_STATE_DIR</code> move them.</li>
+  <li><strong>On a Mac, check the login keychain, if you opted in.</strong> Only with <code>SECRETS_BACKEND=keychain</code> did writes and <code>load</code> copy values into it. Deleting the store folder does not remove those copies. Look for your secret names in Keychain Access.</li>
+</ol>
+
+<h2 id="limits">Limits</h2>
+<ul>
+  <li>Single-line values only (base64 a PEM key first). Names: <code>A-Z a-z 0-9 _</code>, not starting with a digit.</li>
+  <li>A scope cannot be emptied by an edit: a scope with nothing in it is far more often a truncated edit than an intention.</li>
+  <li>Not post-quantum by default. <a href="https://github.com/FiloSottile/age">age</a> and the Secure Enclave plugin offer post-quantum keys, but <a href="https://github.com/FiloSottile/age">age</a> will not mix them with classic ones, so every machine and the recovery key would have to move together. The reader reads post-quantum software keys.</li>
+  <li>The bash side is bash 3.2 compatible (macOS <code>/bin/bash</code>).</li>
+</ul>
+<p>More: the <a href="https://github.com/abe238/fastsecrets/blob/main/README.md">README</a>, and <a href="https://github.com/abe238/fastsecrets/blob/main/DESIGN.md">DESIGN.md</a> for the reader's contract.</p>
+</article>
+</div></main>
+<!-- @foot -->
+<footer class="foot"><div class="wrap">
+<p class="line">fastsecrets. The fastest local secrets tool for agents.</p>
+<ul>
+<li><a href="https://github.com/abe238/fastsecrets">GitHub</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md">README</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md#security-model">Security model</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/skill/SKILL.md">SKILL.md</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/AGENTS.md">AGENTS.md</a></li>
+<li><a href="../llms.txt">llms.txt</a></li>
+<li><a href="https://github.com/abe238/secrets-index">Benchmark (secrets-index)</a></li>
+</ul>
+<p><a href="https://github.com/abe238/fastsecrets/blob/main/LICENSE-APACHE">Apache-2.0</a>. Secure Enclave identity code ported from <a href="https://github.com/remko/age-plugin-se">age-plugin-se</a> (MIT); armor port and test vectors from <a href="https://github.com/FiloSottile/age">age</a> (BSD 3-Clause). Benchmark code and data Apache-2.0.</p>
+<p>Made by <a href="https://abediaz.com">abe238</a>.</p>
+</div></footer>
+<!-- /@foot -->
+</body>
+</html>

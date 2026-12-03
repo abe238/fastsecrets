@@ -1,0 +1,32 @@
+# fastsecrets
+
+> Encrypted secrets for people and AI agents. An [age](https://github.com/FiloSottile/age)-encrypted git store (age is a small, widely used open-source file encryption tool) with per-machine keys (Secure Enclave on a Mac), and a native read path: fastsecrets run NAME -- COMMAND hands secrets to a program without printing them, with no daemon and no plaintext cache on the read path. No plaintext copy is kept anywhere by default (a macOS login-keychain cache is opt-in with SECRETS_BACKEND=keychain).
+
+Install (pick one):
+1. `curl -fsSL https://raw.githubusercontent.com/abe238/fastsecrets/main/install.sh | sh` (curl: Prebuilt for macOS and Linux, arm64 and x86_64. Checks the sha256. Never uses sudo.)
+2. `brew install abe238/tap/fastsecrets` (brew: macOS and Linux.)
+3. `cargo install fastsecrets && fastsecrets setup-libexec` (cargo: From source. Run setup-libexec again after every upgrade.)
+
+Then: `fastsecrets init`, `fastsecrets set NAME` (prompts; the user runs it in their own terminal), `fastsecrets run --mask NAME -- COMMAND`.
+
+Rules for agents: use `run --mask`, never a bare `get`; one `run` per step with every name the step needs; never put a value on a command line or in a transcript.
+
+## Site
+
+- [Home](https://fastsecrets.abediaz.ai/): what it is, the result, quickstart ([Markdown](https://fastsecrets.abediaz.ai/index.md))
+- [Docs](https://fastsecrets.abediaz.ai/docs/): install, init, set, get, run, scopes, machines, sync, verify, recovery, environment variables, troubleshooting, uninstall
+- [For agents](https://fastsecrets.abediaz.ai/agents/): rules, a copy-paste SKILL.md, an AGENTS.md snippet, the voice-agent pattern
+- [Benchmark](https://fastsecrets.abediaz.ai/benchmark/): per-operation results per machine and mode, with every non-win and the macOS Keychain as a reference
+- [Story](https://fastsecrets.abediaz.ai/story/): from a bash tool to a Rust reader, built with AI agents
+
+## Docs
+
+- [README](https://github.com/abe238/fastsecrets/blob/main/README.md): install, quickstart, commands, environment variables, security model
+- [Agent skill](https://github.com/abe238/fastsecrets/blob/main/skill/SKILL.md): how an agent uses secrets safely
+- [AGENTS.md](https://github.com/abe238/fastsecrets/blob/main/AGENTS.md): rules for coding agents using or developing fastsecrets
+- [DESIGN.md](https://github.com/abe238/fastsecrets/blob/main/DESIGN.md): the reader's contract and the front door
+
+## Optional
+
+- [Whole site as Markdown](https://fastsecrets.abediaz.ai/llms-full.txt)
+- [Benchmark (secrets-index)](https://github.com/abe238/secrets-index): per-operation timings against other local secrets tools, with its qualifiers

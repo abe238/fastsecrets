@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- @head -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From 32 ms to 3 ms: the fastsecrets story</title>
+<meta name="description" content="How a bash secrets tool became a Rust reader, built with AI agents: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<link rel="canonical" href="https://fastsecrets.abediaz.ai/story/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0f1d">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="manifest" href="../site.webmanifest">
+<link rel="alternate" type="text/markdown" href="../llms-full.txt">
+<link rel="describedby" href="../llms.txt">
+<link rel="preload" href="../assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/site.css">
+<script>document.documentElement.classList.add("js")</script>
+<script src="../assets/site.js" defer></script>
+<script src="../assets/ga.js" defer></script>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="fastsecrets">
+<meta property="og:title" content="From 32 ms to 3 ms: the fastsecrets story">
+<meta property="og:description" content="How a bash secrets tool became a Rust reader, built with AI agents: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<meta property="og:url" content="https://fastsecrets.abediaz.ai/story/">
+<meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="fastsecrets: The fastest local secrets tool for agents. 3.24 ms per secret with a key file on an M5 Mac.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="From 32 ms to 3 ms: the fastsecrets story">
+<meta name="twitter:description" content="How a bash secrets tool became a Rust reader, built with AI agents: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
+<!-- /@head -->
+</head>
+<body>
+<!-- @top -->
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="../"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M10 9.5h12M10 16h8.5M10 22.5h5" stroke="var(--paper)" stroke-width="3" stroke-linecap="round"/><circle cx="22.5" cy="22.5" r="2.4" fill="var(--amber)"/></svg>fastsecrets</a>
+<nav class="nav" aria-label="Site"><a href="../docs/">Docs</a><a href="../agents/">Agents</a><a href="../benchmark/">Benchmark</a><a href="../story/" aria-current="page">Story</a><a href="https://secrets-index.abediaz.ai/">Leaderboard</a><a href="https://github.com/abe238/fastsecrets">GitHub</a></nav>
+</div></header>
+<!-- /@top -->
+<main id="main">
+<div class="wrap page-head">
+  <p class="eyebrow">The story, with the bad news left in</p>
+  <h1>From 32 ms to 3 ms. Mostly by removing things.</h1>
+  <p class="lede">This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and now it takes 3 ms on an M5 Mac. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.</p>
+</div>
+
+<section id="timeline"><div class="wrap">
+  <div class="split">
+    <div>
+      <h2>Timeline</h2>
+      <ol class="timeline">
+        <li><time datetime="2026-10-20">October 20, 2026</time>First commit: <a href="https://github.com/FiloSottile/age">age</a>-encrypted env files in git, one file per scope (age is a small, widely used open-source file encryption tool).</li>
+        <li><time datetime="2026-11-10">November 10</time>A bash tool, version 2.0: <code>run</code>, <code>verify</code>, logins, time limits, Secure Enclave keys.</li>
+        <li><time datetime="2026-12-01">December 1</time>Round 1. The bash tool spawned <a href="https://github.com/FiloSottile/age"><code>age</code></a> for every read: 46 to 48 ms. A first Rust reader, the start of fastsecrets, read the same store in 5.78 ms with a software key and 11.38 ms through the chip.</li>
+        <li><time datetime="2026-12-01">December 1</time><a href="https://github.com/FiloSottile/age">age</a> 1.4.0 shipped that same day with a new chip-key format older readers could not read. We caught it on dummy data before any machine upgraded, pinned <a href="https://github.com/FiloSottile/age">age</a> and added native support for both formats.</li>
+        <li><time datetime="2026-12-01">December 1</time>Round 2. A native Rust <code>run</code>: 6.3 ms software, 11.8 ms chip, against 46 to 61 ms for the bash <code>run</code>.</li>
+        <li><time datetime="2026-12-02">December 2</time>The public benchmark: 3.24 ms software, 9.05 ms chip on the M5 (<a href="../benchmark/">all results</a>).</li>
+      </ol>
+      <details class="research"><summary>Research footnote</summary><div><p>The December 2 numbers come from benchmark protocol v0.3.1, 5 sessions per kind per machine.</p></div></details>
+    </div>
+    <div>
+      <h2>What changed, step by step</h2>
+      <ol class="steps">
+        <li><strong>Stop spawning <a href="https://github.com/FiloSottile/age"><code>age</code></a>.</strong> The reader decrypts the store itself, Secure Enclave keys included. No <a href="https://github.com/FiloSottile/age"><code>age</code></a> process, no plugin process, no shell. With this reader, round 1 went from 46 to 48 ms to 5.78 ms.</li>
+        <li><strong>One decrypt per scope.</strong> Five names cost what one name costs. On the M5 chip path, five secrets take 9.06 ms and one takes 9.05 ms.</li>
+        <li><strong>A names-only index.</strong> It records which scope holds which name, so a warm read decrypts one scope instead of all of them. No values, no keys.</li>
+        <li><strong>No PATH search.</strong> The reader never runs a binary it finds on PATH. That closed a security hole (see <a href="#lessons">the lessons</a>).</li>
+        <li><strong>Native <code>run</code>.</strong> The reader puts values in the program's environment and, without <code>--mask</code>, becomes the program itself, so no parent holding the values stays alive. With <code>--mask</code> it stays as a filter on the program's output.</li>
+      </ol>
+    </div>
+  </div>
+</div></section>
+
+<section id="numbers"><div class="wrap">
+  <h2>Where it started, where it ended</h2>
+  <p class="lede">Same machine, same protocol, bash tool versus Rust reader (M5, software key).</p>
+  <div class="tscroll" tabindex="0" role="region" aria-label="bash tool versus Rust reader">
+    <table>
+      <thead><tr><th scope="col"></th><th scope="col" class="n">bash tool</th><th scope="col" class="n us">fastsecrets</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">read one secret</th><td class="n">32.07 ms</td><td class="n us">3.24 ms</td></tr>
+        <tr><th scope="row">start a program with one secret</th><td class="n">45.44 ms</td><td class="n us">4.70 ms</td></tr>
+        <tr><th scope="row">start a program with five secrets</th><td class="n">174.53 ms</td><td class="n us">4.75 ms</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted prose">We did not measure each step's saving in isolation. The table shows where it started and where it ended.</p>
+  <details class="research"><summary>Research footnote</summary><div><p>Round 1 timed the bash read at 46 to 48 ms; under the final protocol, its software-key read measured 32.07 ms. The 0.34 ms in the diagram's top note below is one sandbox trace on the M5, not a benchmark figure.</p></div></details>
+  <figure class="diagram">
+    <a href="../assets/diagrams/read-path-light@2x.webp" aria-label="Open the read path diagram at full size">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/read-path-dark-1200.webp 1200w, ../assets/diagrams/read-path-dark@2x.webp 2360w" sizes="(min-width: 1180px) 1100px, 100vw">
+        <img src="../assets/diagrams/read-path-light-1200.webp" srcset="../assets/diagrams/read-path-light-1200.webp 1200w, ../assets/diagrams/read-path-light@2x.webp 2360w" sizes="(min-width: 1180px) 1100px, 100vw" width="2360" height="1762" loading="lazy" decoding="async" alt="Two read paths side by side. fastsecrets get is one native process (run takes the same path): process start, read key and scopes, the names-only index, decrypt in-process with no age binary, value out plus an access log line; 3.24 ms get1 median on the M5 with a software key, 9.05 ms with the Secure Enclave. The old bash reader starts bash, lists scopes, spawns age -d per scope, lets age decrypt the whole scope and finds the line with awk; 32.07 ms. Bars below compare get1 medians: software key fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82, the old bash reader 32.07, pass 41.86; Secure Enclave fnox daemon with its cache 8.00, fastsecrets 9.05, fnox 17.90, sops 25.68.">
+      </picture>
+    </a>
+    <figcaption>Where the milliseconds go.</figcaption>
+  </figure>
+</div></section>
+
+<section id="lessons"><div class="wrap">
+  <h2>What we learned</h2>
+  <ol class="steps prose" style="margin-top:1.6rem">
+    <li><strong>Compare mode to mode.</strong> Our first comparison set our chip mode against a rival's software mode, and it looked like a loss. Mode for mode we were ahead: 6.3 vs 9.8 ms in software, 11.8 vs 20.8 ms on the chip.</li>
+    <li><strong>The chip has a fixed price.</strong> About 4.5 ms of every chip read is the Secure Enclave itself. No code removes it. We budget for it.</li>
+    <li><strong>The language is not the speedup.</strong> Rivals are written in Rust too. The time came out of three removals: the <a href="https://github.com/FiloSottile/age"><code>age</code></a> spawn, the shell and the extra decrypts.</li>
+    <li><strong>We chased the outright chip win, and parked it.</strong> We built a helper that keeps a connection to the chip, measured it and had it reviewed. At best it tied. It also opened an offline leak path. We shelved it. The fast path we recommend is batching: one call per agent step.</li>
+    <li><strong>Our worst hole came from our own fallback.</strong> A fallback in the reader ran whatever <a href="https://github.com/FiloSottile/age"><code>age</code></a> was first on PATH. A planted program there could return a forged value with exit 0. Our own security detectors found it. Version 0.2.0 removed it.</li>
+    <li><strong>Pin your upstream.</strong> <a href="https://github.com/FiloSottile/age">age</a> 1.4.0 changed the chip-key format on our release day. A pin and a dummy-data compatibility matrix turned a breaking change into a planned upgrade.</li>
+    <li><strong>The benchmark needed adversaries too.</strong> An outside review found that our round-1 runner timed only successful samples, had no timeout and let entrants read the fixture. All three were fixed before the numbers above.</li>
+  </ol>
+</div></section>
+
+<section id="mistakes"><div class="wrap">
+  <div class="prose">
+    <h2>The agents' mistakes</h2>
+    <p class="lede">Digital anthropology with AI. We ran this project with AI agents and wrote rules for them. They still broke some.</p>
+    <ul class="ticks no">
+      <li>One let a keychain test hang for 8 minutes in a sandbox.</li>
+      <li>One ran a safety wrapper that hashed values from the real store and keychain.</li>
+      <li>One ran a downloaded binary outside the sandbox.</li>
+      <li>On the Linux box, one agent blamed slow sessions on host cron, then on zombie processes. Checking the timings showed the real cause: other tenants on the shared host were taking CPU.</li>
+      <li>In the voice-agent test, an agent's first process sampler used the wrong <code>ps</code> flag and reported zero leaks. The result was invalid. It caught the error, fixed the flag and ran again.</li>
+    </ul>
+    <p style="margin-top:1.4rem">The first three were self-reported, and all three were checked afterward. Written rules help. Checking the work catches the rest.</p>
+  </div>
+</div></section>
+
+<section id="next"><div class="wrap">
+  <h2>Where to go from here</h2>
+  <div class="three">
+    <div><h3><a href="../benchmark/">The benchmark</a></h3><p>Every table, every non-win and the fnox daemon row.</p></div>
+    <div><h3><a href="../docs/">The guide</a></h3><p>Install, store, read, sync, recover and uninstall.</p></div>
+    <div><h3><a href="../agents/">For agents</a></h3><p>The rules, a copy-paste SKILL.md and the voice-agent pattern.</p></div>
+  </div>
+</div></section>
+</main>
+<!-- @foot -->
+<footer class="foot"><div class="wrap">
+<p class="line">fastsecrets. The fastest local secrets tool for agents.</p>
+<ul>
+<li><a href="https://github.com/abe238/fastsecrets">GitHub</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md">README</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md#security-model">Security model</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/skill/SKILL.md">SKILL.md</a></li>
+<li><a href="https://github.com/abe238/fastsecrets/blob/main/AGENTS.md">AGENTS.md</a></li>
+<li><a href="../llms.txt">llms.txt</a></li>
+<li><a href="https://github.com/abe238/secrets-index">Benchmark (secrets-index)</a></li>
+</ul>
+<p><a href="https://github.com/abe238/fastsecrets/blob/main/LICENSE-APACHE">Apache-2.0</a>. Secure Enclave identity code ported from <a href="https://github.com/remko/age-plugin-se">age-plugin-se</a> (MIT); armor port and test vectors from <a href="https://github.com/FiloSottile/age">age</a> (BSD 3-Clause). Benchmark code and data Apache-2.0.</p>
+<p>Made by <a href="https://abediaz.com">abe238</a>.</p>
+</div></footer>
+<!-- /@foot -->
+</body>
+</html>
