@@ -34,6 +34,10 @@ restore
 chmod 644 "$AGE_KEY"; expect_problem "a readable key file" "must be readable only by you"; chmod 600 "$AGE_KEY"
 printf 'LEAK=1\n' >"$SECRETS_DIR/store/all.env"; expect_problem "a plaintext file in the store" "unexpected file in the store"; restore
 cp "$AGE_KEY" "$SECRETS_DIR/oops.txt"; expect_problem "a private key inside the store folder" "private age key is inside"; restore
+# The post-quantum key age-keygen 1.4.0 makes by default, whatever age this machine has (built at
+# run time so no key-shaped text is in the repository).
+printf 'AGE-SECRET-KEY-PQ-1%s\n' "$(printf 'Q%.0s' $(seq 1 1900))" >"$SECRETS_DIR/oops-pq.txt"
+expect_problem "a post-quantum private key inside the store folder" "private age key is inside"; restore
 rm -f "$SECRETS_DIR/.edit.lock"; mkdir "$SECRETS_DIR/.edit.lock"; expect_problem "a version 1 lock directory" "left by version 1"; rmdir "$SECRETS_DIR/.edit.lock"; restore
 plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; age -R "$SECRETS_DIR/recipients/mac.txt" -o "$SECRETS_DIR/store/mac.env.age" "$T/m"
 expect_problem "a name in two scopes" "defined in both"; restore
