@@ -282,7 +282,8 @@ history.
 git clone <your store remote> ~/.config/fastsecrets
 fastsecrets key new                        # prints this machine's public key
 
-# on a machine that can push: add a "# name" line and the key to recipients/<scope>.txt
+# on a machine that can push, in your own terminal (an agent's shell refuses --reencrypt):
+# add a "# name" line and the key to recipients/<scope>.txt
 fastsecrets edit --reencrypt <scope>       # required: the list does nothing until re-encrypted
 
 # back on the new machine
