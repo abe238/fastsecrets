@@ -20,6 +20,14 @@ pub const COMMANDS: &[&str] = &[
     "help", "get", "run",
 ];
 
+/// `delete` and `remove` are other names for `rm`: the same script, the same refusals.
+pub fn canonical(cmd: &[u8]) -> &[u8] {
+    match cmd {
+        b"delete" | b"remove" => b"rm",
+        c => c,
+    }
+}
+
 /// `<prefix>/libexec/fastsecrets`, where `<prefix>/bin` holds this executable after
 /// symlinks are resolved.
 pub fn libexec_dir() -> Result<PathBuf, String> {
@@ -33,6 +41,7 @@ pub fn libexec_dir() -> Result<PathBuf, String> {
 /// the exit code: 2 for a command that does not exist, 1 when the script is missing,
 /// 126 when it cannot be executed.
 pub fn exec(cmd: &[u8], args: &[OsString]) -> i32 {
+    let cmd = canonical(cmd);
     let name = String::from_utf8_lossy(cmd);
     if !COMMANDS.iter().any(|c| c.as_bytes() == cmd) {
         errln!("fastsecrets: no such command: {name}");

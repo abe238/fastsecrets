@@ -141,6 +141,18 @@ fn a_missing_libexec_is_a_clear_error_and_path_is_never_searched() {
 }
 
 #[test]
+fn delete_and_remove_run_the_rm_script() {
+    let p = Prefix::new("alias");
+    p.stub("rm", ECHO);
+    for alias in ["delete", "remove"] {
+        let o = p.run(&[alias, "NAME", "--yes"]);
+        assert_eq!(o.status.code(), Some(0), "{alias}: {}", s(&o.stderr));
+        let want = format!("ran:{}|NAME|--yes", p.libexec().join("fastsecrets-rm").display());
+        assert_eq!(s(&o.stdout), want, "{alias}");
+    }
+}
+
+#[test]
 fn an_unknown_command_is_a_usage_error_and_never_a_path() {
     let p = Prefix::new("unknown");
     p.stub("list", ECHO);

@@ -64,6 +64,7 @@ case "\$c" in
   help|-h|--help) exec "\$L/fastsecrets-help" "\$@" ;;
   version|-V|--version) echo "fastsecrets \$(cat "\$L/VERSION")"; exit 0 ;;
 esac
+case "\$c" in delete|remove) c=rm ;; esac  # as src/handoff.rs canonical()
 case "\$c" in *[!a-z]*|'') echo "fastsecrets: no such command: \$c" >&2; exit 2 ;; esac
 [ -f "\$L/fastsecrets-\$c" ] || { echo "fastsecrets: no such command: \$c" >&2; exit 2; }
 exec "\$L/fastsecrets-\$c" "\$@"
