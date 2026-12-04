@@ -66,6 +66,6 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
       machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
       fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.
-- [ ] crates.io: with the repository variable `CRATES_IO_TRUSTED_PUBLISHING=true`, the
-      release workflow's `crates-io` job publishes through trusted publishing (no token) and
-      skips a version that is already there. Without it, run `cargo publish` by hand.
+- [ ] crates.io: the release workflow's `crates-io` job publishes through trusted
+      publishing (no token) and skips a version that is already there. Check that the
+      version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`.
