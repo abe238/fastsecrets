@@ -165,6 +165,42 @@ yes "its seal reached the remote" git -C "$T/origin.git" cat-file -e "main:audit
 eq "and it wrote only its own file" "$(git -C "$T/origin.git" log -1 --name-only --format= main)" "audit-seals/$SID.txt"
 yes "the server's log verifies" as_server "$FS" log verify
 
+# ---- a seals file changed outside fastsecrets is never sealed on top of, or pushed ----
+# Otherwise an agent edits a sealed line and the seals, and the next set or hourly load
+# publishes both, with no git command and no 'log seal --restart'.
+S load >/dev/null 2>&1
+yes "clean before the forgery" S log verify
+cp "$SEALS" "$T/seals.bak"; cp "$L" "$T/log.bak"
+pushed() { git -C "$T/origin.git" show "main:audit-seals/$ID.txt"; }
+was="$(pushed)"
+perl -pi -e 's/\tALPHA\t/\tALPHX\t/' "$L"
+printf '2026-01-01T00:00:00Z restart\n' >>"$SEALS"
+out="$(S log verify 2>&1)"; r=$?
+eq "an appended local line fails verify" "$r" "1"
+has "and is named as not on the remote" "$out" "1 seal line(s) here are not in the copy last fetched"
+out="$(printf 'v5' | SECRETS_AGENT=1 "$FS" set NEWONE --scope all 2>&1)"; r=$?
+eq "an agent's set still goes through" "$r" "0"
+has "without a seal, and says why" "$out" "is not as last pushed"
+eq "and the forged seals were not pushed" "$(pushed)" "$was"
+S load >/dev/null 2>&1
+eq "nor by the hourly load" "$(pushed)" "$was"
+rc "log seal refuses" 1 S log seal
+eq "and pushes nothing" "$(pushed)" "$was"
+# A rewritten (not appended) line is not published either.
+cp "$T/seals.bak" "$SEALS"
+perl -pi -e 's/ [0-9a-f]{64}$/ 0000000000000000000000000000000000000000000000000000000000000000/ if eof' "$SEALS"
+printf 'v6' | SECRETS_AGENT=1 "$FS" set NEWONE --scope all >/dev/null 2>&1
+eq "a rewritten seal line is not pushed by a set" "$(pushed)" "$was"
+# A local commit of the seals file (not pushed) is not published by a seal either.
+cp "$T/seals.bak" "$SEALS"; printf '2026-01-01T00:00:00Z restart\n' >>"$SEALS"
+git -C "$SECRETS_DIR" commit -qm forged -- "audit-seals/$ID.txt"
+rc "log seal refuses a local unpushed seals commit" 1 S log seal
+eq "and pushes nothing" "$(pushed)" "$was"
+git -C "$SECRETS_DIR" reset -q --hard '@{upstream}'
+cp "$T/log.bak" "$L"
+yes "restored, it verifies" S log verify
+yes "and seals again" S log seal
+
 # ---- the plain log is as before; a secret named seal is reachable ----
 rc "log still shows entries" 0 S log -n 3
 rc "log NAME as before" 0 S log ALPHA

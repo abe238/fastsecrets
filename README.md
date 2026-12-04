@@ -355,14 +355,15 @@ Protects against:
   against".
 - An agent printing a run-only secret by mistake: in a recognized agent shell `get`,
   `get --copy` and `load --render` refuse it and `run` masks it. Also a guardrail.
-- A quiet edit of access-log lines that were already sealed and pushed. `set`, `rm`, `login`,
-  `purge`, `load` after a pull (the hourly sync) and `fastsecrets log seal` add a seal to
-  `audit-seals/<machine-id>.txt` in the store, in the commit they push: the log's length and
-  its sha256 at that moment. `fastsecrets log verify` rechecks every seal of this machine,
-  names the first one that no longer matches, counts the bytes not sealed yet, and says
-  whether the seals here still match the copy last fetched from the remote. Reads (`get`,
-  `run`) never touch seals. Limits (including a seal line rewritten and pushed) under
-  "Does NOT protect against".
+- A quiet edit of access-log lines that were already sealed and pushed. `set`, `rm`, `login`
+  and `purge` add a seal to `audit-seals/<machine-id>.txt` in the store, in the commit they
+  push; `load` after a pull (the hourly sync) and `fastsecrets log seal` push it as its own
+  commit. A seal is the log's length and its sha256 at that moment. `fastsecrets log verify`
+  rechecks every seal of this machine, names the first one that no longer matches, counts the
+  bytes not sealed yet, and says whether the seals here are exactly the copy last fetched
+  from the remote. No seal is written, so nothing is pushed, while the seals file differs
+  from that copy. Reads (`get`, `run`) never touch seals. Limits (including a seal line
+  rewritten and pushed with git) under "Does NOT protect against".
 
 Does NOT protect against:
 
@@ -387,11 +388,13 @@ Does NOT protect against:
   editing the log and the seals together before they are pushed. The protection is the
   pushed copy on the remote, which `log verify` compares against the last fetch. It compares
   with the latest version only: anything that can push (this machine can) can also rewrite
-  a seal line and push that, and only the history of `audit-seals/` (`git log -p`) shows
-  it. If the log
-  rotates twice between seals, the older seals can no longer be checked and fail; after you
-  have looked, `fastsecrets log seal --restart` starts a new chain. It is refused in a
-  recognized agent shell: an environment check, a guardrail and never a security boundary.
+  or add a seal line with git and push that, and only the history of `audit-seals/`
+  (`git log -p`) shows it. A new `machine-id` in the state dir starts a new seals file:
+  `log verify` checks only the current one, and the old file stays in the store and its
+  history. If the log rotates twice between seals, the older seals can no longer be checked
+  and fail; after you have looked, `fastsecrets log seal --restart` starts a new chain. It
+  is refused in a recognized agent shell: an environment check, a guardrail and never a
+  security boundary.
 - **An agent that sets out to delete.** Agent detection reads environment variables
   (`CLAUDECODE`, `CODEX_THREAD_ID`, `SECRETS_AGENT`, ...). An agent can unset them, overwrite a
   value with `set` (allowed on purpose), or change the store's files and git history
