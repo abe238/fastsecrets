@@ -53,6 +53,12 @@ rc "keychain backend, agent, listed: refused" 1 KC env SECRETS_AGENT=1 "$FS" get
 eq "keychain backend, agent, not listed: the keychain answers" "$(KC env SECRETS_AGENT=1 "$FS" get GAMMA)" "kc-cached-value"
 eq "keychain backend, a person: the keychain answers" "$(KC "$FS" get ROKEY)" "kc-cached-value"
 rm -f "$T/state/run-only"
+# load writes that list before any keychain item. This stand-in has no keychain to write
+# to, so the load then fails on the first item; the list is already in place.
+printf '#!/bin/sh\ncase "$1" in show-keychain-info) exit 0 ;; find-generic-password) exit 44 ;; esac\nexit 1\n' >"$T/fakekc/security"
+KC env SECRETS_KEYCHAIN="$T/none.keychain-db" "$FS" load --no-pull >/dev/null 2>&1
+eq "keychain load lists the run-only names" "$(cat "$T/state/run-only" 2>&1)" "ROKEY"
+rm -f "$T/state/run-only" "$T/state/expires" "$T/state/stale"
 
 # load --render would write it to a file.
 rc "an agent's load --render is refused" 1 A load --no-pull --render "$T/r.env"
