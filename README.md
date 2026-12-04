@@ -288,7 +288,7 @@ fastsecrets get NAME --copy                    to the clipboard, cleared after 3
 fastsecrets list [--scope S]                   names and scopes, never values
 fastsecrets set NAME [--scope S] [--ttl 2h]    create or replace (prompts, or stdin)
 fastsecrets set NAME --run-only                an agent may use it with run, never see it
-fastsecrets rm NAME [--scope S]                delete (people only)
+fastsecrets rm NAME [--scope S]                delete (people only; also: delete, remove)
 fastsecrets edit [--reencrypt] [--logins] [S]  edit a whole scope in $EDITOR (people only)
 fastsecrets purge                              drop secrets past their time limit (people only)
 fastsecrets login set|get|list|rm              website logins

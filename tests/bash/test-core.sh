@@ -62,6 +62,9 @@ git -C "$SECRETS_DIR" checkout -q store/mac.env.age
 yes "rm finds the scope" S rm DELTA --yes
 no "the removed secret is gone" S get DELTA
 no "rm of a missing secret fails" S rm NOPE --yes
+for alias in delete remove; do
+  has "$alias is rm" "$(S $alias NOPE --yes 2>&1)" "no secret named 'NOPE'"
+done
 
 # ---- edit ----
 cat >"$T/ed-add" <<'ED'
