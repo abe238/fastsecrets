@@ -3,10 +3,9 @@
 # values filled in (scripts/render-formula.sh). The release needs no secret: fastsecrets.rb is
 # always attached to the release, and the owner pushes it to abe238/homebrew-tap. The tap
 # step runs only if the optional HOMEBREW_TAP_TOKEN secret is set, and is skipped otherwise.
-# The crates-io job publishes the crate with crates.io trusted publishing (OIDC, no stored
-# token). It runs only when the repository variable CRATES_IO_TRUSTED_PUBLISHING is "true",
-# which is set once crates.io lists this repository and release.yml as a trusted publisher.
-# Until then, `cargo publish` stays a manual step (RELEASE-CHECKLIST.md).
+# The crates-io job then publishes the crate with crates.io trusted publishing (OIDC, no
+# stored token; crates.io lists abe238/fastsecrets and release.yml as the trusted publisher).
+# It skips a version that is already on crates.io, so a hand `cargo publish` never collides.
 name: release
 
 on:
@@ -104,7 +103,6 @@ jobs:
 
   crates-io:
     needs: release
-    if: vars.CRATES_IO_TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
