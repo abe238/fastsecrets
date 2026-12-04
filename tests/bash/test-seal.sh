@@ -165,9 +165,10 @@ yes "its seal reached the remote" git -C "$T/origin.git" cat-file -e "main:audit
 eq "and it wrote only its own file" "$(git -C "$T/origin.git" log -1 --name-only --format= main)" "audit-seals/$SID.txt"
 yes "the server's log verifies" as_server "$FS" log verify
 
-# ---- a seals file changed outside fastsecrets is never sealed on top of, or pushed ----
+# ---- a seals file changed outside fastsecrets is never sealed on top of ----
 # Otherwise an agent edits a sealed line and the seals, and the next set or hourly load
-# publishes both, with no git command and no 'log seal --restart'.
+# publishes both, with no git command and no 'log seal --restart'. (An agent that runs
+# git add or commit itself gets it into the next set's push: a documented limit.)
 S load >/dev/null 2>&1
 yes "clean before the forgery" S log verify
 cp "$SEALS" "$T/seals.bak"; cp "$L" "$T/log.bak"
@@ -200,6 +201,17 @@ git -C "$SECRETS_DIR" reset -q --hard '@{upstream}'
 cp "$T/log.bak" "$L"
 yes "restored, it verifies" S log verify
 yes "and seals again" S log seal
+# A seal line left behind by an interrupted seal (killed between append and push):
+# refused until put back, and the refusal names the command that does it.
+S get BETA >/dev/null
+perl -e 'use Digest::SHA; local $/; open F, "<", $ARGV[0]; my $b = <F>; printf "2026-01-01T00:00:00Z %d %s\n", length $b, Digest::SHA::sha256_hex($b)' "$L" >>"$SEALS"
+out="$(S log seal 2>&1)"; r=$?
+eq "a leftover seal line is refused" "$r" "1"
+fix="$(printf '%s\n' "$out" | sed -n 's/^fastsecrets log seal: to put back the pushed copy: //p')"
+has "with the command that puts it back" "$fix" "checkout '@{upstream}' -- audit-seals/$ID.txt"
+eval "$fix"
+yes "after it, sealing works" S log seal
+yes "and verify passes" S log verify
 
 # ---- the plain log is as before; a secret named seal is reachable ----
 rc "log still shows entries" 0 S log -n 3

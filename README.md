@@ -361,9 +361,10 @@ Protects against:
   commit. A seal is the log's length and its sha256 at that moment. `fastsecrets log verify`
   rechecks every seal of this machine, names the first one that no longer matches, counts the
   bytes not sealed yet, and says whether the seals here are exactly the copy last fetched
-  from the remote. No seal is written, so nothing is pushed, while the seals file differs
-  from that copy. Reads (`get`, `run`) never touch seals. Limits (including a seal line
-  rewritten and pushed with git) under "Does NOT protect against".
+  from the remote. While the seals file in the checkout differs from that copy, no seal is
+  written on top of it and `load` and `log seal` push nothing; the refusal prints the git
+  command that puts the pushed copy back. Reads (`get`, `run`) never touch seals. Limits
+  (including a seal line rewritten and pushed with git) under "Does NOT protect against".
 
 Does NOT protect against:
 
@@ -388,8 +389,8 @@ Does NOT protect against:
   editing the log and the seals together before they are pushed. The protection is the
   pushed copy on the remote, which `log verify` compares against the last fetch. It compares
   with the latest version only: anything that can push (this machine can) can also rewrite
-  or add a seal line with git and push that, and only the history of `audit-seals/`
-  (`git log -p`) shows it. A new `machine-id` in the state dir starts a new seals file:
+  or add a seal line with git and push it (or commit it and let the next `set` push it),
+  and only the history of `audit-seals/` (`git log -p`) shows it. A new `machine-id` in the state dir starts a new seals file:
   `log verify` checks only the current one, and the old file stays in the store and its
   history. If the log rotates twice between seals, the older seals can no longer be checked
   and fail; after you have looked, `fastsecrets log seal --restart` starts a new chain. It
