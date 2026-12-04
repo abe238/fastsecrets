@@ -171,6 +171,8 @@ Your secrets live in [age](https://github.com/FiloSottile/age)-encrypted files i
 - **Accidental leaks into transcripts, shell history, `ps` output, logs and commits.** No value on a command line. `run` never prints. `--mask` replaces an accidental echo with `[secret:NAME]`. The access log records names only.
 - **A planted [`age`](https://github.com/FiloSottile/age) or plugin on PATH, for `get` and `run`.** The native reader never searches PATH.
 - **Silent corruption.** Every write proves its ciphertext decrypts back before replacing the old one.
+- **An agent printing a run-only secret, or deleting by mistake.** Mark a secret with `set NAME --run-only` and a recognized agent shell can use it only through `run`, masked. `rm`, `purge` and `edit --reencrypt` refuse there and change nothing. Both are guardrails, never security boundaries.
+- **A quiet edit of the access log after it was sealed and pushed.** Writes and the hourly sync push a seal of the log into the store, and `fastsecrets log verify` names any sealed line that changed. It cannot stop an edit to lines not sealed yet.
 
 ### Does not protect against
 
@@ -248,6 +250,7 @@ Paste these into your agent's instructions, or link the ready-made skill.
 - Never run a bare fastsecrets get. Its output is the value, and it lands in your transcript.
 - One run per step, with every name the step needs.
 - Never put a value on a command line, in a file, a commit, a log, a memory or a message.
+- Never delete (rm, purge, edit --reencrypt): pass the command to the user.
 - To store a value, tell the user to run: fastsecrets set NAME (in their own terminal).
 - If a value shows up in a transcript or log, say so. The user rotates it at the provider.
 ```

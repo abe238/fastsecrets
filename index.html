@@ -369,6 +369,8 @@
         <li><strong>Accidental leaks into transcripts, shell history, <code>ps</code> output, logs and commits.</strong> No value on a command line. <code>run</code> never prints. <code>--mask</code> replaces an accidental echo with <code>[secret:NAME]</code>. The access log records names only.</li>
         <li><strong>A planted <a href="https://github.com/FiloSottile/age"><code>age</code></a> or plugin on PATH, for <code>get</code> and <code>run</code>.</strong> The native reader never searches PATH.</li>
         <li><strong>Silent corruption.</strong> Every write proves its ciphertext decrypts back before replacing the old one.</li>
+        <li><strong>An agent printing a run-only secret, or deleting by mistake.</strong> Mark a secret with <code>set NAME --run-only</code> and a recognized agent shell can use it only through <code>run</code>, masked. <code>rm</code>, <code>purge</code> and <code>edit --reencrypt</code> refuse there and change nothing. Both are guardrails, never security boundaries.</li>
+        <li><strong>A quiet edit of the access log after it was sealed and pushed.</strong> Writes and the hourly sync push a seal of the log into the store, and <code>fastsecrets log verify</code> names any sealed line that changed. It cannot stop an edit to lines not sealed yet.</li>
       </ul>
     </div>
     <div class="guard">
@@ -483,6 +485,7 @@ fastsecrets list                                   <span class="c"># names and s
 - Never run a bare fastsecrets get. Its output is the value, and it lands in your transcript.
 - One run per step, with every name the step needs.
 - Never put a value on a command line, in a file, a commit, a log, a memory or a message.
+- Never delete (rm, purge, edit --reencrypt): pass the command to the user.
 - To store a value, tell the user to run: fastsecrets set NAME (in their own terminal).
 - If a value shows up in a transcript or log, say so. The user rotates it at the provider.</code></pre></div>
   </div>

@@ -53,6 +53,7 @@
       <li><a href="#init">Create a store</a></li>
       <li><a href="#set">Add a secret</a></li>
       <li><a href="#run">Use a secret: run</a></li>
+      <li><a href="#run-only">Run-only secrets</a></li>
       <li><a href="#get">Read a secret: get</a></li>
       <li><a href="#manage">List, change, delete</a></li>
       <li><a href="#scopes">Scopes</a></li>
@@ -62,6 +63,7 @@
       <li><a href="#keychain">Keychain</a></li>
       <li><a href="#verify">Verify</a></li>
       <li><a href="#recovery">Recovery key</a></li>
+      <li><a href="#log">Access log and seals</a></li>
       <li><a href="#env">Environment variables</a></li>
       <li><a href="#commands">All commands</a></li>
       <li><a href="#troubleshooting">Troubleshooting</a></li>
@@ -103,6 +105,7 @@
 <ul>
   <li><code>--ttl 2h</code> (s m h d w, for example <code>1h30m</code>) stops it being served after the limit on every machine.</li>
   <li><code>--scope S</code> picks the scope (default <code>all</code>).</li>
+  <li><code>--run-only</code> marks a secret an agent may use only through <code>run</code> (see <a href="#run-only">Run-only secrets</a>). Setting a new value keeps the mark; <code>--no-run-only</code> removes it, in your own terminal.</li>
   <li>Each write is checked and committed, and pushed when there is a remote. A write that cannot be committed or pushed is undone on this machine.</li>
 </ul>
 <details class="research"><summary>Research footnote</summary><div><p>Each write validates first, re-encrypts, proves the result decrypts back, commits, pushes when there is a remote, and refreshes this machine. Only one write runs at a time (a kernel file lock). A machine whose remote is read-only refuses writes up front.</p></div></details>
@@ -112,9 +115,11 @@
 <div class="cmd" data-label="the run examples"><pre tabindex="0"><code>fastsecrets run OPENAI_API_KEY -- python app.py
 fastsecrets run --mask OPENAI_API_KEY -- python app.py
 fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user                 <span class="c"># another variable name</span>
-fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./post.sh   <span class="c"># a website login</span></code></pre></div>
+fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./post.sh   <span class="c"># a website login</span>
+fastsecrets run --mask --env-file .fastsecrets -- npm test                   <span class="c"># the names a repo committed</span></code></pre></div>
 <ul>
   <li><strong>SPEC</strong> is <code>NAME</code>, <code>VAR=NAME</code>, or <code>VAR=login:SITE[:FIELD]</code> (FIELD: password, username, url, note).</li>
+  <li><strong><code>--env-file FILE</code></strong> reads a committed file of <code>VAR=fastsecrets://NAME</code> lines (names only, no values; blank lines and <code>#</code> comments allowed) as if each line were a <code>VAR=NAME</code> SPEC. A later file wins for the same VAR, and a SPEC on the command line wins over every file. Any other line, such as a value pasted by mistake, is refused with its file and line number and never echoed, and nothing runs (exit 2). Website logins go on the command line. The file decides which of your secrets a command receives, so read one from a repository you do not trust before you run with it.</li>
   <li><strong>All or nothing.</strong> A missing, empty, expired or ambiguous secret exits 1 and prints nothing; the program is not started with half of what it asked for.</li>
   <li><strong>One <code>run</code> per step, every name in it.</strong> A read that asks for five names costs one decrypt per scope file, the same as one name. Separate calls cost separate process starts and, with a Secure Enclave key, separate chip operations that queue behind each other.</li>
   <li><strong>Without <code>--mask</code></strong>, <code>run</code> becomes the program itself, so no process holding the values stays behind.</li>
@@ -123,6 +128,11 @@ fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./pos
   <li><strong>A website login spec</strong> moves the whole call to the bash side, which is slower and reads each value separately. Keep login specs out of a hot path.</li>
   <li><strong>Exit codes:</strong> <code>run</code> exits with the program's status (126 when it cannot be executed, 127 when it is not found).</li>
 </ul>
+
+<h2 id="run-only">Run-only secrets</h2>
+<div class="cmd"><pre tabindex="0"><code>fastsecrets set DB_PASSWORD --run-only</code></pre></div>
+<p>A run-only secret is one an agent may use but never see. In a shell recognized as an agent's (the same check that turns on <code>--mask</code>), <code>get</code> and <code>get --copy</code> refuse it with exit 1 and a line pointing at <code>run</code>, and <code>load --render</code> refuses to write it to a file. <code>run</code> hands it to the command with masking on and refuses <code>--no-mask</code> for it. <code>list</code> shows a <code>RUN_ONLY</code> column. An agent can add the mark; only you remove it, with <code>fastsecrets set NAME --no-run-only</code> in your own terminal. Your own shell is unaffected.</p>
+<p>It is an environment check: a guardrail, never a security boundary. An agent that unsets the agent variables gets past it, a command that prints the value encoded (base64, say) gets past masking, and a machine still on 0.4 ignores the mark.</p>
 
 <h2 id="get">Read a secret: get</h2>
 <p><code>get</code> prints values, so it is for scripts. Never run a bare <code>get</code> where an agent reads the output.</p>
@@ -134,11 +144,13 @@ fastsecrets get NAME --copy             <span class="c"># to the clipboard, clea
 
 <h2 id="manage">List, change, delete</h2>
 <div class="cmd" data-label="the management commands"><pre tabindex="0"><code>fastsecrets list [--scope S]                   <span class="c"># names and scopes, never values</span>
-fastsecrets rm NAME [--scope S]                <span class="c"># delete</span>
+fastsecrets rm NAME [--scope S]                <span class="c"># delete (people only; also: delete, remove)</span>
 fastsecrets edit [--reencrypt] [--logins] [S]  <span class="c"># edit a whole scope in $EDITOR (people only)</span>
-fastsecrets purge                              <span class="c"># drop secrets past their time limit</span>
+fastsecrets purge                              <span class="c"># drop secrets past their time limit (people only)</span>
 fastsecrets log [NAME]                         <span class="c"># access log, names only</span>
 fastsecrets login set|get|list|rm              <span class="c"># website logins</span></code></pre></div>
+<p><code>fastsecrets delete NAME</code> and <code>fastsecrets remove NAME</code> are other names for <code>rm</code>, with the same refusals.</p>
+<p><strong>Deleting is for people.</strong> In a shell recognized as an agent's, <code>rm</code>, <code>login rm</code>, <code>purge</code> and <code>edit --reencrypt</code> refuse with exit 1 and one line asking you to run that command in your own terminal; nothing changes. <code>set</code> and <code>login set</code> still work there, except after a machine was removed from <code>recipients/</code> and before you re-encrypt (that write would cut the machine off), and an agent's write leaves expired secrets in place. Like masking, this is an environment check: a guardrail against an agent deleting by mistake, never a security boundary.</p>
 <p>Deleting is not revoking: rotate the secret at its source too. Old versions stay in git history.</p>
 <p>Website logins: <code>fastsecrets login set example.com --user NAME</code> prompts for the password.</p>
 
@@ -166,7 +178,7 @@ fastsecrets edit --reencrypt &lt;scope&gt;       <span class="c"># required: the
 fastsecrets load &amp;&amp; fastsecrets sync install &amp;&amp; fastsecrets verify</code></pre></div>
 <p>A server can pull with a read-only deploy key; it can then read but never rewrite the store.</p>
 <h3>Remove a machine</h3>
-<p>Delete its lines from <code>recipients/*.txt</code> and run <code>fastsecrets edit --reencrypt &lt;scope&gt;</code> for each scope. It already read the current values, and git history keeps every old ciphertext, so rotate the secrets at their source too.</p>
+<p>Delete its lines from <code>recipients/*.txt</code> and run <code>fastsecrets edit --reencrypt &lt;scope&gt;</code> for each scope, in your own terminal (an agent's shell refuses it, and refuses <code>set</code> until you have re-encrypted). It already read the current values, and git history keeps every old ciphertext, so rotate the secrets at their source too.</p>
 
 <h2 id="keys">Secure Enclave or software key</h2>
 <div class="tscroll" tabindex="0" role="region" aria-label="Secure Enclave and software key compared">
@@ -215,6 +227,13 @@ fastsecrets load             <span class="c"># pull and verify</span></code></pr
 <div class="cmd"><pre tabindex="0"><code>age -d -i fastsecrets-recovery-key.age store/all.env.age</code></pre></div>
 <p>A Secure Enclave key does not survive a new logic board or a new Mac. That is what the recovery key is for.</p>
 
+<h2 id="log">Access log and seals</h2>
+<div class="cmd" data-label="the log commands"><pre tabindex="0"><code>fastsecrets log [NAME]       <span class="c"># the access log, names only</span>
+fastsecrets log seal         <span class="c"># seal the log now and push the seal</span>
+fastsecrets log verify       <span class="c"># recheck every seal against the log and the pushed copy</span></code></pre></div>
+<p>A seal is the access log's length and its sha256 at that moment. <code>set</code>, <code>rm</code>, <code>login</code> and <code>purge</code> add one to <code>audit-seals/&lt;machine-id&gt;.txt</code> in the store, in the commit they push; <code>load</code> after a pull (the hourly sync) and <code>log seal</code> push one as its own commit. <code>log verify</code> names the first seal that no longer matches, counts the bytes not sealed yet, and says whether the seals here are exactly the copy last fetched from the remote. No seal is written on top of, or pushed from, a seals file changed outside fastsecrets. Reads (<code>get</code>, <code>run</code>) never touch seals.</p>
+<p>A seal shows that lines it covers changed after it was pushed. It cannot stop a program running as you from editing lines not sealed yet, or the log and the seals together before a push, and a seal line rewritten and pushed with git shows only in the history of <code>audit-seals/</code>. If the log rotates twice between seals, the older seals fail; after you have looked, <code>fastsecrets log seal --restart</code> starts a new chain (refused in an agent's shell).</p>
+
 <h2 id="env">Environment variables</h2>
 <div class="tscroll" tabindex="0" role="region" aria-label="Environment variables">
 <table class="env">
@@ -224,7 +243,7 @@ fastsecrets load             <span class="c"># pull and verify</span></code></pr
     <tr><th scope="row"><code>AGE_KEY</code></th><td><code>~/.config/age/key.txt</code></td><td>this machine's key</td></tr>
     <tr><th scope="row"><code>SECRETS_STATE_DIR</code></th><td><code>${XDG_STATE_HOME:-<wbr>~/.local/state}<wbr>/fastsecrets</code></td><td>access log, sync log, index</td></tr>
     <tr><th scope="row"><code>SECRETS_BACKEND</code></th><td><code>age</code></td><td>bash side: <a href="https://github.com/FiloSottile/age"><code>age</code></a> reads the store; <code>keychain</code> (macOS opt-in) also keeps a login-keychain copy</td></tr>
-    <tr><th scope="row"><code>SECRETS_AGENT</code></th><td>unset</td><td><code>1</code>: treat this shell as an agent's (masking on, editors refused)</td></tr>
+    <tr><th scope="row"><code>SECRETS_AGENT</code></th><td>unset</td><td><code>1</code>: treat this shell as an agent's (masking on; editors, <code>export</code>, <code>recovery init</code>, <code>rm</code>, <code>login rm</code>, <code>purge</code>, <code>edit --reencrypt</code> and <code>set --no-run-only</code> refused; run-only secrets never printed)</td></tr>
     <tr><th scope="row"><code>SECRETS_ALLOW_KEYCHAIN</code></th><td>unset</td><td><code>1</code>: let <code>load</code> fill the login keychain from a store outside the default path</td></tr>
     <tr><th scope="row"><code>SECRETS_KEYCHAIN</code></th><td>login keychain</td><td>a keychain file for the cache (tests)</td></tr>
     <tr><th scope="row"><code>SECRETS_LOCK_WAIT</code></th><td><code>120</code></td><td>seconds a write waits for another write to finish</td></tr>
@@ -239,15 +258,16 @@ fastsecrets load             <span class="c"># pull and verify</span></code></pr
 
 <h2 id="commands">All commands</h2>
 <div class="cmd" data-label="the command list"><pre tabindex="0"><code>fastsecrets init [--scope S] [--file]          create a store and this machine's key
-fastsecrets run [--mask] [--fd N NAME] SPEC... -- COMMAND
+fastsecrets run [--mask] [--fd N NAME] [--env-file FILE] [SPEC...] -- COMMAND
                                                COMMAND with secrets in its environment
 fastsecrets get NAME [NAME...]                 print values (one name: the bare value)
 fastsecrets get NAME --copy                    to the clipboard, cleared after 30 s
 fastsecrets list [--scope S]                   names and scopes, never values
 fastsecrets set NAME [--scope S] [--ttl 2h]    create or replace (prompts, or stdin)
-fastsecrets rm NAME [--scope S]                delete
+fastsecrets set NAME --run-only                an agent may use it with run, never see it
+fastsecrets rm NAME [--scope S]                delete (people only; also: delete, remove)
 fastsecrets edit [--reencrypt] [--logins] [S]  edit a whole scope in $EDITOR (people only)
-fastsecrets purge                              drop secrets past their time limit
+fastsecrets purge                              drop secrets past their time limit (people only)
 fastsecrets login set|get|list|rm              website logins
 fastsecrets load [--no-pull] [--render PATH]   pull and verify; with SECRETS_BACKEND=keychain fill the login keychain
 fastsecrets sync install|remove|status|run     run load every hour (LaunchAgent or cron)
@@ -256,6 +276,7 @@ fastsecrets key [new [--file]]                 this machine's key
 fastsecrets recovery init|test                 an offline, passphrase-locked recovery key
 fastsecrets export FILE.xlsx|.csv [--logins]   everything in plain text (people only)
 fastsecrets log [NAME]                         access log, names only
+fastsecrets log seal|verify                    seal the access log into the store; check it
 fastsecrets help [COMMAND] | version | setup-libexec</code></pre></div>
 
 <h2 id="troubleshooting">Troubleshooting</h2>
