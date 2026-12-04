@@ -84,6 +84,8 @@ git and age 1.3+ on Linux (many distributions still package an older age; the
 
 After `cargo install`, `fastsecrets setup-libexec` writes the helper scripts (built into the
 binary) to `~/.cargo/libexec/fastsecrets`. Run it again after every `cargo install` upgrade.
+The crates.io package is published by this repository's release workflow through crates.io
+trusted publishing, from the same tag as the prebuilt binaries.
 
 ## 60-second quickstart
 
@@ -508,7 +510,9 @@ tests/harness/differential.sh target/debug/fastsecrets
 
 Every test builds its own temp HOME, store, keys and state dir; none reads your real store,
 key or keychain. `DESIGN.md` is the reader's contract. Releases are built by
-`.github/workflows/release.yml`; see `RELEASE-CHECKLIST.md`.
+`.github/workflows/release.yml`; see `RELEASE-CHECKLIST.md`. The same workflow publishes the
+crate to crates.io with trusted publishing (a short-lived OIDC token from GitHub Actions; no
+long-lived crates.io token is stored anywhere).
 
 ## License
 
