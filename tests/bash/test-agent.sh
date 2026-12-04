@@ -78,6 +78,7 @@ eq "and landed as well" "$(S login get site.example)" "pw-2"
 yes "an agent's set beside an expired secret" bash -c "printf 'x' | SECRETS_AGENT=1 '$FS' set FRESH --scope all"
 has "leaves the expired secret in the store" "$(plain all)" "OLD="
 has "and its time limit line" "$(plain all)" "#@expires OLD "
+has "and purge's help says so" "$("$FS" purge --help 2>&1)" "A write in an AI agent's shell leaves them in place."
 
 # A person's shell (no agent variable, or an empty one) is unaffected.
 yes "a person can rm" env SECRETS_AGENT= "$FS" rm MADE --yes
