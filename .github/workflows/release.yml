@@ -3,6 +3,9 @@
 # values filled in (scripts/render-formula.sh). The release needs no secret: fastsecrets.rb is
 # always attached to the release, and the owner pushes it to abe238/homebrew-tap. The tap
 # step runs only if the optional HOMEBREW_TAP_TOKEN secret is set, and is skipped otherwise.
+# The crates-io job then publishes the crate with crates.io trusted publishing (OIDC, no
+# stored token; crates.io lists abe238/fastsecrets and release.yml as the trusted publisher).
+# It skips a version that is already on crates.io, so a hand `cargo publish` never collides.
 name: release
 
 on:
@@ -97,3 +100,31 @@ jobs:
           set -- -X PUT "$path" -f message="fastsecrets ${GITHUB_REF_NAME#v}" -f content="$(base64 -w0 dist/fastsecrets.rb)"
           if [ -n "$sha" ]; then set -- "$@" -f sha="$sha"; fi
           gh api "$@" --jq .commit.sha
+
+  crates-io:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # the OIDC token that crates.io exchanges for a short-lived publish token
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Skip if this version is already on crates.io (published by hand)
+        id: check
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          code="$(curl -s -o /dev/null -w '%{http_code}' -A 'fastsecrets-release (github.com/abe238/fastsecrets)' \
+            "https://crates.io/api/v1/crates/fastsecrets/$v")"
+          if [ "$code" = 200 ]; then echo "fastsecrets $v is already on crates.io"; echo skip=true >> "$GITHUB_OUTPUT"; fi
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
+        if: steps.check.outputs.skip != 'true'
+        with:
+          toolchain: stable
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.check.outputs.skip != 'true'
+        id: auth
+      - name: cargo publish
+        if: steps.check.outputs.skip != 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked

@@ -40,7 +40,9 @@ impl Prefix {
         c
     }
     fn run(&self, args: &[&str]) -> Output {
-        self.cmd(&self.bin()).args(args).stdin(Stdio::null()).output().unwrap()
+        let mut c = self.cmd(&self.bin());
+        c.args(args).stdin(Stdio::null());
+        retry_busy(|| c.output())
     }
 }
 
@@ -52,6 +54,22 @@ impl Drop for Prefix {
 
 fn s(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
+}
+
+/// Runs `f` until it does not fail with ETXTBSY. Every test writes an executable (the binary
+/// copy, the stubs) while other test threads fork; a child forked during that write holds
+/// the file open for writing until it execs, and an exec of the file in that window fails
+/// with "Text file busy". The window is short, so a retry is the standard fix.
+fn retry_busy<T>(mut f: impl FnMut() -> std::io::Result<T>) -> T {
+    for _ in 0..100 {
+        match f() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            r => return r.unwrap(),
+        }
+    }
+    f().unwrap()
 }
 
 const ECHO: &str = r#"printf 'ran:%s' "$0"; for a in "$@"; do printf '|%s' "$a"; done"#;
@@ -72,7 +90,9 @@ fn the_script_gets_the_callers_environment_and_sigpipe() {
     // 141 = 128 + SIGPIPE: `yes` died of SIGPIPE, as it does under any shell, so the
     // runtime's ignored SIGPIPE was not passed on.
     p.stub("verify", r#"printf '%s|' "$FASTSECRETS_TEST_VAR"; yes | head -1 >/dev/null; printf '%s' "${PIPESTATUS[0]}""#);
-    let o = p.cmd(&p.bin()).arg("verify").env("FASTSECRETS_TEST_VAR", "kept").output().unwrap();
+    let mut c = p.cmd(&p.bin());
+    c.arg("verify").env("FASTSECRETS_TEST_VAR", "kept");
+    let o = retry_busy(|| c.output());
     assert_eq!(s(&o.stdout), "kept|141", "{}", s(&o.stderr));
 }
 
@@ -84,7 +104,9 @@ fn a_symlink_to_the_binary_uses_the_real_binarys_libexec() {
     other.stub("key", "printf decoy");
     let link = other.root.join("bin/fastsecrets-link");
     std::os::unix::fs::symlink(real.bin(), &link).unwrap();
-    let o = other.cmd(&link).arg("key").output().unwrap();
+    let mut c = other.cmd(&link);
+    c.arg("key");
+    let o = retry_busy(|| c.output());
     assert_eq!(s(&o.stdout), "real", "{}", s(&o.stderr));
 }
 
@@ -99,7 +121,9 @@ fn a_missing_libexec_is_a_clear_error_and_path_is_never_searched() {
         std::fs::write(&f, "#!/bin/sh\nprintf DECOY\n").unwrap();
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let o = p.cmd(&p.bin()).arg("list").env("PATH", format!("{}:/usr/bin:/bin", decoy.display())).output().unwrap();
+    let mut c = p.cmd(&p.bin());
+    c.arg("list").env("PATH", format!("{}:/usr/bin:/bin", decoy.display()));
+    let o = retry_busy(|| c.output());
     assert_eq!(o.status.code(), Some(1));
     assert!(o.stdout.is_empty(), "{}", s(&o.stdout));
     let err = s(&o.stderr);
@@ -227,7 +251,7 @@ fn init_then_set_then_get_on_a_fresh_home() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = c.spawn().unwrap();
+        let mut child = retry_busy(|| c.spawn());
         {
             use std::io::Write;
             let mut w = child.stdin.take().unwrap();
@@ -394,17 +418,16 @@ fn init_is_idempotent_and_never_clobbers() {
     std::fs::write(&gitconfig, "[user]\n\tname = t\n\temail = t@example.invalid\n[commit]\n\tgpgsign = false\n").unwrap();
     let path = format!("{}:/usr/bin:/bin", age.display());
     let fs = |args: &[&str], dir: &Path| -> Output {
-        p.cmd(&p.bin())
-            .args(args)
+        let mut c = p.cmd(&p.bin());
+        c.args(args)
             .env("PATH", &path)
             .env("SECRETS_DIR", dir)
             .env("AGE_KEY", home.join("key.txt"))
             .env("SECRETS_BACKEND", "age")
             .env("GIT_CONFIG_GLOBAL", &gitconfig)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(Stdio::null());
+        retry_busy(|| c.output())
     };
     let store = p.root.join("store");
     assert_eq!(fs(&["init", "--file"], &store).status.code(), Some(0));
@@ -451,8 +474,8 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     let store = p.root.join("store");
     let path = format!("{}:/usr/bin:/bin", age.display());
     let fs = |gitconfig: &Path| -> Output {
-        p.cmd(&p.bin())
-            .args(["init", "--file"])
+        let mut c = p.cmd(&p.bin());
+        c.args(["init", "--file"])
             .env("PATH", &path)
             .env("SECRETS_DIR", &store)
             .env("AGE_KEY", &key)
@@ -460,9 +483,8 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
             .env("GIT_CONFIG_GLOBAL", gitconfig)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("EMAIL", "")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(Stdio::null());
+        retry_busy(|| c.output())
     };
     let o = fs(&noid);
     assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
