@@ -24,7 +24,10 @@ out="$(A get ROKEY --copy 2>&1)"; r=$?
 eq "get --copy: exit 1" "$r" "1"
 has "get --copy: refused as run-only, before the clipboard" "$out" "is run-only"
 # A masked run's own read is the one exception; it never covers --copy.
-rc "the run pass does not cover --copy" 1 env SECRETS_AGENT=1 _SECRETS_RUN_MASKED=1 "$FS" get ROKEY --copy
+# The clipboard stub fails too, so the exit code alone proves nothing: check the reason.
+out="$(env SECRETS_AGENT=1 _SECRETS_RUN_MASKED=1 "$FS" get ROKEY --copy 2>&1)"; r=$?
+eq "the run pass does not cover --copy: exit 1" "$r" "1"
+has "the run pass does not cover --copy: refused as run-only" "$out" "is run-only"
 eq "an agent still reads the other secrets" "$(A get GAMMA)" "gamma-value-3"
 
 # run: works, masked by default; --no-mask is refused for it.
@@ -79,6 +82,14 @@ printf 'via-edit' >"$T/v"
 rc "edit's internal path refuses it too" 1 env SECRETS_AGENT=1 _SECRETS_OP=set _SECRETS_NAME=ROKEY \
   _SECRETS_VALFILE="$T/v" _SECRETS_RUNONLY=0 EDITOR="$BIN/_fastsecrets-apply" "$FS" edit mac
 eq "still nothing changed" "$(shasum "$SECRETS_DIR/store/mac.env.age")" "$before"
+for v in no 2 yes; do
+  rc "edit's internal path refuses _SECRETS_RUNONLY=$v" 1 env SECRETS_AGENT=1 _SECRETS_OP=set _SECRETS_NAME=ROKEY \
+    _SECRETS_VALFILE="$T/v" _SECRETS_RUNONLY="$v" EDITOR="$BIN/_fastsecrets-apply" "$FS" edit mac
+done
+eq "and nothing changed either way" "$(shasum "$SECRETS_DIR/store/mac.env.age")" "$before"
+rc "apply itself keeps the mark for any other value" 0 env _SECRETS_OP=set _SECRETS_NAME=ROKEY \
+  _SECRETS_VALFILE="$T/v" _SECRETS_RUNONLY=no EDITOR="$BIN/_fastsecrets-apply" "$FS" edit mac
+has "the mark survived" "$(plain mac)" "#@runonly ROKEY"
 yes "an agent may add the mark" bash -c "printf 'n' | SECRETS_AGENT=1 '$FS' set NEWRO --scope mac --run-only"
 rc "and is then refused the value" 1 A get NEWRO
 
@@ -107,4 +118,11 @@ printf '#!/bin/bash\necho "#@runonly 1BAD" >>"$1"\n' >"$T/ed-ro"; chmod +x "$T/e
 out="$(E "$T/ed-ro" mac 2>&1)"; r=$?
 eq "edit refuses a run-only line with a bad name" "$r" "1"
 has "and names the line" "$out" "bad name in a run-only line"
+# A tab after the tag: the readers would honor it, list, load and set would not see it.
+printf '#!/bin/bash\nprintf "#@runonly\\tGAMMA\\n" >>"$1"\n' >"$T/ed-tab"; chmod +x "$T/ed-tab"
+out="$(E "$T/ed-tab" mac 2>&1)"; r=$?
+eq "edit refuses a tab after #@runonly" "$r" "1"
+has "and says why" "$out" "needs a space, not a tab"
+eq "and the scope has no such line" "$(plain mac | grep -c "^#@runonly$(printf '\t')")" "0"
+eq "GAMMA is still served to an agent" "$(A get GAMMA)" "gamma-value-3"
 finish

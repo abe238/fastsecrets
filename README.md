@@ -174,9 +174,10 @@ fastsecrets run --mask --env-file .fastsecrets -- npm test
 - **`get` is for scripts**: `v="$(fastsecrets get NAME)"`, or `fastsecrets get A B C` for
   `NAME=value` lines, all or nothing. Never run a bare `get` where an agent reads the output.
 - **Run-only secrets.** `fastsecrets set NAME --run-only` marks a secret that an agent may
-  use and never see. In a shell recognized as an agent's (the same check that turns on
-  `--mask`), `get` (one name or several, all or nothing), `get --copy` and `load --render`
-  refuse it with exit 1 and a line pointing at `fastsecrets run NAME -- COMMAND`; `run`
+  use without it being printed. In a shell recognized as an agent's (the same check that
+  turns on `--mask`), `get` (one name or several, all or nothing) and `get --copy` refuse
+  it with exit 1 and a line pointing at `fastsecrets run NAME -- COMMAND`, and
+  `load --render` refuses to write it to a file; `run`
   hands it to the command with masking on, and refuses `--no-mask` for it. `list` shows a
   `RUN_ONLY` column. An agent can add the mark and keeps it when it sets a new value; only
   the person removes it, with `fastsecrets set NAME --no-run-only` in their own terminal.
