@@ -361,7 +361,8 @@ Protects against:
   its sha256 at that moment. `fastsecrets log verify` rechecks every seal of this machine,
   names the first one that no longer matches, counts the bytes not sealed yet, and says
   whether the seals here still match the copy last fetched from the remote. Reads (`get`,
-  `run`) never touch seals. Limits under "Does NOT protect against".
+  `run`) never touch seals. Limits (including a seal line rewritten and pushed) under
+  "Does NOT protect against".
 
 Does NOT protect against:
 
@@ -384,7 +385,10 @@ Does NOT protect against:
   covers changed after the seal was pushed. It cannot stop a program running as you (an
   agent with shell access included) from editing lines that are not sealed yet, or from
   editing the log and the seals together before they are pushed. The protection is the
-  pushed copy on the remote, which `log verify` compares against the last fetch. If the log
+  pushed copy on the remote, which `log verify` compares against the last fetch. It compares
+  with the latest version only: anything that can push (this machine can) can also rewrite
+  a seal line and push that, and only the history of `audit-seals/` (`git log -p`) shows
+  it. If the log
   rotates twice between seals, the older seals can no longer be checked and fail; after you
   have looked, `fastsecrets log seal --restart` starts a new chain. It is refused in a
   recognized agent shell: an environment check, a guardrail and never a security boundary.

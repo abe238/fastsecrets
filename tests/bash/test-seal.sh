@@ -127,6 +127,27 @@ yes "a load still succeeds when its seal cannot be pushed" S load
 eq "and leaves nothing behind either" "$(state)" "$before"
 rm -f "$T/origin.git/hooks/pre-receive"
 
+# ---- the remote moves while load commits its seal ----
+# The seal must not pull: that would move this checkout to ciphertext load never read,
+# while last-sync recorded it as synced. A pre-commit hook pushes another clone's commit
+# at that moment (env -i: hooks run with this repo's GIT_* variables set).
+git clone -q "$T/origin.git" "$T/other" 2>/dev/null
+printf '# moved\n' >>"$T/other/recipients/mac.txt"
+git -C "$T/other" commit -qam "moved meanwhile"
+printf '#!/bin/sh\n[ -e "%s/move-once" ] || exit 0\nrm -f "%s/move-once"\nenv -i PATH="%s" git -C "%s/other" push -q origin main\n' \
+  "$T" "$T" "$PATH" "$T" >"$SECRETS_DIR/.git/hooks/pre-commit"
+chmod +x "$SECRETS_DIR/.git/hooks/pre-commit"; touch "$T/move-once"
+git -C "$SECRETS_DIR" pull -q --ff-only
+synced="$(git -C "$SECRETS_DIR" rev-parse HEAD)"
+out="$(S load 2>&1)"; r=$?
+eq "a load whose seal meets a moved remote still succeeds" "$r" "0"
+has "and says the seal was undone" "$out" "could not push the access-log seal"
+eq "it stays at the commit it loaded" "$(git -C "$SECRETS_DIR" rev-parse HEAD)" "$synced"
+yes "and leaves nothing uncommitted" test -z "$(git -C "$SECRETS_DIR" status --porcelain)"
+no "the other machine's commit really landed" test "$(git -C "$T/origin.git" rev-parse main)" = "$synced"
+eq "last-sync names the commit it loaded" "$(cut -d' ' -f2 "$T/state/last-sync")" "$(git -C "$SECRETS_DIR" rev-parse --short HEAD)"
+rm -f "$SECRETS_DIR/.git/hooks/pre-commit"
+
 # ---- load (the hourly sync) seals only what grew, and each machine its own file ----
 yes "load seals after a pull" S load
 yes "pushed" test "$(git -C "$SECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
