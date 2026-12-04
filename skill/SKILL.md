@@ -49,6 +49,12 @@ You use credentials. You never see them.
   `fastsecrets get A B` prints `NAME=value` lines, all or nothing. Never run a bare
   `fastsecrets get NAME` or `fastsecrets login get NAME` yourself: its output is the value,
   and it lands in your transcript.
+- **Run-only secrets.** A secret the user stored with `--run-only` is for `run` alone. In a
+  recognized agent shell `get` (also `get A B`, all or nothing), `get --copy` and
+  `load --render` refuse it with exit 1 and a line saying it is run-only, and
+  `run --no-mask` refuses it. Use `fastsecrets run --mask NAME -- COMMAND`.
+  Do not get around it. You may set a new value (the mark stays) or add the mark with
+  `fastsecrets set NAME --run-only`; removing it (`--no-run-only`) is for the user.
 
 ## Never
 
@@ -91,6 +97,7 @@ where it lands in the transcript and in shell history.
    - Check: `fastsecrets list` shows the NAME (never the value).
 4. **A short-lived credential:** `fastsecrets set NAME --ttl 2h` stops being served after
    the limit on every machine.
+   **A secret an agent should use and never see:** `fastsecrets set NAME --run-only`.
 5. **A website login:** `fastsecrets login set example.com --user NAME` in the user's
    terminal. It prompts for the password.
 6. **If a value ever appears in chat or a log:** tell the user plainly, have them revoke or
@@ -103,6 +110,7 @@ where it lands in the transcript and in shell history.
 |---|---|---|
 | `not found` | no secret of that name on this machine | check `fastsecrets list`; ask the user to store it |
 | `expired at ...` | it was stored with a time limit | ask the user to set it again if still needed |
+| `is run-only` | the user marked it for `run` alone | use `fastsecrets run --mask NAME -- COMMAND`; never ask the user to remove the mark for you to read it |
 | `more than one readable scope` | the name exists twice | tell the user; they remove one with `fastsecrets rm NAME --scope S` |
 | `refused in an AI agent's shell` | a delete or re-encrypt is for the user | give the user the quoted command to run in their own terminal |
 | `cannot push to the store's remote` | this machine has read-only access | make the change on a machine that can push |

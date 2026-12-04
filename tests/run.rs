@@ -762,3 +762,27 @@ fn an_env_file_with_anything_but_references_is_refused_and_nothing_runs() {
         same(&out(&s, &["--env-file", &f, "--", "/bin/sh", "-c", "printf %s \"$A\""]), ALPHA, nm);
     }
 }
+
+/// Run-only (`#@runonly NAME`): run hands it over in an agent's shell, masked; --no-mask is
+/// refused there for it (nothing runs). A person's --no-mask is unaffected.
+#[test]
+fn run_only_runs_masked_and_refuses_no_mask_in_an_agent_shell() {
+    let s = Sandbox::new("runonly");
+    s.scope("a.env.age", format!("#@runonly RO\nRO={ALPHA}\nB={BETA}\n").as_bytes());
+    let agent = |args: &[&str]| s.cmd().arg("run").args(args).env("SECRETS_AGENT", "1").output().unwrap();
+    let o = agent(&["RO", "--", "/bin/sh", "-c", "printf '%s' \"$RO\""]);
+    assert_eq!(code(&o), 0, "{}", show(&o.stderr));
+    same(&o.stdout, "[secret:RO]", "masked by default");
+    let o = agent(&["--fd", "3", "RO", "--", "/bin/sh", "-c", "cat <&3"]);
+    assert_eq!(code(&o), 0, "{}", show(&o.stderr));
+    same(&o.stdout, "[secret:RO]", "--fd is masked too");
+    let ran = s.root.join("ran");
+    let ran = ran.to_str().unwrap();
+    let o = agent(&["--no-mask", "B", "RO", "--", "/usr/bin/touch", ran]);
+    assert_eq!(code(&o), 1, "{}", show(&o.stderr));
+    assert!(o.stdout.is_empty() && !std::path::Path::new(ran).exists(), "nothing ran");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("'RO' is run-only"), "{}", show(&o.stderr));
+    let o = agent(&["--no-mask", "B", "--", "/usr/bin/true"]);
+    assert_eq!(code(&o), 0, "--no-mask of a plain secret: {}", show(&o.stderr));
+    same(&out(&s, &["--no-mask", "RO", "--", "/bin/sh", "-c", "printf '%s' \"$RO\""]), ALPHA, "a person's --no-mask");
+}

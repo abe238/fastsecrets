@@ -87,9 +87,15 @@ fastsecrets help
 
 exit status:
   0  found
-  1  missing, empty, expired, unreadable, defined in more than one readable scope, or
-     the identity file holds a key type this tool cannot use (it then reads nothing)
+  1  missing, empty, expired, unreadable, defined in more than one readable scope,
+     run-only in an AI agent's shell, or the identity file holds a key type this tool
+     cannot use (it then reads nothing)
   2  usage error (including an invalid NAME)
+
+run-only: a secret set with 'fastsecrets set NAME --run-only' is never printed in an AI
+agent's shell (one name or several, all or nothing); 'fastsecrets run NAME -- COMMAND'
+hands it to the command with masking on. The shell is recognized by its environment
+variables: a guardrail against a mistake, never a security boundary.
 
 environment (empty means unset):
   SECRETS_DIR        default $HOME/.config/fastsecrets
@@ -354,7 +360,7 @@ impl Ctx<'_> {
 pub(crate) fn say_fail(cmd: &str, name: &[u8], a: &Answer, total_scopes: usize, cfg: &Config) {
     let n = String::from_utf8_lossy(name);
     match a {
-        Answer::Found(_) => {}
+        Answer::Found(..) => {}
         Answer::Missing { readable: 0 } => errln!(
             "fastsecrets {cmd}: '{n}': this machine's key decrypts none of the {total_scopes} scope(s) in {}",
             cfg.secrets_dir.join("store").display()
@@ -369,6 +375,26 @@ pub(crate) fn say_fail(cmd: &str, name: &[u8], a: &Answer, total_scopes: usize, 
         Answer::Empty => errln!("fastsecrets {cmd}: '{n}' is empty"),
         Answer::Expired(t) => errln!("fastsecrets {cmd}: '{n}' expired at {} (Unix time {t})", util::utc_stamp(*t)),
     }
+}
+
+/// In an AI agent's shell a secret marked run-only (`#@runonly NAME`) is never printed: it
+/// is only handed to a command by `run`. True when that refuses this read; each such name
+/// is reported under `cmd`. The environment is looked at only when a flag is present.
+/// A guardrail against an agent printing the value by mistake, never a security
+/// boundary: it is the same environment check as `audit::agent_shell`.
+fn refuse_run_only(cmd: &str, names: &[Vec<u8>], answers: &[Answer]) -> bool {
+    if !answers.iter().any(|a| matches!(a, Answer::Found(_, true))) || !audit::agent_shell() {
+        return false;
+    }
+    for (n, a) in names.iter().zip(answers) {
+        if matches!(a, Answer::Found(_, true)) {
+            let n = String::from_utf8_lossy(n);
+            errln!(
+                "fastsecrets {cmd}: '{n}' is run-only: in an AI agent's shell it is never printed; use 'fastsecrets run {n} -- COMMAND'"
+            );
+        }
+    }
+    true
 }
 
 /// Fail closed: nothing is printed, every name is reported, exit 1.
@@ -405,7 +431,7 @@ pub(crate) struct Read {
 
 impl Read {
     pub fn all_found(&self) -> bool {
-        self.answers.iter().all(|a| matches!(a, Answer::Found(_)))
+        self.answers.iter().all(|a| matches!(a, Answer::Found(..)))
     }
 
     /// After the answer is out: cache the scope index, note a slow read.
@@ -556,7 +582,8 @@ pub fn run(args: Vec<OsString>) -> i32 {
     };
 
     disarm_watchdog();
-    let code = if read.all_found() {
+    let run_only = refuse_run_only("get", &names, &read.answers);
+    let code = if read.all_found() && !run_only {
         let out = render(&names, &read.answers);
         // Straight to fd 1: std's stdout would copy a short value into its own buffer,
         // which is never zeroized. A fd 1 that was closed at exec (the runtime has since
@@ -602,7 +629,7 @@ fn index_header(cfg: &Config, scopes: &[Scope], key: &[u8]) -> Option<Vec<u8>> {
 fn render(names: &[Vec<u8>], answers: &[Answer]) -> Zeroizing<Vec<u8>> {
     let multi = names.len() > 1;
     let found = || names.iter().zip(answers).filter_map(|(n, a)| match a {
-        Answer::Found(v) => Some((n, v)),
+        Answer::Found(v, _) => Some((n, v)),
         _ => None,
     });
     let len = found().map(|(n, v)| v.len() + if multi { n.len() + 2 } else { 0 }).sum();
@@ -666,7 +693,7 @@ mod tests {
         };
         let body: index::Body = vec![(b"a.env.age".to_vec(), [b"FOO".to_vec()].into())];
         let a = ctx.warm(&body).unwrap();
-        assert_eq!(a, vec![Answer::Found(Zeroizing::new(b"1".to_vec()))]);
+        assert_eq!(a, vec![Answer::Found(Zeroizing::new(b"1".to_vec()), false)]);
         assert!(!cfg.state_dir.join("fast.log").exists());
         // not in any scope / in two scopes: answered from the index alone
         let two: index::Body =
@@ -679,7 +706,7 @@ mod tests {
         assert!(ctx.warm(&lie).is_none());
         // the full scan reaches b, and with b unreadable writes no index body
         let (answers, body) = ctx.full();
-        assert_eq!(answers, vec![Answer::Found(Zeroizing::new(b"1".to_vec()))]);
+        assert_eq!(answers, vec![Answer::Found(Zeroizing::new(b"1".to_vec()), false)]);
         assert!(body.is_none());
         let log = std::fs::read_to_string(cfg.state_dir.join("fast.log")).unwrap();
         assert!(log.contains("unreadable b:"), "{log}");

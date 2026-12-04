@@ -70,12 +70,24 @@ fx_plain() {
       . "SFT_PREFIX=right\n"
       . "SFT_SPACEY =nope\n"
       . " SFT_LEADSP=nope\n"
-      . "# SFT_COMMENTED=nope\n";
+      . "# SFT_COMMENTED=nope\n"
+      . "#\@runonly SFT_RO\n"
+      . "SFT_RO=run-only-value\n"
+      . "SFT_RO_INDENT=run-only-value\n"
+      . " \t #\@runonly\tSFT_RO_INDENT extra fields\n"
+      . "#\@runonly SFT_RO_CR\r\n"
+      . "SFT_RO_CR=not-run-only\n"
+      . "#\@runonly SFT_RO_PREFIX_LONG\n"
+      . "SFT_RO_PREFIX=not-run-only\n"
+      . "#\@runonly SFT_RO_EXPIRED\n"
+      . "#\@expires SFT_RO_EXPIRED 1000000000\n"
+      . "SFT_RO_EXPIRED=old\n";
     $p{b} = "SFT_FOUND_B=dummy-bravo-2\n"
       . "SFT_DUP_X=from-b\n"
       . "SFT_DUP_EMPTY=nonempty-b\n"
       . "SFT_DUP_BOTH_EMPTY=\n"
-      . "#\@expires SFT_EXP_OTHER_SCOPE 1000000000\n";
+      . "#\@expires SFT_EXP_OTHER_SCOPE 1000000000\n"
+      . "#\@runonly SFT_EXP_OTHER_SCOPE\n";
     # 1 MiB value of hex digits (no newline inside), then a last line with no newline.
     $p{c} = "SFT_V_BIG=" . join("", map { sprintf "%08x", $_ } 0 .. 131071) . "\n"
       . "SFT_LAST_NO_NL=end";

@@ -173,6 +173,17 @@ fastsecrets run --mask --env-file .fastsecrets -- npm test
   recognized.
 - **`get` is for scripts**: `v="$(fastsecrets get NAME)"`, or `fastsecrets get A B C` for
   `NAME=value` lines, all or nothing. Never run a bare `get` where an agent reads the output.
+- **Run-only secrets.** `fastsecrets set NAME --run-only` marks a secret that an agent may
+  use and never see. In a shell recognized as an agent's (the same check that turns on
+  `--mask`), `get` (one name or several, all or nothing), `get --copy` and `load --render`
+  refuse it with exit 1 and a line pointing at `fastsecrets run NAME -- COMMAND`; `run`
+  hands it to the command with masking on, and refuses `--no-mask` for it. `list` shows a
+  `RUN_ONLY` column. An agent can add the mark and keeps it when it sets a new value; only
+  the person removes it, with `fastsecrets set NAME --no-run-only` in their own terminal.
+  A person's shell is unaffected. It is an environment check, so a guardrail and never a
+  security boundary: an agent that unsets those variables gets past it, a command that
+  prints the value encoded (base64, say) or a value shorter than 6 bytes gets past
+  masking, and a machine still on 0.4 ignores the mark.
 - **Never** have a user type a value into an agent's chat or a command line. They run
   `fastsecrets set NAME` in their own terminal.
 - **Deleting is for the person.** In a shell recognized as an agent's (the same check that
@@ -214,6 +225,7 @@ fastsecrets get NAME [NAME...]                 print values (one name: the bare 
 fastsecrets get NAME --copy                    to the clipboard, cleared after 30 s
 fastsecrets list [--scope S]                   names and scopes, never values
 fastsecrets set NAME [--scope S] [--ttl 2h]    create or replace (prompts, or stdin)
+fastsecrets set NAME --run-only                an agent may use it with run, never see it
 fastsecrets rm NAME [--scope S]                delete (people only)
 fastsecrets edit [--reencrypt] [--logins] [S]  edit a whole scope in $EDITOR (people only)
 fastsecrets purge                              drop secrets past their time limit (people only)
@@ -245,7 +257,7 @@ with a website login are handed to the bash scripts in
 | `AGE_KEY` | `~/.config/age/key.txt` | this machine's key |
 | `SECRETS_STATE_DIR` | `${XDG_STATE_HOME:-~/.local/state}/fastsecrets` | access log, sync log, index |
 | `SECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
-| `SECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge` and `edit --reencrypt` refused) |
+| `SECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt` and `set --no-run-only` refused; run-only secrets never printed) |
 | `SECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
 | `SECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
 | `SECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
@@ -272,7 +284,9 @@ has one (a scope kept to your desktops), else to `all` while `all` reaches only 
 `fastsecrets set NAME` prompts for the value twice (hidden) and never takes it as an argument,
 because arguments are visible in `ps` and end up in shell history and transcripts. Piping
 works: `printf '%s' "$TOKEN" | fastsecrets set NAME`. `--ttl 2h` (s m h d w, e.g. `1h30m`)
-stops it being served after the limit on every machine.
+stops it being served after the limit on every machine. `--run-only` keeps it from being
+printed in an agent's shell (see "For agents and voice agents"); setting a new value keeps
+that mark, and `--no-run-only` removes it.
 
 Each write validates first, re-encrypts, proves the result decrypts back, commits, pushes when
 there is a remote, and refreshes this machine. Only one write runs at a time (a kernel file
@@ -337,6 +351,8 @@ Protects against:
 - An agent deleting by mistake: in a recognized agent shell, `rm`, `login rm`, `purge` and
   `edit --reencrypt` refuse and change nothing. This is a guardrail; see "Does NOT protect
   against".
+- An agent printing a run-only secret by mistake: in a recognized agent shell `get`,
+  `get --copy` and `load --render` refuse it and `run` masks it. Also a guardrail.
 
 Does NOT protect against:
 
@@ -358,7 +374,9 @@ Does NOT protect against:
 - **An agent that sets out to delete.** Agent detection reads environment variables
   (`CLAUDECODE`, `CODEX_THREAD_ID`, `SECRETS_AGENT`, ...). An agent can unset them, overwrite a
   value with `set` (allowed on purpose), or change the store's files and git history
-  directly. The refusal catches a mistaken command and nothing more.
+  directly. The refusal catches a mistaken command and nothing more. The same holds for
+  run-only secrets: an agent that unsets the variables, reads the opt-in keychain cache with
+  `security`, or runs a command that prints the value encoded gets the value.
 - A program you hand a secret to: it holds the value, and can print or send it in any form.
 - Software key mode at rest: the key file is the whole key; disk encryption is your
   protection.

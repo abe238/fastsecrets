@@ -22,6 +22,11 @@ Targets: Mac p50 < 10 ms, Linux server p50 and p99 < 5 ms. Gate definition in se
 - `fastsecrets get NAME1 NAME2 ...` -> `NAME=value\n` per name, in the order given. All-or-nothing:
   every name is resolved and checked first; on any failure nothing is printed, exit 1 (2 if any name is
   invalid), stderr names the failing NAME. Duplicate NAMEs in the request are allowed and printed twice.
+- Run-only: in an agent shell (`audit::agent_shell`, the same variables as `_agent_shell`) a name whose
+  scope marks it run-only (section 2) is refused: exit 1, nothing printed, one line per such name pointing
+  at `fastsecrets run NAME -- COMMAND`, no access-log line. Several names: all or nothing, as for any
+  failure. Outside an agent shell the mark changes nothing. An environment check: a guardrail against a
+  mistaken print, never a security boundary.
 - `--deadline-ms N` (optional, off by default): watchdog thread; if it fires before output starts, exit 1
   with "deadline exceeded" and print nothing. Output is assembled in memory and written with one
   `write_all` after the watchdog is disarmed.
@@ -49,6 +54,12 @@ state dir = `SECRETS_STATE_DIR` or `$XDG_STATE_HOME/fastsecrets` or `$HOME/.loca
   `$1 == "#@expires"` and `$2 == NAME` (leading spaces/tabs allowed, extra fields ignored, awk semantics).
   If `$3` is all digits and now >= `$3`: exit 1 (expired). If `$3` is not all digits: no expiry
   (even if a later matching line is numeric).
+- Run-only: in the scope where found, any line whose fields satisfy `$1 == "#@runonly"` and `$2 == NAME`
+  (same awk field rules as expiry; written by `fastsecrets set NAME --run-only`). Read in the same single
+  pass over the plaintext as the expiry line (`store::find_meta`; bash: the one awk in `_from_store`), so a
+  marked or unmarked read costs no second decrypt or scan. Expired, empty and duplicate are decided first.
+  The environment is looked at only when the mark is present. 0.4.x reads the line as a comment: it serves
+  the value to anyone, keeps the line when it re-sets the value, and leaves it behind on `rm`.
 - Empty value after NUL removal: exit 1.
 - Access log, best effort (failure never fails a read): for each successfully printed name append one line
   to `$STATE_DIR/access.log`: `UTC-time \t op \t name \t agent-tag \t PPID:parent-basename \t cwd \n`,
@@ -58,7 +69,7 @@ state dir = `SECRETS_STATE_DIR` or `$XDG_STATE_HOME/fastsecrets` or `$HOME/.loca
   `proc_pidpath` (macOS) or `/proc/PPID/comm` (Linux); never fork `ps`.
 - Process hygiene: umask 077, `RLIMIT_CORE` soft 0, value buffers zeroized, no value in argv/env of children.
 - Documented differences: no keychain cache (so the bash cache markers `stale`, `store-only`, `loaded`,
-  `expires` do not apply and a stale cached answer is impossible); no `--copy`; error message wording may
+  `expires`, `run-only` do not apply and a stale cached answer is impossible); no `--copy`; error message wording may
   differ; works even if the `age` CLI is not installed; reads `p256tag`, `p256tagv2` and `piv-p256`
   whatever versions of age and [age-plugin-se](https://github.com/remko/age-plugin-se) are installed; never runs an `age` found on PATH (section 4).
 
@@ -315,6 +326,10 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   first. The "does not fit" message does not state the value's length.
 - Masking is off unless `--mask` is given or an agent variable is set. A tool wrapper that starts this
   command with a clean environment must pass `--mask` or `SECRETS_AGENT=1`.
+- Run-only names (section 2) run as any other name, masked. In an agent shell `--no-mask` with a run-only
+  name is refused after the read and before anything starts: exit 1, one line per such name. The bash
+  `fastsecrets-run` decides masking before its reads and passes `_SECRETS_RUN_MASKED=1` to its own
+  `fastsecrets-get` calls (never to COMMAND), which then serve a run-only name; `--copy` never does.
 - Differences from `libexec/fastsecrets/fastsecrets-run`: always reads the store (no keychain); a website
   login SPEC (`VAR=login:SITE`) hands the whole command to `fastsecrets-run` (section 9); masking is streaming and
   exact across writes and lines (bash: one line at a time, perl); the environment is scrubbed; `--fd` and

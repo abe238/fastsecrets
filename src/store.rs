@@ -67,23 +67,44 @@ fn fields(line: &[u8]) -> impl Iterator<Item = &[u8]> {
     line.split(|&b| b == b' ' || b == b'\t').filter(|f| !f.is_empty())
 }
 
-/// Expiry for NAME: the FIRST line with `$1 == "#@expires"` and `$2 == NAME` decides.
-/// Some(t) only when its `$3` is all digits and fits in i64 (bash's `[ -ge ]` fails as
-/// false on overflow, so a huge value never expires). A non-numeric `$3` means no expiry,
-/// even if a later matching line is numeric.
-pub fn find_expiry(plain: &[u8], name: &[u8]) -> Option<i64> {
+/// What a scope says about NAME besides its value, from ONE pass over its lines.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Meta {
+    /// Expiry: the FIRST line with `$1 == "#@expires"` and `$2 == NAME` decides.
+    /// Some(t) only when its `$3` is all digits and fits in i64 (bash's `[ -ge ]` fails as
+    /// false on overflow, so a huge value never expires). A non-numeric `$3` means no
+    /// expiry, even if a later matching line is numeric.
+    pub expires: Option<i64>,
+    /// Run-only: any line with `$1 == "#@runonly"` and `$2 == NAME` (awk fields, as for
+    /// expiry; extra fields ignored). In an AI agent's shell the value is then handed only
+    /// to `run`, never printed (a guardrail, never a security boundary).
+    pub run_only: bool,
+}
+
+/// Expiry and run-only flag for NAME, in the one scan the expiry check always did.
+pub fn find_meta(plain: &[u8], name: &[u8]) -> Meta {
+    let mut m = Meta::default();
+    let mut expiry_seen = false;
     for l in lines(plain) {
         let mut f = fields(l);
-        if f.next() != Some(b"#@expires".as_slice()) || f.next() != Some(name) {
+        let tag = f.next();
+        if tag != Some(b"#@expires".as_slice()) && tag != Some(b"#@runonly".as_slice()) {
             continue;
         }
-        let t = f.next()?;
-        if !t.iter().all(u8::is_ascii_digit) {
-            return None;
+        if f.next() != Some(name) {
+            continue;
         }
-        return std::str::from_utf8(t).ok()?.parse::<i64>().ok();
+        if tag == Some(b"#@runonly".as_slice()) {
+            m.run_only = true;
+        } else if !expiry_seen {
+            expiry_seen = true;
+            m.expires = f
+                .next()
+                .filter(|t| t.iter().all(u8::is_ascii_digit))
+                .and_then(|t| std::str::from_utf8(t).ok()?.parse::<i64>().ok());
+        }
     }
-    None
+    m
 }
 
 /// The de-duplicated set of valid NAMEs that have a `NAME=` line (empty values included).
@@ -105,8 +126,9 @@ pub fn names_in(plain: &[u8]) -> BTreeSet<Vec<u8>> {
 /// What a lookup of one NAME across the readable scopes concluded.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Answer {
-    /// The value (NUL bytes already gone), never empty. Zeroized on drop.
-    Found(Zeroizing<Vec<u8>>),
+    /// The value (NUL bytes already gone), never empty, and whether the scope marks it
+    /// run-only. Zeroized on drop.
+    Found(Zeroizing<Vec<u8>>, bool),
     Missing { readable: usize },
     Duplicate(Vec<String>),
     Empty,
@@ -129,12 +151,13 @@ pub fn resolve(name: &[u8], readable: &[(&str, &[u8])], now: i64) -> Answer {
             if v.is_empty() {
                 return Answer::Empty;
             }
-            if let Some(t) = find_expiry(plain, name) {
+            let meta = find_meta(plain, name);
+            if let Some(t) = meta.expires {
                 if now >= t {
                     return Answer::Expired(t);
                 }
             }
-            Answer::Found(Zeroizing::new(v.to_vec()))
+            Answer::Found(Zeroizing::new(v.to_vec()), meta.run_only)
         }
         _ => Answer::Duplicate(hits.iter().map(|h| h.0.to_string()).collect()),
     }
@@ -174,6 +197,10 @@ mod tests {
         assert_eq!(find_value(&p, b"FOO"), Some(b"ab".as_slice()));
     }
 
+    fn find_expiry(plain: &[u8], name: &[u8]) -> Option<i64> {
+        find_meta(plain, name).expires
+    }
+
     #[test]
     fn expiry_parsing() {
         assert_eq!(find_expiry(b"#@expires FOO 123\n", b"FOO"), Some(123));
@@ -192,6 +219,26 @@ mod tests {
     }
 
     #[test]
+    fn run_only_parsing() {
+        let ro = |p: &[u8], n: &[u8]| find_meta(p, n).run_only;
+        assert!(ro(b"#@runonly FOO\nFOO=1\n", b"FOO"));
+        // awk fields: leading blanks, tabs and extra fields are fine; anywhere in the scope
+        assert!(ro(b"FOO=1\n \t#@runonly\tFOO extra\n", b"FOO"));
+        assert!(!ro(b"#@runonly FOOBAR\n", b"FOO"));
+        assert!(!ro(b"#@runonly FOO\n", b"FO"));
+        assert!(!ro(b"#@runonlyX FOO\n", b"FOO"));
+        assert!(!ro(b"# @runonly FOO\n", b"FOO"));
+        assert!(!ro(b"#@runonly\n", b"FOO"));
+        // \r is not a field separator for awk: "FOO\r" is not FOO
+        assert!(!ro(b"#@runonly FOO\r\n", b"FOO"));
+        // the flag never changes how the expiry line is read, in either order
+        let m = find_meta(b"#@runonly FOO\n#@expires FOO 7\n#@expires FOO 9\n", b"FOO");
+        assert_eq!(m, Meta { expires: Some(7), run_only: true });
+        let m = find_meta(b"#@expires FOO soon\n#@runonly FOO\n#@expires FOO 9\n", b"FOO");
+        assert_eq!(m, Meta { expires: None, run_only: true });
+    }
+
+    #[test]
     fn resolve_precedence() {
         let a: &[u8] = b"FOO=1\nE=\n#@expires X 10\nX=v\n";
         let b: &[u8] = b"FOO=2\nE=\n";
@@ -202,10 +249,15 @@ mod tests {
         assert_eq!(r(b"E", &both, 0), Answer::Duplicate(vec!["a".into(), "b".into()]));
         let one = [("a", a)];
         assert_eq!(r(b"E", &one, 0), Answer::Empty);
-        assert_eq!(r(b"X", &one, 9), Answer::Found(Zeroizing::new(b"v".to_vec())));
+        assert_eq!(r(b"X", &one, 9), Answer::Found(Zeroizing::new(b"v".to_vec()), false));
         assert_eq!(r(b"X", &one, 10), Answer::Expired(10));
         assert_eq!(r(b"NOPE", &one, 0), Answer::Missing { readable: 1 });
         assert_eq!(r(b"NOPE", &[], 0), Answer::Missing { readable: 0 });
+        // run-only: found with the flag; expiry still wins over it
+        let ro: &[u8] = b"#@runonly R\nR=v\n#@runonly OLD\n#@expires OLD 10\nOLD=x\n";
+        let one = [("a", ro)];
+        assert_eq!(r(b"R", &one, 0), Answer::Found(Zeroizing::new(b"v".to_vec()), true));
+        assert_eq!(r(b"OLD", &one, 10), Answer::Expired(10));
     }
 
     #[test]

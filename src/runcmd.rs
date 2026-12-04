@@ -46,7 +46,8 @@ process holding the values stays behind.
   --mask        replace any secret value COMMAND prints with [secret:VAR] ([secret:NAME]
                 for --fd). On by default in an AI agent's shell, where output is kept in
                 a transcript. fastsecrets then stays alive as the filter.
-  --no-mask     pass COMMAND's output through untouched.
+  --no-mask     pass COMMAND's output through untouched. Refused in an AI agent's shell
+                for a run-only secret (set with 'fastsecrets set NAME --run-only').
   --keep-env    do not remove this tool's own settings from COMMAND's environment.
 
 COMMAND gets the caller's environment plus the requested variables, minus AGE_KEY and
@@ -523,10 +524,27 @@ pub fn main(args: &[OsString]) -> i32 {
         read.finish(&names);
         return 1;
     }
+    let mask = a.mask.unwrap_or_else(audit::agent_shell);
+    // A run-only secret (`#@runonly NAME`) reaches an agent only through a masked run:
+    // --no-mask would let the command print it into the transcript. A guardrail, as
+    // masking itself is.
+    if !mask && read.answers.iter().any(|x| matches!(x, Answer::Found(_, true))) && audit::agent_shell() {
+        for (n, ans) in names.iter().zip(&read.answers) {
+            if matches!(ans, Answer::Found(_, true)) {
+                errln!(
+                    "fastsecrets run: '{}' is run-only: in an AI agent's shell its command's output is masked; drop --no-mask",
+                    String::from_utf8_lossy(n)
+                );
+            }
+        }
+        read.answers = Vec::new();
+        read.finish(&names);
+        return 1;
+    }
     let values: Vec<Zeroizing<Vec<u8>>> = std::mem::take(&mut read.answers)
         .into_iter()
         .map(|ans| match ans {
-            Answer::Found(v) => v,
+            Answer::Found(v, _) => v,
             _ => Zeroizing::new(Vec::new()),
         })
         .collect();
@@ -534,7 +552,6 @@ pub fn main(args: &[OsString]) -> i32 {
     trace::mark("access log appended");
     read.finish(&names);
 
-    let mask = a.mask.unwrap_or_else(audit::agent_shell);
     let mut plan = ExecPlan::new(&a.command, build_env(&a.wants, &values, a.keep_env));
     let above = a.wants.iter().filter_map(|w| if let Dest::Fd(n) = w.dest { Some(n) } else { None }).max().unwrap_or(2) + 1;
     let mut deliveries = Vec::new();
