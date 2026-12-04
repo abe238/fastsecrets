@@ -694,7 +694,7 @@ fn an_env_file_with_anything_but_references_is_refused_and_nothing_runs() {
     let pasted = "sk-pasted-by-mistake-0123456789";
     let good = env_file(&s, "good", b"A=fastsecrets://ALPHA\n");
     let cases: Vec<(&[u8], &str)> = vec![
-        (b"A=fastsecrets://ALPHA\nTOKEN=sk-pasted-by-mistake-0123456789\n", "f:2: the value is not fastsecrets://SECRET_NAME; a literal value is never used"),
+        (b"A=fastsecrets://ALPHA\nTOKEN=sk-pasted-by-mistake-0123456789\n", "f:2: the value is not fastsecrets://SECRET_NAME; a literal value is never used"), // gitleaks:allow (dummy pasted value)
         (b"sk-pasted-by-mistake-0123456789\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
         (b"sk-pasted-by-mistake-0123456789==\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
         (b"bad-var=fastsecrets://ALPHA\n", "f:1: expected VAR=fastsecrets://SECRET_NAME"),
