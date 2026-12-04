@@ -1,8 +1,8 @@
 <p align="center">
   <a href="https://fastsecrets.abediaz.ai">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.webp">
-      <img src=".github/assets/banner-light.webp" width="880" alt="fastsecrets: The fastest local secrets tool for agents.">
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/banner-dark.webp">
+      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/banner-light.webp" width="880" alt="fastsecrets: The fastest local secrets tool for agents.">
     </picture>
   </a>
 </p>
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/demo-quickstart.webp" width="880" alt="Terminal demo: fastsecrets init --file creates a key and a store; echo sk-demo-not-a-real-key piped into fastsecrets set DEMO_TOKEN; fastsecrets list shows DEMO_TOKEN in scope all; fastsecrets run --mask DEMO_TOKEN starts a shell that prints DEMO_TOKEN is set, without the value ever being printed.">
+  <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/demo-quickstart.webp" width="880" alt="Terminal demo: fastsecrets init --file creates a key and a store; echo sk-demo-not-a-real-key piped into fastsecrets set DEMO_TOKEN; fastsecrets list shows DEMO_TOKEN in scope all; fastsecrets run --mask DEMO_TOKEN starts a shell that prints DEMO_TOKEN is set, without the value ever being printed.">
 </p>
 
 One store, many machines. Each secret lives in a file encrypted with
@@ -42,8 +42,8 @@ the security model.)
 <p align="center">
   <a href="https://secrets-index.abediaz.ai/#machine=m5&op=get1&mode=software">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/bars-dark.webp">
-      <img src=".github/assets/bars-light.webp" width="880" alt="Read time on an Apple M5 Pro, median milliseconds. Read one secret with a key file: fastsecrets 3.24 ms, fnox 6.74, fnox daemon 7.93, sops 12.82. Read five secrets with the key in the Secure Enclave chip: fnox daemon with a plaintext cache 8.00 ms, fastsecrets 9.06, fnox on the same chip with no cache 61.26.">
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/bars-dark.webp">
+      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/bars-light.webp" width="880" alt="Read time on an Apple M5 Pro, median milliseconds. Read one secret with a key file: fastsecrets 3.24 ms, fnox 6.74, fnox daemon 7.93, sops 12.82. Read five secrets with the key in the Secure Enclave chip: fnox daemon with a plaintext cache 8.00 ms, fastsecrets 9.06, fnox on the same chip with no cache 61.26.">
     </picture>
   </a>
 </p>
@@ -51,8 +51,8 @@ the security model.)
 <p align="center">
   <a href="https://secrets-index.abediaz.ai/#machine=m5&op=get1&mode=software">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/machines-dark.webp">
-      <img src=".github/assets/machines-light.webp" width="880" alt="Read one secret with a key file, median milliseconds, each machine on its own scale. Apple M5 Pro: fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82. MacBook Air M4: 2.92, 5.88, 7.18, 11.62. Linux VPS, 8 cores: 1.59, 11.59, 12.77, 36.64. fastsecrets wins every paired comparison in software mode: 39 of 39 on the M5, 41 of 41 on the Air and on the Linux VPS.">
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/machines-dark.webp">
+      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/machines-light.webp" width="880" alt="Read one secret with a key file, median milliseconds, each machine on its own scale. Apple M5 Pro: fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82. MacBook Air M4: 2.92, 5.88, 7.18, 11.62. Linux VPS, 8 cores: 1.59, 11.59, 12.77, 36.64. fastsecrets wins every paired comparison in software mode: 39 of 39 on the M5, 41 of 41 on the Air and on the Linux VPS.">
     </picture>
   </a>
 </p>
@@ -135,8 +135,8 @@ and enroll each machine (below).
 <p align="center">
   <a href="https://fastsecrets.abediaz.ai/#how">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/read-path-dark.webp">
-      <img src=".github/assets/read-path-light.webp" width="880" alt="Two read paths side by side. fastsecrets get is one native process (run takes the same path): process start, read key and scopes, the names-only index, decrypt in-process with no age binary, value out plus an access log line; 3.24 ms get1 median on the M5 with a software key, 9.05 ms with the Secure Enclave. The old bash reader starts bash, lists scopes, spawns age -d per scope, lets age decrypt the whole scope and finds the line with awk; 32.07 ms. Bars below compare get1 medians: software key fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82, the old bash reader 32.07, pass 41.86; Secure Enclave fnox daemon with its cache 8.00, fastsecrets 9.05, fnox 17.90, sops 25.68.">
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/read-path-dark.webp">
+      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/read-path-light.webp" width="880" alt="Two read paths side by side. fastsecrets get is one native process (run takes the same path): process start, read key and scopes, the names-only index, decrypt in-process with no age binary, value out plus an access log line; 3.24 ms get1 median on the M5 with a software key, 9.05 ms with the Secure Enclave. The old bash reader starts bash, lists scopes, spawns age -d per scope, lets age decrypt the whole scope and finds the line with awk; 32.07 ms. Bars below compare get1 medians: software key fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82, the old bash reader 32.07, pass 41.86; Secure Enclave fnox daemon with its cache 8.00, fastsecrets 9.05, fnox 17.90, sops 25.68.">
     </picture>
   </a>
 </p>
@@ -199,7 +199,7 @@ fastsecrets run --mask --env-file .fastsecrets -- npm test
 ```
 
 <p align="center">
-  <img src=".github/assets/demo-masking.webp" width="880" alt="Terminal demo of --mask: fastsecrets run --mask DEMO_TOKEN starts a program that accidentally prints debug: token= followed by its key, and the output shows debug: token=[secret:DEMO_TOKEN] instead of the value.">
+  <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/demo-masking.webp" width="880" alt="Terminal demo of --mask: fastsecrets run --mask DEMO_TOKEN starts a program that accidentally prints debug: token= followed by its key, and the output shows debug: token=[secret:DEMO_TOKEN] instead of the value.">
 </p>
 
 - **A committed env file says which secrets a command needs.** One `VAR=fastsecrets://NAME`
@@ -400,8 +400,8 @@ file, the passphrase and a copy of the store: `age -d -i fastsecrets-recovery-ke
 <p align="center">
   <a href="https://fastsecrets.abediaz.ai/#security">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/architecture-dark.webp">
-      <img src=".github/assets/architecture-light.webp" width="880" alt="Architecture of fastsecrets. A coding agent and a voice agent call fastsecrets run --mask, the native Rust reader, which has no daemon and no plaintext cache. It reads ciphertext from the scope files in a git repo, decrypts in-process with this machine's key (a software key file, mode 600, or a Secure Enclave key that stays in the chip) and hands values to your command in its environment, nothing printed. The bash tools for set, edit and init encrypt with age and commit. Dashed lines: git push and pull to a private git remote, and load with an hourly sync to other machines, each with its own key. Each scope is encrypted only to the keys in recipients/&lt;scope&gt;.txt.">
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/architecture-dark.webp">
+      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/architecture-light.webp" width="880" alt="Architecture of fastsecrets. A coding agent and a voice agent call fastsecrets run --mask, the native Rust reader, which has no daemon and no plaintext cache. It reads ciphertext from the scope files in a git repo, decrypts in-process with this machine's key (a software key file, mode 600, or a Secure Enclave key that stays in the chip) and hands values to your command in its environment, nothing printed. The bash tools for set, edit and init encrypt with age and commit. Dashed lines: git push and pull to a private git remote, and load with an hourly sync to other machines, each with its own key. Each scope is encrypted only to the keys in recipients/&lt;scope&gt;.txt.">
     </picture>
   </a>
 </p>
