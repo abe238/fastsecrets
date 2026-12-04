@@ -65,6 +65,10 @@ state dir = `SECRETS_STATE_DIR` or `$XDG_STATE_HOME/fastsecrets` or `$HOME/.loca
   to `$STATE_DIR/access.log`: `UTC-time \t op \t name \t agent-tag \t PPID:parent-basename \t cwd \n`,
   time `%Y-%m-%dT%H:%M:%SZ`, op = `$_SECRETS_AUDIT_OP` or `get`, control characters replaced by `?`,
   agent tag exactly as `_agent_tag` in `libexec/fastsecrets/_fastsecrets-lib`. Rotate to `access.log.1` when > 1 MiB.
+  The reader never reads or writes access-log seals (`audit-seals/` in the store): the bash commands that
+  already hold the store lock and push (`set`, `rm`, `login`, `purge`, `load` after a pull, `log seal`) add
+  them, and `log verify` checks them (`_seal_pl` in `_fastsecrets-lib`). This format and the rotation rule
+  are what they hash, so neither may change without them.
   Create the state dir 0700 if missing; open with O_APPEND; umask 077. Parent basename via
   `proc_pidpath` (macOS) or `/proc/PPID/comm` (Linux); never fork `ps`.
 - Process hygiene: umask 077, `RLIMIT_CORE` soft 0, value buffers zeroized, no value in argv/env of children.

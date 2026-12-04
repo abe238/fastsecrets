@@ -238,6 +238,7 @@ fastsecrets key [new [--file]]                 this machine's key
 fastsecrets recovery init|test                 an offline, passphrase-locked recovery key
 fastsecrets export FILE.xlsx|.csv [--logins]   everything in plain text (people only)
 fastsecrets log [NAME]                         access log, names only
+fastsecrets log seal|verify                    seal the access log into the store; check it
 fastsecrets help [COMMAND] | version | setup-libexec
 ```
 
@@ -354,6 +355,13 @@ Protects against:
   against".
 - An agent printing a run-only secret by mistake: in a recognized agent shell `get`,
   `get --copy` and `load --render` refuse it and `run` masks it. Also a guardrail.
+- A quiet edit of access-log lines that were already sealed and pushed. `set`, `rm`, `login`,
+  `purge`, `load` after a pull (the hourly sync) and `fastsecrets log seal` add a seal to
+  `audit-seals/<machine-id>.txt` in the store, in the commit they push: the log's length and
+  its sha256 at that moment. `fastsecrets log verify` rechecks every seal of this machine,
+  names the first one that no longer matches, counts the bytes not sealed yet, and says
+  whether the seals here still match the copy last fetched from the remote. Reads (`get`,
+  `run`) never touch seals. Limits under "Does NOT protect against".
 
 Does NOT protect against:
 
@@ -372,6 +380,14 @@ Does NOT protect against:
 - **Anything running as you.** A process in your account can run `fastsecrets`, use this
   machine's key, read the keychain cache, or edit the access log. The Secure Enclave stops the
   key being copied, not being used.
+- **Editing the access log before it is sealed and pushed.** A seal shows that lines it
+  covers changed after the seal was pushed. It cannot stop a program running as you (an
+  agent with shell access included) from editing lines that are not sealed yet, or from
+  editing the log and the seals together before they are pushed. The protection is the
+  pushed copy on the remote, which `log verify` compares against the last fetch. If the log
+  rotates twice between seals, the older seals can no longer be checked and fail; after you
+  have looked, `fastsecrets log seal --restart` starts a new chain. It is refused in a
+  recognized agent shell: an environment check, a guardrail and never a security boundary.
 - **An agent that sets out to delete.** Agent detection reads environment variables
   (`CLAUDECODE`, `CODEX_THREAD_ID`, `SECRETS_AGENT`, ...). An agent can unset them, overwrite a
   value with `set` (allowed on purpose), or change the store's files and git history
