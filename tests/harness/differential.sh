@@ -224,6 +224,22 @@ run_matrix() {
   check_cw multi-one-duplicate 1 SFT_FOUND_A SFT_DUP_X
   check_cw multi-one-invalid 2 SFT_FOUND_A 1ABC
   check_cw multi-missing-and-invalid 2 SFT_MISSING_ZZ A-B
+  # Run-only (#@runonly NAME): a person's shell reads it; an agent's shell gets exit 1 and
+  # nothing on stdout, by the same field rules as #@expires.
+  check_cw run-only-person 0 SFT_RO
+  check_cw run-only-indented-person 0 SFT_RO_INDENT
+  check_cw run-only-expired-person 1 SFT_RO_EXPIRED
+  EXTRA_ENV=(SECRETS_AGENT=1)
+  check_cw run-only-agent 1 SFT_RO
+  check_cw run-only-indented-agent 1 SFT_RO_INDENT
+  check_cw run-only-cr-is-another-name-agent 0 SFT_RO_CR
+  check_cw run-only-of-longer-name-ignored-agent 0 SFT_RO_PREFIX
+  check_cw run-only-in-other-scope-ignored-agent 0 SFT_EXP_OTHER_SCOPE
+  check_cw run-only-expired-agent 1 SFT_RO_EXPIRED
+  check_cw run-only-plain-name-agent 0 SFT_FOUND_A
+  check_cw multi-one-run-only-agent 1 SFT_FOUND_A SFT_RO
+  check_cw multi-no-run-only-agent 0 SFT_FOUND_A SFT_RO_CR SFT_FOUND_B
+  EXTRA_ENV=()
 
   # Other stores.
   mkdir -p "$M/none/store" "$M/emptystore/store" "$M/nostore"

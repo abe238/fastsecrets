@@ -265,11 +265,102 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     let o = fs(&["run", "P=login:example.com", "--", "sh", "-c", "test \"$P\" = dummy-login-password"], None);
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    // An env file read natively, and beside a login SPEC, which hands both to the bash side.
+    let envf = p.root.join("app.fastsecrets");
+    std::fs::write(&envf, "# names only\nT=fastsecrets://DEMO_TOKEN\n").unwrap();
+    let envf = envf.to_str().unwrap();
+    let o = fs(&["run", "--env-file", envf, "--", "sh", "-c", "test \"$T\" = dummy-value-for-tests"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    let o = fs(
+        &["run", "--env-file", envf, "P=login:example.com", "--", "sh", "-c", "test \"$T|$P\" = dummy-value-for-tests\\|dummy-login-password"],
+        None,
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    // A login in the file is refused by both halves, with the same message.
+    std::fs::write(p.root.join("bad.fastsecrets"), "P=fastsecrets://login:example.com\n").unwrap();
+    let bad = p.root.join("bad.fastsecrets");
+    let bad = bad.to_str().unwrap();
+    for extra in [&[][..], &["Q=login:example.com"]] {
+        let o = fs(&[&["run", "--env-file", bad][..], extra, &["--", "true"]].concat(), None);
+        assert_eq!(o.status.code(), Some(2), "{extra:?}: {}", s(&o.stderr));
+        assert_eq!(
+            s(&o.stderr),
+            format!("fastsecrets run: {bad}:1: website logins are not supported in an env file; give VAR=login:SITE on the command line\n"),
+            "{extra:?}"
+        );
+    }
 
     // Again, over the store it made and now holds secrets: nothing changes, exit 0.
     let head = || {
         Command::new("git").arg("-C").arg(&store).args(["rev-parse", "HEAD"]).env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap().stdout
     };
+
+    // In an agent's shell, through the hand-off, the commands that destroy secrets refuse
+    // with one line and change nothing; set still works.
+    let agent = |var: &str, args: &[&str], stdin: Option<&str>| -> Output {
+        let mut c = p.cmd(&p.bin());
+        c.args(args)
+            .env("PATH", &path)
+            .env("TMPDIR", &p.root)
+            .env("SECRETS_BACKEND", "age")
+            .env("GIT_CONFIG_GLOBAL", &gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(var, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        {
+            use std::io::Write;
+            let mut w = child.stdin.take().unwrap();
+            if let Some(v) = stdin {
+                w.write_all(v.as_bytes()).unwrap();
+            }
+        }
+        child.wait_with_output().unwrap()
+    };
+    let snapshot = || {
+        let mut v = head();
+        for f in ["store/all.env.age", "store/all.logins.age", "recipients/all.txt"] {
+            v.extend(std::fs::read(store.join(f)).unwrap());
+        }
+        v
+    };
+    for var in ["SECRETS_AGENT", "CLAUDECODE"] {
+        for args in [
+            &["rm", "DEMO_TOKEN", "--yes"][..],
+            &["login", "rm", "example.com", "--yes"],
+            &["purge"],
+            &["edit", "--reencrypt", "all"],
+        ] {
+            let before = snapshot();
+            let o = agent(var, args, None);
+            let err = s(&o.stderr);
+            assert_eq!(o.status.code(), Some(1), "{var} {args:?}: {err}");
+            assert_eq!((s(&o.stdout).as_str(), err.lines().count()), ("", 1), "{var} {args:?}: {err}");
+            assert!(err.contains("refused in an AI agent's shell") && err.contains("in their own terminal"), "{var} {args:?}: {err}");
+            assert_eq!(snapshot(), before, "{var} {args:?} changed the store");
+        }
+    }
+    let o = agent("SECRETS_AGENT", &["set", "AGENT_MADE"], Some("dummy-agent-value"));
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_eq!(s(&fs(&["get", "AGENT_MADE"], None).stdout), "dummy-agent-value");
+    // With a machine dropped from the list but still in the ciphertext, an agent's set
+    // would cut it off: refused like the rest. The person re-encrypts back afterwards.
+    let k = Command::new("age-keygen").env("PATH", &path).output().unwrap();
+    let other = s(&k.stdout).lines().find(|l| l.starts_with("# public key: ")).unwrap()["# public key: ".len()..].to_string();
+    std::fs::write(store.join("recipients/all.txt"), format!("{rcpt}{other}\n")).unwrap();
+    let o = fs(&["edit", "--reencrypt", "all"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    std::fs::write(store.join("recipients/all.txt"), &rcpt).unwrap();
+    let before = snapshot();
+    let o = agent("SECRETS_AGENT", &["set", "AGENT_MADE"], Some("dummy-agent-value-2"));
+    let err = s(&o.stderr);
+    assert_eq!((o.status.code(), s(&o.stdout).as_str(), err.lines().count()), (Some(1), "", 1), "{err}");
+    assert!(err.contains("a machine was removed from recipients/all.txt") && err.contains("in their own terminal"), "{err}");
+    assert_eq!(snapshot(), before, "a refused set changed the store");
+    let o = fs(&["edit", "--reencrypt", "all"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     let before = head();
     let o = fs(&["init", "--file"], None);
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));

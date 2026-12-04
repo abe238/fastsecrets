@@ -20,7 +20,7 @@ use crate::{
     audit, harden_process, read_names, say_fail, trace, CallerLimits, CF_ENCODING_AT_EXEC, CF_ENCODING_VAR, SIGPIPE_IGNORED_AT_EXEC,
 };
 
-const USAGE: &str = "usage: fastsecrets run [--mask|--no-mask] [--fd N NAME]... [--keep-env] SPEC... -- COMMAND [ARG...]
+const USAGE: &str = "usage: fastsecrets run [--mask|--no-mask] [--fd N NAME]... [--env-file FILE]... [--keep-env] [SPEC...] -- COMMAND [ARG...]
 
 Run COMMAND with secrets in its environment. The values are never printed and never
 appear on a command line. Without masking, fastsecrets becomes COMMAND (exec): no
@@ -30,6 +30,14 @@ process holding the values stays behind.
     NAME            env var NAME gets secret NAME
     VAR=NAME        env var VAR gets secret NAME
 
+  --env-file FILE  take SPECs from FILE, which names secrets and holds no values, so a
+                project can commit it. One VAR=fastsecrets://NAME per line; blank lines
+                and lines starting with # are skipped. Any other line (a literal value,
+                a website login, a VAR set twice in one file) is refused with the file
+                and line number, never echoed, and nothing is read or run (exit 2).
+                Repeatable: a later file wins for the same VAR, a SPEC wins over every
+                file. Every name in the files is still read, all or nothing.
+
   --fd N NAME   hand secret NAME to COMMAND on file descriptor N (3 or higher) instead of
                 the environment: COMMAND reads the value from N until end of file. The
                 value must fit in one pipe buffer, else nothing is run (exit 1).
@@ -38,7 +46,8 @@ process holding the values stays behind.
   --mask        replace any secret value COMMAND prints with [secret:VAR] ([secret:NAME]
                 for --fd). On by default in an AI agent's shell, where output is kept in
                 a transcript. fastsecrets then stays alive as the filter.
-  --no-mask     pass COMMAND's output through untouched.
+  --no-mask     pass COMMAND's output through untouched. Refused in an AI agent's shell
+                for a run-only secret (set with 'fastsecrets set NAME --run-only').
   --keep-env    do not remove this tool's own settings from COMMAND's environment.
 
 COMMAND gets the caller's environment plus the requested variables, minus AGE_KEY and
@@ -102,8 +111,60 @@ fn usage_error(msg: &str, with_usage: bool) -> Result<Args, i32> {
     Err(2)
 }
 
+const SCHEME: &[u8] = b"fastsecrets://";
+
+/// The SPECs in one `--env-file`: `VAR=fastsecrets://NAME` lines, blank lines and `#` lines
+/// skipped. A refusal names the file and line and never quotes the line: a literal value
+/// pasted by mistake must not reach a terminal or a transcript. The bash
+/// `fastsecrets-run` applies the same rules with the same messages.
+fn env_file(path: &OsString) -> Result<Vec<Want>, String> {
+    let shown = path.to_string_lossy();
+    let cannot = || format!("cannot read env file '{shown}'");
+    // A regular file only (as the bash side checks with `test -f`).
+    if !std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false) {
+        return Err(cannot());
+    }
+    let text = std::fs::read(path).map_err(|_| cannot())?;
+    if text.contains(&0) {
+        return Err(format!("env file '{shown}' contains a NUL byte"));
+    }
+    let mut wants = Vec::new();
+    let mut seen: Vec<(&[u8], usize)> = Vec::new();
+    for (i, line) in text.split(|&c| c == b'\n').enumerate() {
+        let n = i + 1;
+        let at = |why: &str| format!("{shown}:{n}: {why}");
+        if line.iter().all(|&c| c == b' ' || c == b'\t') || line[0] == b'#' {
+            continue;
+        }
+        let Some(eq) = line.iter().position(|&c| c == b'=') else {
+            return Err(at("expected VAR=fastsecrets://SECRET_NAME"));
+        };
+        let (var, val) = (&line[..eq], &line[eq + 1..]);
+        if !store::valid_name(var) {
+            return Err(at("expected VAR=fastsecrets://SECRET_NAME"));
+        }
+        let name = val.strip_prefix(SCHEME);
+        if val.starts_with(b"login:") || name.is_some_and(|n| n.starts_with(b"login:")) {
+            return Err(at("website logins are not supported in an env file; give VAR=login:SITE on the command line"));
+        }
+        let Some(name) = name else {
+            return Err(at("the value is not fastsecrets://SECRET_NAME; a literal value is never used"));
+        };
+        if !store::valid_name(name) {
+            return Err(at("the secret name after fastsecrets:// is not valid"));
+        }
+        if let Some((_, first)) = seen.iter().find(|(v, _)| *v == var) {
+            return Err(at(&format!("{} is set twice in this file (first on line {first})", String::from_utf8_lossy(var))));
+        }
+        seen.push((var, n));
+        wants.push(Want { dest: Dest::Env(var.to_vec()), src: name.to_vec() });
+    }
+    Ok(wants)
+}
+
 fn parse(args: &[OsString]) -> Result<Args, i32> {
     let mut a = Args { mask: None, keep_env: false, wants: Vec::new(), command: Vec::new() };
+    let mut files: Vec<&OsString> = Vec::new();
     let mut it = args.iter();
     let mut saw_dashes = false;
     while let Some(arg) = it.next() {
@@ -120,6 +181,10 @@ fn parse(args: &[OsString]) -> Result<Args, i32> {
             b"--mask" => a.mask = Some(true),
             b"--no-mask" => a.mask = Some(false),
             b"--keep-env" => a.keep_env = true,
+            b"--env-file" => match it.next() {
+                Some(f) if !f.is_empty() && f.as_bytes() != b"--" => files.push(f),
+                _ => return usage_error("--env-file needs a file name", false),
+            },
             b"--fd" => {
                 let n = it.next().map(|v| v.as_bytes().to_vec()).unwrap_or_default();
                 let name = it.next().map(|v| v.as_bytes().to_vec()).unwrap_or_default();
@@ -169,6 +234,20 @@ fn parse(args: &[OsString]) -> Result<Args, i32> {
         }
     }
     a.command = it.cloned().collect();
+    // The files' SPECs come first, in file order, then the command line's: the last SPEC
+    // for a variable wins (build_env), so a later file beats an earlier one and a SPEC
+    // beats every file.
+    if !files.is_empty() {
+        let mut wants = Vec::new();
+        for f in files {
+            match env_file(f) {
+                Ok(w) => wants.extend(w),
+                Err(why) => return usage_error(&why, false),
+            }
+        }
+        wants.append(&mut a.wants);
+        a.wants = wants;
+    }
     if a.wants.is_empty() {
         return usage_error("name at least one secret", true);
     }
@@ -445,10 +524,27 @@ pub fn main(args: &[OsString]) -> i32 {
         read.finish(&names);
         return 1;
     }
+    let mask = a.mask.unwrap_or_else(audit::agent_shell);
+    // A run-only secret (`#@runonly NAME`) reaches an agent only through a masked run:
+    // --no-mask would let the command print it into the transcript. A guardrail, as
+    // masking itself is.
+    if !mask && read.answers.iter().any(|x| matches!(x, Answer::Found(_, true))) && audit::agent_shell() {
+        for (n, ans) in names.iter().zip(&read.answers) {
+            if matches!(ans, Answer::Found(_, true)) {
+                errln!(
+                    "fastsecrets run: '{}' is run-only: in an AI agent's shell its command's output is masked; drop --no-mask",
+                    String::from_utf8_lossy(n)
+                );
+            }
+        }
+        read.answers = Vec::new();
+        read.finish(&names);
+        return 1;
+    }
     let values: Vec<Zeroizing<Vec<u8>>> = std::mem::take(&mut read.answers)
         .into_iter()
         .map(|ans| match ans {
-            Answer::Found(v) => v,
+            Answer::Found(v, _) => v,
             _ => Zeroizing::new(Vec::new()),
         })
         .collect();
@@ -456,7 +552,6 @@ pub fn main(args: &[OsString]) -> i32 {
     trace::mark("access log appended");
     read.finish(&names);
 
-    let mask = a.mask.unwrap_or_else(audit::agent_shell);
     let mut plan = ExecPlan::new(&a.command, build_env(&a.wants, &values, a.keep_env));
     let above = a.wants.iter().filter_map(|w| if let Dest::Fd(n) = w.dest { Some(n) } else { None }).max().unwrap_or(2) + 1;
     let mut deliveries = Vec::new();

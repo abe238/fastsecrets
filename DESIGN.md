@@ -22,6 +22,11 @@ Targets: Mac p50 < 10 ms, Linux server p50 and p99 < 5 ms. Gate definition in se
 - `fastsecrets get NAME1 NAME2 ...` -> `NAME=value\n` per name, in the order given. All-or-nothing:
   every name is resolved and checked first; on any failure nothing is printed, exit 1 (2 if any name is
   invalid), stderr names the failing NAME. Duplicate NAMEs in the request are allowed and printed twice.
+- Run-only: in an agent shell (`audit::agent_shell`, the same variables as `_agent_shell`) a name whose
+  scope marks it run-only (section 2) is refused: exit 1, nothing printed, one line per such name pointing
+  at `fastsecrets run NAME -- COMMAND`, no access-log line. Several names: all or nothing, as for any
+  failure. Outside an agent shell the mark changes nothing. An environment check: a guardrail against a
+  mistaken print, never a security boundary.
 - `--deadline-ms N` (optional, off by default): watchdog thread; if it fires before output starts, exit 1
   with "deadline exceeded" and print nothing. Output is assembled in memory and written with one
   `write_all` after the watchdog is disarmed.
@@ -49,16 +54,26 @@ state dir = `SECRETS_STATE_DIR` or `$XDG_STATE_HOME/fastsecrets` or `$HOME/.loca
   `$1 == "#@expires"` and `$2 == NAME` (leading spaces/tabs allowed, extra fields ignored, awk semantics).
   If `$3` is all digits and now >= `$3`: exit 1 (expired). If `$3` is not all digits: no expiry
   (even if a later matching line is numeric).
+- Run-only: in the scope where found, any line whose fields satisfy `$1 == "#@runonly"` and `$2 == NAME`
+  (same awk field rules as expiry; written by `fastsecrets set NAME --run-only`). Read in the same single
+  pass over the plaintext as the expiry line (`store::find_meta`; bash: the one awk in `_from_store`), so a
+  marked or unmarked read costs no second decrypt or scan. Expired, empty and duplicate are decided first.
+  The environment is looked at only when the mark is present. 0.4.x reads the line as a comment: it serves
+  the value to anyone, keeps the line when it re-sets the value, and leaves it behind on `rm`.
 - Empty value after NUL removal: exit 1.
 - Access log, best effort (failure never fails a read): for each successfully printed name append one line
   to `$STATE_DIR/access.log`: `UTC-time \t op \t name \t agent-tag \t PPID:parent-basename \t cwd \n`,
   time `%Y-%m-%dT%H:%M:%SZ`, op = `$_SECRETS_AUDIT_OP` or `get`, control characters replaced by `?`,
   agent tag exactly as `_agent_tag` in `libexec/fastsecrets/_fastsecrets-lib`. Rotate to `access.log.1` when > 1 MiB.
+  The reader never reads or writes access-log seals (`audit-seals/` in the store): bash commands that
+  hold the store lock add them (`set`, `rm`, `login`, `purge` in the commit they push; `load` after a pull
+  and `log seal` as their own pushed commit), and `log verify` checks them (`_seal_pl` in `_fastsecrets-lib`). This format and the rotation rule
+  are what they hash, so neither may change without them.
   Create the state dir 0700 if missing; open with O_APPEND; umask 077. Parent basename via
   `proc_pidpath` (macOS) or `/proc/PPID/comm` (Linux); never fork `ps`.
 - Process hygiene: umask 077, `RLIMIT_CORE` soft 0, value buffers zeroized, no value in argv/env of children.
 - Documented differences: no keychain cache (so the bash cache markers `stale`, `store-only`, `loaded`,
-  `expires` do not apply and a stale cached answer is impossible); no `--copy`; error message wording may
+  `expires`, `run-only` do not apply and a stale cached answer is impossible); no `--copy`; error message wording may
   differ; works even if the `age` CLI is not installed; reads `p256tag`, `p256tagv2` and `piv-p256`
   whatever versions of age and [age-plugin-se](https://github.com/remko/age-plugin-se) are installed; never runs an `age` found on PATH (section 4).
 
@@ -240,13 +255,28 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 6. `tests/bash/run-all.sh` (bash suite) still passes once at the end.
 
 ## 8. `run`: a command with secrets (0.3.0)
-`fastsecrets run [--mask|--no-mask] [--fd N NAME]... [--keep-env] SPEC... -- COMMAND [ARG...]`
+`fastsecrets run [--mask|--no-mask] [--fd N NAME]... [--env-file FILE]... [--keep-env] [SPEC...] -- COMMAND [ARG...]`
 `libexec/fastsecrets/fastsecrets-run` is the oracle; `tests/run.rs` mirrors `tests/bash/test-run.sh`. Still read-only on the store.
 - SPEC: `NAME` or `VAR=NAME`, names as in section 2. All specs are checked before anything is read (exit 2).
   Then every name is resolved through the same read path as `get` (sections 2 to 5: expiry, duplicates,
   empty values, fail-closed identities, the scope index), all or nothing: one failure, exit 1, the reason per
   failing name on stderr, COMMAND not run. Several names cost one decrypt per scope, so one Secure Enclave
   operation when they sit in one scope and the index is warm.
+- `--env-file FILE` (repeatable): a file that names secrets and holds no values, so a project can commit
+  it. Grammar, per line (split on `\n`, a last line without one counts): empty or only spaces and tabs:
+  skipped; first byte `#`: skipped; otherwise `VAR=fastsecrets://NAME`, VAR and NAME as in section 2, split at
+  the first `=`, nothing trimmed. Refused, exit 2, before any secret is read, with `FILE:LINE:` and a fixed
+  reason that never quotes the line (a literal value pasted by mistake must not reach a transcript), in this
+  order: no `=` or a bad VAR; a value starting with `login:` or `fastsecrets://login:` (website logins only
+  as command-line SPECs); a value without the scheme (a literal, quotes, `export VAR=...`); a bad NAME
+  (also a trailing space or CR); a VAR given twice in one file. Also refused: a file that is not a regular
+  readable file, a NUL byte anywhere in it, `--env-file` with no name or `--`.
+  The files' entries become SPECs ahead of the command line's, file by file, wherever `--env-file` sits
+  in the arguments, so "the last SPEC for a variable wins" makes a later file beat an earlier one and a SPEC
+  beat every file. They are ordinary SPECs from then on: every one is read (all or nothing, also one that
+  is overridden), logged, masked under its VAR. With a file, a SPEC on the command line is optional; with
+  no entries and no SPEC it is the usual usage error. The bash `fastsecrets-run` implements the same
+  grammar and messages (a login SPEC on the command line hands it the whole command, files included).
 - Access log: one `run` line per SPEC, in order, written when every name resolved and before COMMAND starts.
   The index and `fast.log` are written before COMMAND starts too.
 - No value on any command line: values go from the plaintext into the environment block or a pipe.
@@ -300,6 +330,10 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   first. The "does not fit" message does not state the value's length.
 - Masking is off unless `--mask` is given or an agent variable is set. A tool wrapper that starts this
   command with a clean environment must pass `--mask` or `SECRETS_AGENT=1`.
+- Run-only names (section 2) run as any other name, masked. In an agent shell `--no-mask` with a run-only
+  name is refused after the read and before anything starts: exit 1, one line per such name. The bash
+  `fastsecrets-run` decides masking before its reads and passes `_SECRETS_RUN_MASKED=1` to its own
+  `fastsecrets-get` calls (never to COMMAND), which then serve a run-only name; `--copy` never does.
 - Differences from `libexec/fastsecrets/fastsecrets-run`: always reads the store (no keychain); a website
   login SPEC (`VAR=login:SITE`) hands the whole command to `fastsecrets-run` (section 9); masking is streaming and
   exact across writes and lines (bash: one line at a time, perl); the environment is scrubbed; `--fd` and
@@ -313,7 +347,9 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   - under `--mask` a signal sent to this tool is passed on to COMMAND (bash: the tool dies and COMMAND
     keeps running), and no job-status line ("Terminated: 15") is printed when a signal ends COMMAND;
   - a value that does not fit `--fd` leaves its `run NAME` lines in the access log although nothing ran;
-  - overlapping values are hidden as one region (bash's filter shows the rest of the second value).
+  - overlapping values are hidden as one region (bash's filter shows the rest of the second value);
+  - with both a bad command-line SPEC and a bad env file, this side reports the SPEC and bash the file
+    (bash checks every file before any read, but each command-line SPEC only when it reads it).
 
 ## 9. The front door: one `fastsecrets` command
 - The `fastsecrets` binary answers `get` and `run` itself, with no added startup work: the first argument
@@ -328,7 +364,10 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   looked up on PATH (the same rule as section 4). A name outside the list is a usage error (exit 2), so a
   command name never becomes a path. A missing script: exit 1 and a message naming the folder and how to
   install it. The script gets the caller's environment (macOS: the caller's own `__CF_USER_TEXT_ENCODING`
-  or none, as in section 8) and SIGPIPE disposition; nothing was hardened before the hand-off.
+  or none, as in section 8) and SIGPIPE disposition; nothing was hardened before the hand-off. The agent
+  variables pass through as they are, so the bash side's refusals in an agent shell (`rm`, `login rm`,
+  `purge`, `edit --reencrypt`, an interactive `edit`, `export`, `recovery init`, and `set` or `login set`
+  after a machine was removed from `recipients/` and before a re-encrypt) hold through the front door. No command the binary answers itself deletes anything.
 - `setup-libexec` writes the bash side, embedded in the binary at build time, to that folder (each file to
   a temp name, then renamed into place). It exists for `cargo install`, which installs only `bin/`.
 - Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/fastsecrets-<command>`,
@@ -336,4 +375,6 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   equals the crate version (unit test).
 - Tests: `tests/frontdoor.rs` (a copied binary in a temp prefix with stand-in scripts: arguments, a
   symlinked binary, a missing folder with a decoy on PATH, unknown names, SIGPIPE, `setup-libexec`, and
-  `init`, `set`, `get`, `run` and a login `run` on a fresh temp HOME with a software key).
+  `init`, `set`, `get`, `run` and a login `run` on a fresh temp HOME with a software key, and the
+  destructive commands refused with `SECRETS_AGENT=1` or `CLAUDECODE=1` while `set` still works, except
+  after a machine was removed from the recipients list).

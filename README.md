@@ -88,10 +88,14 @@ binary) to `~/.cargo/libexec/fastsecrets`. Run it again after every `cargo insta
 ## 60-second quickstart
 
 ```bash
-fastsecrets init                                   # a new store and this machine's key
-fastsecrets set OPENAI_API_KEY                     # prompts twice, hidden; or pipe it in
-fastsecrets run OPENAI_API_KEY -- python app.py    # the program gets the key; fastsecrets prints nothing (add --mask in case the program does)
-fastsecrets list                                   # names and scopes, never values
+# a new store and a key for this machine
+fastsecrets init
+# prompts twice, hidden, or pipe it in
+fastsecrets set OPENAI_API_KEY
+# the program gets the key, fastsecrets prints nothing, add --mask in case the program does
+fastsecrets run OPENAI_API_KEY -- python app.py
+# names and scopes, never values
+fastsecrets list
 ```
 
 `init` creates `~/.config/fastsecrets` (a git repository), a key at `~/.config/age/key.txt`
@@ -186,14 +190,36 @@ value printed at it.
 
 ```bash
 fastsecrets run --mask OPENAI_API_KEY -- python app.py
-fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user                 # another variable name
-fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./post.sh   # a website login
+# another variable name
+fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user
+# a website login
+fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./post.sh
+# the names a repo committed
+fastsecrets run --mask --env-file .fastsecrets -- npm test
 ```
 
 <p align="center">
   <img src=".github/assets/demo-masking.webp" width="880" alt="Terminal demo of --mask: fastsecrets run --mask DEMO_TOKEN starts a program that accidentally prints debug: token= followed by its key, and the output shows debug: token=[secret:DEMO_TOKEN] instead of the value.">
 </p>
 
+- **A committed env file says which secrets a command needs.** One `VAR=fastsecrets://NAME`
+  per line, blank lines and `#` comments allowed:
+
+  ```
+  # .fastsecrets: names only, no values
+  OPENAI_API_KEY=fastsecrets://OPENAI_API_KEY
+  GH_TOKEN=fastsecrets://GITHUB_TOKEN
+  ```
+
+  `run --env-file FILE` reads it as if each line were a `VAR=NAME` SPEC (repeatable: a later
+  file wins for the same VAR, a SPEC on the command line wins over every file; every name in
+  the files is still read, all or nothing). Any other line, such as a literal value pasted
+  by mistake, is refused with the file and line number and never echoed, and nothing is read
+  or run (exit 2). Website logins go on the command line, not in the file. The file holds no values, so
+  a repository can commit it. It does show which secret names the project uses, and it
+  decides which of your secrets a command receives, so read one from a repository you do
+  not trust before you run with it. (Different from `load --render`, which writes a file
+  that does hold values.)
 - **One `run` per step, every name in it.** A step that needs three keys asks for all three
   in one call. Separate calls cost separate process starts and, with a Secure Enclave key,
   separate chip operations that queue behind each other. A website login spec
@@ -202,12 +228,35 @@ fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./pos
 - **`--mask`** replaces any secret value the program prints with `[secret:NAME]`. It turns
   on by itself in a shell that sets a known agent variable (`CLAUDECODE`, `CODEX_THREAD_ID`,
   `GEMINI_CLI`, `CURSOR_AGENT`, `OPENCODE`, `AI_AGENT`, ...) or `SECRETS_AGENT=1`; pass it
-  anyway. It is a guard against an accidental echo, not a security boundary: an encoded
-  form (base64, URL-encoded) is not recognized.
+  anyway. That detection is an environment check, a guardrail and never a security
+  boundary: a shell without those variables is not recognized. Masking is a guard against
+  an accidental echo, not a security boundary: an encoded form (base64, URL-encoded) is not
+  recognized.
 - **`get` is for scripts**: `v="$(fastsecrets get NAME)"`, or `fastsecrets get A B C` for
   `NAME=value` lines, all or nothing. Never run a bare `get` where an agent reads the output.
+- **Run-only secrets.** `fastsecrets set NAME --run-only` marks a secret that an agent may
+  use without it being printed. In a shell recognized as an agent's (the same check that
+  turns on `--mask`), `get` (one name or several, all or nothing) and `get --copy` refuse
+  it with exit 1 and a line pointing at `fastsecrets run NAME -- COMMAND`, and
+  `load --render` refuses to write it to a file; `run`
+  hands it to the command with masking on, and refuses `--no-mask` for it. `list` shows a
+  `RUN_ONLY` column. An agent can add the mark and keeps it when it sets a new value; only
+  the person removes it, with `fastsecrets set NAME --no-run-only` in their own terminal.
+  A person's shell is unaffected. It is an environment check, so a guardrail and never a
+  security boundary: an agent that unsets those variables gets past it, a command that
+  prints the value encoded (base64, say) or a value shorter than 6 bytes gets past
+  masking, and a machine still on 0.4 ignores the mark.
 - **Never** have a user type a value into an agent's chat or a command line. They run
   `fastsecrets set NAME` in their own terminal.
+- **Deleting is for the person.** In a shell recognized as an agent's (the same check that
+  turns on `--mask`), `rm`, `login rm`, `purge` and `edit --reencrypt` refuse with exit 1 and
+  one line asking the person to run that command in their own terminal; nothing changes.
+  `set` and `login set` still create and replace values there, except after a machine
+  was removed from `recipients/` and before the person re-encrypts (that write would cut
+  the machine off), and a write there leaves expired secrets in place where a person's
+  write drops them. There is no option to skip the check. It guards against an agent
+  deleting by mistake. It is an environment check, so a guardrail and never a security boundary: a shell without those variables is
+  not recognized, and an agent that unsets them gets past it.
 
 `skill/SKILL.md` is a ready-made skill with these rules. Link it into your agent's skills
 folder, for example `ln -sfn "$PWD/skill" ~/.claude/skills/fastsecrets`. `AGENTS.md` has the
@@ -232,15 +281,16 @@ copied, not against a process on this Mac using it.
 
 ```
 fastsecrets init [--scope S] [--file]          create a store and this machine's key
-fastsecrets run [--mask] [--fd N NAME] SPEC... -- COMMAND
+fastsecrets run [--mask] [--fd N NAME] [--env-file FILE] [SPEC...] -- COMMAND
                                                COMMAND with secrets in its environment
 fastsecrets get NAME [NAME...]                 print values (one name: the bare value)
 fastsecrets get NAME --copy                    to the clipboard, cleared after 30 s
 fastsecrets list [--scope S]                   names and scopes, never values
 fastsecrets set NAME [--scope S] [--ttl 2h]    create or replace (prompts, or stdin)
-fastsecrets rm NAME [--scope S]                delete
+fastsecrets set NAME --run-only                an agent may use it with run, never see it
+fastsecrets rm NAME [--scope S]                delete (people only)
 fastsecrets edit [--reencrypt] [--logins] [S]  edit a whole scope in $EDITOR (people only)
-fastsecrets purge                              drop secrets past their time limit
+fastsecrets purge                              drop secrets past their time limit (people only)
 fastsecrets login set|get|list|rm              website logins
 fastsecrets load [--no-pull] [--render PATH]   pull and verify; with SECRETS_BACKEND=keychain fill the login keychain
 fastsecrets sync install|remove|status|run     run load every hour (LaunchAgent or cron)
@@ -249,11 +299,13 @@ fastsecrets key [new [--file]]                 this machine's key
 fastsecrets recovery init|test                 an offline, passphrase-locked recovery key
 fastsecrets export FILE.xlsx|.csv [--logins]   everything in plain text (people only)
 fastsecrets log [NAME]                         access log, names only
+fastsecrets log seal|verify                    seal the access log into the store; check it
 fastsecrets help [COMMAND] | version | setup-libexec
 ```
 
 SPEC for `run`: `NAME`, `VAR=NAME`, or `VAR=login:SITE[:FIELD]` (FIELD: password, username,
-url, note). Exit codes: 0 success, 1 failure (missing, expired, refused), 2 usage error; `run`
+url, note). `--env-file FILE` adds the SPECs written in FILE as `VAR=fastsecrets://NAME` lines
+(no logins); with it, a SPEC on the command line is optional. Exit codes: 0 success, 1 failure (missing, expired, refused), 2 usage error; `run`
 exits with the program's status (126 / 127 when it cannot be executed / is not found).
 
 `get` and `run` are answered by the binary. Every other command, `get --copy`, and a `run`
@@ -268,7 +320,7 @@ with a website login are handed to the bash scripts in
 | `AGE_KEY` | `~/.config/age/key.txt` | this machine's key |
 | `SECRETS_STATE_DIR` | `${XDG_STATE_HOME:-~/.local/state}/fastsecrets` | access log, sync log, index |
 | `SECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
-| `SECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on, editors refused) |
+| `SECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt` and `set --no-run-only` refused; run-only secrets never printed) |
 | `SECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
 | `SECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
 | `SECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
@@ -295,7 +347,9 @@ has one (a scope kept to your desktops), else to `all` while `all` reaches only 
 `fastsecrets set NAME` prompts for the value twice (hidden) and never takes it as an argument,
 because arguments are visible in `ps` and end up in shell history and transcripts. Piping
 works: `printf '%s' "$TOKEN" | fastsecrets set NAME`. `--ttl 2h` (s m h d w, e.g. `1h30m`)
-stops it being served after the limit on every machine.
+stops it being served after the limit on every machine. `--run-only` keeps it from being
+printed in an agent's shell (see "For agents and voice agents"); setting a new value keeps
+that mark, and `--no-run-only` removes it.
 
 Each write validates first, re-encrypts, proves the result decrypts back, commits, pushes when
 there is a remote, and refreshes this machine. Only one write runs at a time (a kernel file
@@ -312,10 +366,13 @@ history.
 ```bash
 # on the new machine: install fastsecrets and age, then
 git clone <your store remote> ~/.config/fastsecrets
-fastsecrets key new                        # prints this machine's public key
+# prints the public key of this machine
+fastsecrets key new
 
-# on a machine that can push: add a "# name" line and the key to recipients/<scope>.txt
-fastsecrets edit --reencrypt <scope>       # required: the list does nothing until re-encrypted
+# on a machine that can push, in your own terminal (an agent's shell refuses --reencrypt):
+# add a "# name" line and the key to recipients/<scope>.txt
+# required: the list does nothing until re-encrypted
+fastsecrets edit --reencrypt <scope>
 
 # back on the new machine
 fastsecrets load && fastsecrets sync install && fastsecrets verify
@@ -324,7 +381,8 @@ fastsecrets load && fastsecrets sync install && fastsecrets verify
 A server can pull with a read-only deploy key; it can then read but never rewrite the store.
 
 **Removing a machine:** delete its lines from `recipients/*.txt` and run
-`fastsecrets edit --reencrypt <scope>` for each scope. It already read the current values, and
+`fastsecrets edit --reencrypt <scope>` for each scope, in your own terminal (an agent's shell
+refuses it). It already read the current values, and
 git history keeps every old ciphertext, so rotate the secrets at their source too.
 
 **Keeping machines current:** `fastsecrets sync install` runs `fastsecrets load` every hour (a
@@ -362,6 +420,21 @@ Protects against:
   the `age` on PATH; see "Does NOT protect against".
 - Silent corruption: every write proves its ciphertext decrypts back before replacing the old
   one, and `verify` checks recipients against ciphertext.
+- An agent deleting by mistake: in a recognized agent shell, `rm`, `login rm`, `purge` and
+  `edit --reencrypt` refuse and change nothing. This is a guardrail; see "Does NOT protect
+  against".
+- An agent printing a run-only secret by mistake: in a recognized agent shell `get`,
+  `get --copy` and `load --render` refuse it and `run` masks it. Also a guardrail.
+- A quiet edit of access-log lines that were already sealed and pushed. `set`, `rm`, `login`
+  and `purge` add a seal to `audit-seals/<machine-id>.txt` in the store, in the commit they
+  push; `load` after a pull (the hourly sync) and `fastsecrets log seal` push it as its own
+  commit. A seal is the log's length and its sha256 at that moment. `fastsecrets log verify`
+  rechecks every seal of this machine, names the first one that no longer matches, counts the
+  bytes not sealed yet, and says whether the seals here are exactly the copy last fetched
+  from the remote. While the seals file in the checkout differs from that copy, no seal is
+  written on top of it and `load` and `log seal` push nothing; the refusal prints the git
+  command that puts the pushed copy back. Reads (`get`, `run`) never touch seals. Limits
+  (including a seal line rewritten and pushed with git) under "Does NOT protect against".
 
 Does NOT protect against:
 
@@ -380,6 +453,25 @@ Does NOT protect against:
 - **Anything running as you.** A process in your account can run `fastsecrets`, use this
   machine's key, read the keychain cache, or edit the access log. The Secure Enclave stops the
   key being copied, not being used.
+- **Editing the access log before it is sealed and pushed.** A seal shows that lines it
+  covers changed after the seal was pushed. It cannot stop a program running as you (an
+  agent with shell access included) from editing lines that are not sealed yet, or from
+  editing the log and the seals together before they are pushed. The protection is the
+  pushed copy on the remote, which `log verify` compares against the last fetch. It compares
+  with the latest version only: anything that can push (this machine can) can also rewrite
+  or add a seal line with git and push it (or commit it and let the next `set` push it),
+  and only the history of `audit-seals/` (`git log -p`) shows it. A new `machine-id` in the state dir starts a new seals file:
+  `log verify` checks only the current one, and the old file stays in the store and its
+  history. If the log rotates twice between seals, the older seals can no longer be checked
+  and fail; after you have looked, `fastsecrets log seal --restart` starts a new chain. It
+  is refused in a recognized agent shell: an environment check, a guardrail and never a
+  security boundary.
+- **An agent that sets out to delete.** Agent detection reads environment variables
+  (`CLAUDECODE`, `CODEX_THREAD_ID`, `SECRETS_AGENT`, ...). An agent can unset them, overwrite a
+  value with `set` (allowed on purpose), or change the store's files and git history
+  directly. The refusal catches a mistaken command and nothing more. The same holds for
+  run-only secrets: an agent that unsets the variables, reads the opt-in keychain cache with
+  `security`, or runs a command that prints the value encoded gets the value.
 - A program you hand a secret to: it holds the value, and can print or send it in any form.
 - Software key mode at rest: the key file is the whole key; disk encryption is your
   protection.
@@ -404,10 +496,14 @@ Does NOT protect against:
 ## Building and testing
 
 ```bash
-CARGO_BUILD_JOBS=4 cargo test             # unit, known-answer, CLI, run and front door tests
-tests/bash/run-all.sh                     # the bash side (needs age); sandbox only
-FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh   # also the keychain, clipboard and chip tests
-tests/harness/differential.sh target/debug/fastsecrets   # reader vs bash, byte for byte
+# unit, known-answer, CLI, run and front door tests
+CARGO_BUILD_JOBS=4 cargo test
+# the bash side, needs age, sandbox only
+tests/bash/run-all.sh
+# also the keychain, clipboard and chip tests
+FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh
+# reader vs bash, byte for byte
+tests/harness/differential.sh target/debug/fastsecrets
 ```
 
 Every test builds its own temp HOME, store, keys and state dir; none reads your real store,

@@ -656,3 +656,34 @@ fn software_key_read_loads_the_frameworks_only_in_the_default_build() {
         assert_eq!(libs.contains(lib), cfg!(feature = "prelink-frameworks"), "{lib}");
     }
 }
+
+/// Run-only (`#@runonly NAME`): in an AI agent's shell get refuses it, one name or
+/// several, all or nothing, with exit 1 and nothing on stdout. A person's shell reads it.
+#[test]
+fn run_only_is_never_printed_in_an_agent_shell() {
+    let s = Sandbox::new("runonly");
+    s.scope("a.env.age", b"#@runonly RO\nRO=ro-value\nPLAIN=plain-value\n#@runonly OLD\n#@expires OLD 100\nOLD=x\n");
+    let o = s.get(&["RO"]);
+    assert_eq!((code(&o), o.stdout.as_slice()), (0, b"ro-value".as_slice()), "a person reads it");
+    for var in ["SECRETS_AGENT", "CLAUDECODE", "CODEX_THREAD_ID"] {
+        for names in [&["RO"][..], &["PLAIN", "RO"], &["RO", "PLAIN"]] {
+            let o = s.cmd().arg("get").args(names).env(var, "1").output().unwrap();
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert_eq!(code(&o), 1, "{var} {names:?}: {err}");
+            assert!(o.stdout.is_empty(), "{var} {names:?}: printed something");
+            assert!(err.contains("use 'fastsecrets run RO -- COMMAND'"), "{err}");
+            assert!(!err.contains("PLAIN"), "only the run-only name is reported: {err}");
+        }
+    }
+    let agent = |names: &[&str]| s.cmd().arg("get").args(names).env("SECRETS_AGENT", "1").output().unwrap();
+    let o = agent(&["PLAIN"]);
+    assert_eq!((code(&o), o.stdout.as_slice()), (0, b"plain-value".as_slice()), "other names are unaffected");
+    // expiry is decided first: an expired run-only secret says expired
+    let o = agent(&["OLD"]);
+    assert_eq!(code(&o), 1);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("expired"));
+    // a refusal is no access: only the person's read of RO is logged
+    let log = String::from_utf8_lossy(&read(&s.state().join("access.log"))).into_owned();
+    assert_eq!(log.matches("\tRO\t").count(), 1, "{log}");
+    assert!(!log.contains("\tRO\tagent"), "{log}");
+}
