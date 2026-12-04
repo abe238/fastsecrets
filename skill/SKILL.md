@@ -66,7 +66,9 @@ You use credentials. You never see them.
   Do not get around it (unsetting variables, editing the store, overwriting with `set`). The
   check reads environment variables, so it is a guardrail and never a security boundary: if a
   delete does not refuse, still leave it to the user. Creating or replacing a value with
-  `fastsecrets set` is allowed.
+  `fastsecrets set` is allowed, except after a machine was removed from `recipients/` and
+  before the user re-encrypts: then `set` refuses the same way, naming
+  `fastsecrets edit --reencrypt` for the user to run.
 - Never use `set -x` or `bash -x` around a command that holds a secret.
 
 ## Storing a new secret

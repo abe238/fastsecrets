@@ -17,6 +17,8 @@ Rules for coding agents that use fastsecrets or work on this repository.
 - Never delete: `rm`, `login rm`, `purge` and `edit --reencrypt` are for the user too. In a
   recognized agent shell they refuse with one line naming the command; pass it to the user.
   That check reads environment variables: a guardrail only, so do not work around it.
+  `set` refuses the same way after a machine was removed from `recipients/`, until the
+  user re-encrypts.
 - To store a value, tell the user to run `fastsecrets set NAME` in their own terminal. Never
   ask them to paste a value into the chat.
 - If a value appears in a transcript or log, say so plainly; the user rotates it at the

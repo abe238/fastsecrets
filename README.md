@@ -171,9 +171,10 @@ fastsecrets run --mask --env-file .fastsecrets -- npm test                 # the
 - **Deleting is for the person.** In a shell recognized as an agent's (the same check that
   turns on `--mask`), `rm`, `login rm`, `purge` and `edit --reencrypt` refuse with exit 1 and
   one line asking the person to run that command in their own terminal; nothing changes.
-  `set` and `login set` still create and replace values there, and there is no option to
-  skip the check. It guards against an agent deleting by mistake. It is an environment
-  check, so a guardrail and never a security boundary: a shell without those variables is
+  `set` and `login set` still create and replace values there, except after a machine
+  was removed from `recipients/` and before the person re-encrypts (that write would cut
+  the machine off). There is no option to skip the check. It guards against an agent
+  deleting by mistake. It is an environment check, so a guardrail and never a security boundary: a shell without those variables is
   not recognized, and an agent that unsets them gets past it.
 
 `skill/SKILL.md` is a ready-made skill with these rules. Link it into your agent's skills

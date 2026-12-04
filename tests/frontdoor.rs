@@ -345,6 +345,22 @@ fn init_then_set_then_get_on_a_fresh_home() {
     let o = agent("SECRETS_AGENT", &["set", "AGENT_MADE"], Some("dummy-agent-value"));
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     assert_eq!(s(&fs(&["get", "AGENT_MADE"], None).stdout), "dummy-agent-value");
+    // With a machine dropped from the list but still in the ciphertext, an agent's set
+    // would cut it off: refused like the rest. The person re-encrypts back afterwards.
+    let k = Command::new("age-keygen").env("PATH", &path).output().unwrap();
+    let other = s(&k.stdout).lines().find(|l| l.starts_with("# public key: ")).unwrap()["# public key: ".len()..].to_string();
+    std::fs::write(store.join("recipients/all.txt"), format!("{rcpt}{other}\n")).unwrap();
+    let o = fs(&["edit", "--reencrypt", "all"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    std::fs::write(store.join("recipients/all.txt"), &rcpt).unwrap();
+    let before = snapshot();
+    let o = agent("SECRETS_AGENT", &["set", "AGENT_MADE"], Some("dummy-agent-value-2"));
+    let err = s(&o.stderr);
+    assert_eq!((o.status.code(), s(&o.stdout).as_str(), err.lines().count()), (Some(1), "", 1), "{err}");
+    assert!(err.contains("a machine was removed from recipients/all.txt") && err.contains("in their own terminal"), "{err}");
+    assert_eq!(snapshot(), before, "a refused set changed the store");
+    let o = fs(&["edit", "--reencrypt", "all"], None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     let before = head();
     let o = fs(&["init", "--file"], None);
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));

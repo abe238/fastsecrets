@@ -9,7 +9,7 @@ Install (pick one):
 
 Then: `fastsecrets init`, `fastsecrets set NAME` (prompts; the user runs it in their own terminal), `fastsecrets run --mask NAME -- COMMAND`.
 
-Rules for agents: use `run --mask`, never a bare `get`; one `run` per step with every name the step needs; prefer a repository's committed env file (`run --mask --env-file FILE -- COMMAND`, `VAR=fastsecrets://NAME` lines, no values) when it has one; never put a value on a command line or in a transcript; deleting (`rm`, `login rm`, `purge`, `edit --reencrypt`) is for the person in their own terminal, and those commands refuse in a recognized agent shell (an environment check: a guardrail, never a security boundary).
+Rules for agents: use `run --mask`, never a bare `get`; one `run` per step with every name the step needs; prefer a repository's committed env file (`run --mask --env-file FILE -- COMMAND`, `VAR=fastsecrets://NAME` lines, no values) when it has one; never put a value on a command line or in a transcript; deleting (`rm`, `login rm`, `purge`, `edit --reencrypt`) is for the person in their own terminal, and those commands refuse in a recognized agent shell (an environment check: a guardrail, never a security boundary); `set` still works there, except after a machine was removed from `recipients/` and before the person re-encrypts.
 
 ## Docs
 
