@@ -68,7 +68,8 @@ You use credentials. You never see them.
   delete does not refuse, still leave it to the user. Creating or replacing a value with
   `fastsecrets set` is allowed, except after a machine was removed from `recipients/` and
   before the user re-encrypts: then `set` refuses the same way, naming
-  `fastsecrets edit --reencrypt` for the user to run.
+  `fastsecrets edit --reencrypt` for the user to run. Your `set` leaves expired secrets in
+  place; dropping them is `purge`, for the user.
 - Never use `set -x` or `bash -x` around a command that holds a secret.
 
 ## Storing a new secret

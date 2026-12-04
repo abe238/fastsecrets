@@ -74,6 +74,11 @@ eq "and landed too" "$(S get MADE)" "agent-new"
 yes "login set works for an agent" bash -c "printf 'pw-2' | SECRETS_AGENT=1 '$FS' login set site.example"
 eq "and landed as well" "$(S login get site.example)" "pw-2"
 
+# An agent's write drops nothing, not even an expired secret: that would be a purge.
+yes "an agent's set beside an expired secret" bash -c "printf 'x' | SECRETS_AGENT=1 '$FS' set FRESH --scope all"
+has "leaves the expired secret in the store" "$(plain all)" "OLD="
+has "and its time limit line" "$(plain all)" "#@expires OLD "
+
 # A person's shell (no agent variable, or an empty one) is unaffected.
 yes "a person can rm" env SECRETS_AGENT= "$FS" rm MADE --yes
 no "and it is gone" S get MADE
@@ -107,7 +112,8 @@ printf '%s\n' "$OTHER" >>"$SECRETS_DIR/recipients/all.txt"
 yes "an agent's set with an added machine" bash -c "printf 'v2' | SECRETS_AGENT=1 '$FS' set ANY --scope all"
 yes "and the added machine reads it" age -d -i "$T/other.key" "$SECRETS_DIR/store/all.env.age"
 # A one-for-one swap keeps the key count, committed in the same second or not.
-sed "s|$OTHER|$SERVER|" "$SECRETS_DIR/recipients/all.txt" >"$T/r" && cp "$T/r" "$SECRETS_DIR/recipients/all.txt"
+# A blank line in the list is not a key and matches none.
+{ sed "s|$OTHER|$SERVER|" "$SECRETS_DIR/recipients/all.txt"; echo; } >"$T/r" && cp "$T/r" "$SECRETS_DIR/recipients/all.txt"
 git -C "$SECRETS_DIR" commit -qm "swap a machine" -- recipients/all.txt
 refused "set after a committed swap" bash -c "printf 'v' | SECRETS_AGENT=1 '$FS' set ANY --scope all"
 git -C "$SECRETS_DIR" reset -q --hard HEAD~1
@@ -123,15 +129,18 @@ has "and says why" "$out" "a machine was removed from recipients/all.txt"
 eq "and the ciphertext is as it was" "$(shasum "$SECRETS_DIR/store/all.env.age")" "$before"
 yes "and the removed machine still reads" age -d -i "$T/other.key" "$SECRETS_DIR/store/all.env.age"
 # A store that is not a git checkout has only the key count to go on.
+# The pull above left only this machine in the list; the store is still encrypted to
+# this machine and the other one.
 mv "$SECRETS_DIR/.git" "$T/store.git"
-grep -v -F "$SERVER" "$SECRETS_DIR/recipients/all.txt" >"$T/r" && cp "$T/r" "$SECRETS_DIR/recipients/all.txt"
+eq "the list after the pull" "$(grep -cE '^age1' "$SECRETS_DIR/recipients/all.txt")" "1"
 refused "set in a store outside git, with a dropped machine" bash -c "printf 'v' | SECRETS_AGENT=1 '$FS' set ANY --scope all"
 # A git checkout with no commits yet has nothing to compare: the count still refuses, and
-# with the full list a set goes through.
+# with the store's own list back a set goes through.
 git -C "$SECRETS_DIR" init -q
 rc "set in a store with no commits, with a dropped machine" 1 bash -c "printf 'v' | SECRETS_AGENT=1 '$FS' set ANY --scope all"
-printf '%s\n' "$SERVER" >>"$SECRETS_DIR/recipients/all.txt"
+printf '%s\n' "$OTHER" >>"$SECRETS_DIR/recipients/all.txt"
 yes "set in a store with no commits, full list" bash -c "printf 'v3' | SECRETS_AGENT=1 '$FS' set ANY --scope all"
+yes "and the other machine still reads" age -d -i "$T/other.key" "$SECRETS_DIR/store/all.env.age"
 rm -rf "$SECRETS_DIR/.git"
 mv "$T/store.git" "$SECRETS_DIR/.git"
 finish

@@ -40,11 +40,11 @@ binary) to `~/.cargo/libexec/fastsecrets`. Run it again after every `cargo insta
 ## 60-second quickstart
 
 ```bash
-# a new store and this machine's key
+# a new store and a key for this machine
 fastsecrets init
-# prompts twice, hidden; or pipe it in
+# prompts twice, hidden, or pipe it in
 fastsecrets set OPENAI_API_KEY
-# the program gets the key; fastsecrets prints nothing (add --mask in case the program does)
+# the program gets the key, fastsecrets prints nothing, add --mask in case the program does
 fastsecrets run OPENAI_API_KEY -- python app.py
 # names and scopes, never values
 fastsecrets list
@@ -180,7 +180,8 @@ fastsecrets run --mask --env-file .fastsecrets -- npm test
   one line asking the person to run that command in their own terminal; nothing changes.
   `set` and `login set` still create and replace values there, except after a machine
   was removed from `recipients/` and before the person re-encrypts (that write would cut
-  the machine off). There is no option to skip the check. It guards against an agent
+  the machine off), and a write there leaves expired secrets in place where a person's
+  write drops them. There is no option to skip the check. It guards against an agent
   deleting by mistake. It is an environment check, so a guardrail and never a security boundary: a shell without those variables is
   not recognized, and an agent that unsets them gets past it.
 
@@ -288,7 +289,7 @@ history.
 ```bash
 # on the new machine: install fastsecrets and age, then
 git clone <your store remote> ~/.config/fastsecrets
-# prints this machine's public key
+# prints the public key of this machine
 fastsecrets key new
 
 # on a machine that can push, in your own terminal (an agent's shell refuses --reencrypt):
@@ -384,7 +385,7 @@ Does NOT protect against:
 ```bash
 # unit, known-answer, CLI, run and front door tests
 CARGO_BUILD_JOBS=4 cargo test
-# the bash side (needs age); sandbox only
+# the bash side, needs age, sandbox only
 tests/bash/run-all.sh
 # also the keychain, clipboard and chip tests
 FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh
