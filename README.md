@@ -40,10 +40,14 @@ binary) to `~/.cargo/libexec/fastsecrets`. Run it again after every `cargo insta
 ## 60-second quickstart
 
 ```bash
-fastsecrets init                                   # a new store and this machine's key
-fastsecrets set OPENAI_API_KEY                     # prompts twice, hidden; or pipe it in
-fastsecrets run OPENAI_API_KEY -- python app.py    # the program gets the key; fastsecrets prints nothing (add --mask in case the program does)
-fastsecrets list                                   # names and scopes, never values
+# a new store and this machine's key
+fastsecrets init
+# prompts twice, hidden; or pipe it in
+fastsecrets set OPENAI_API_KEY
+# the program gets the key; fastsecrets prints nothing (add --mask in case the program does)
+fastsecrets run OPENAI_API_KEY -- python app.py
+# names and scopes, never values
+fastsecrets list
 ```
 
 `init` creates `~/.config/fastsecrets` (a git repository), a key at `~/.config/age/key.txt`
@@ -129,9 +133,12 @@ value printed at it.
 
 ```bash
 fastsecrets run --mask OPENAI_API_KEY -- python app.py
-fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user                 # another variable name
-fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./post.sh   # a website login
-fastsecrets run --mask --env-file .fastsecrets -- npm test                 # the names a repo committed
+# another variable name
+fastsecrets run --mask GH_TOKEN=GITHUB_TOKEN -- gh api user
+# a website login
+fastsecrets run --mask P=login:example.com U=login:example.com:username -- ./post.sh
+# the names a repo committed
+fastsecrets run --mask --env-file .fastsecrets -- npm test
 ```
 
 - **A committed env file says which secrets a command needs.** One `VAR=fastsecrets://NAME`
@@ -281,11 +288,13 @@ history.
 ```bash
 # on the new machine: install fastsecrets and age, then
 git clone <your store remote> ~/.config/fastsecrets
-fastsecrets key new                        # prints this machine's public key
+# prints this machine's public key
+fastsecrets key new
 
 # on a machine that can push, in your own terminal (an agent's shell refuses --reencrypt):
 # add a "# name" line and the key to recipients/<scope>.txt
-fastsecrets edit --reencrypt <scope>       # required: the list does nothing until re-encrypted
+# required: the list does nothing until re-encrypted
+fastsecrets edit --reencrypt <scope>
 
 # back on the new machine
 fastsecrets load && fastsecrets sync install && fastsecrets verify
@@ -373,10 +382,14 @@ Does NOT protect against:
 ## Building and testing
 
 ```bash
-CARGO_BUILD_JOBS=4 cargo test             # unit, known-answer, CLI, run and front door tests
-tests/bash/run-all.sh                     # the bash side (needs age); sandbox only
-FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh   # also the keychain, clipboard and chip tests
-tests/harness/differential.sh target/debug/fastsecrets   # reader vs bash, byte for byte
+# unit, known-answer, CLI, run and front door tests
+CARGO_BUILD_JOBS=4 cargo test
+# the bash side (needs age); sandbox only
+tests/bash/run-all.sh
+# also the keychain, clipboard and chip tests
+FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh
+# reader vs bash, byte for byte
+tests/harness/differential.sh target/debug/fastsecrets
 ```
 
 Every test builds its own temp HOME, store, keys and state dir; none reads your real store,
