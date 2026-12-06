@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+
+- `fastsecrets update`: upgrade to the latest release the way this copy was installed:
+  `brew upgrade abe238/tap/fastsecrets` for Homebrew, `cargo install fastsecrets --version X`
+  then `setup-libexec` for Cargo, and that release's `install.sh` (sha256-checked) for the
+  prebuilt tarball. It does nothing when already current, never downgrades a newer local
+  build, and checks the binary reports the new version afterwards. `--check` only reports
+  (exit 3 when a newer release exists). The store and keys are not touched.
+
+  ```bash
+  fastsecrets update --check
+  fastsecrets update
+  ```
+
 ## 0.5.0
 
 ### Known limits

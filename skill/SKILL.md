@@ -123,6 +123,7 @@ secret looks stale or missing, and report its `problem:` lines to the user rathe
 fixing them by editing the store yourself.
 
 Other commands: `fastsecrets load` (pull and refresh this machine),
+`fastsecrets update` (upgrade fastsecrets itself to the latest release),
 `fastsecrets sync status`, `fastsecrets log [NAME]` (who read what, names only),
 `fastsecrets log verify` (has the access log changed since it was sealed?). Never edit the
 access log or `audit-seals/`. For the user only: `fastsecrets rm NAME`,

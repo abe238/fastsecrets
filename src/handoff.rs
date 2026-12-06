@@ -17,6 +17,7 @@ use crate::{CF_ENCODING_AT_EXEC, CF_ENCODING_VAR, SIGPIPE_IGNORED_AT_EXEC};
 /// The commands the bash side answers (`help` is the full command list).
 pub const COMMANDS: &[&str] = &[
     "init", "set", "rm", "list", "edit", "purge", "login", "load", "sync", "verify", "key", "recovery", "export", "log",
+    "update",
     "help", "get", "run",
 ];
 
@@ -144,6 +145,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = embed!(
     "fastsecrets-run",
     "fastsecrets-set",
     "fastsecrets-sync",
+    "fastsecrets-update",
     "fastsecrets-verify",
 );
 

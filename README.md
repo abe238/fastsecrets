@@ -84,6 +84,11 @@ git and age 1.3+ on Linux (many distributions still package an older age; the
 
 After `cargo install`, `fastsecrets setup-libexec` writes the helper scripts (built into the
 binary) to `~/.cargo/libexec/fastsecrets`. Run it again after every `cargo install` upgrade.
+
+**Upgrading:** `fastsecrets update` moves to the latest release the same way you installed
+it: `brew upgrade` for Homebrew, `cargo install` plus `setup-libexec` for Cargo, and that
+release's `install.sh` (sha256-checked) for the prebuilt tarball. `fastsecrets update --check`
+only reports (exit 3 when a newer release exists). Your store and keys are not touched.
 The crates.io package is published by this repository's release workflow through crates.io
 trusted publishing, from the same tag as the prebuilt binaries.
 
@@ -302,6 +307,7 @@ fastsecrets recovery init|test                 an offline, passphrase-locked rec
 fastsecrets export FILE.xlsx|.csv [--logins]   everything in plain text (people only)
 fastsecrets log [NAME]                         access log, names only
 fastsecrets log seal|verify                    seal the access log into the store; check it
+fastsecrets update [--check]                   upgrade to the latest release (how you installed it)
 fastsecrets help [COMMAND] | version | setup-libexec
 ```
 

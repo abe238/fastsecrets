@@ -1,6 +1,6 @@
 [package]
 name = "fastsecrets"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Encrypted secrets for people and AI agents: an age-encrypted git store with a millisecond read path and Secure Enclave keys"
 license = "Apache-2.0"
