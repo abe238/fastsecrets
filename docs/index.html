@@ -138,6 +138,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
   <li><code>install.sh</code> installs into <code>~/.local</code>. Use <code>--prefix DIR</code> to change it and <code>--version vX.Y.Z</code> to pin one.</li>
   <li>The prebuilt macOS binaries need macOS 14 or newer. On an older Mac, build from source.</li>
   <li>After <code>cargo install</code>, <code>fastsecrets setup-libexec</code> writes the helper scripts (built into the binary) to <code>~/.cargo/libexec/fastsecrets</code>. Run it again after every <code>cargo install</code> upgrade.</li>
+  <li><strong>Upgrading:</strong> <code>fastsecrets update</code> moves to the latest release the same way you installed it: <code>brew upgrade</code> for Homebrew, <code>cargo install</code> plus <code>setup-libexec</code> for Cargo, and that release's <code>install.sh</code> (sha256-checked) for the prebuilt tarball. <code>fastsecrets update --check</code> only reports (exit 3 when a newer release exists). Your store and keys are not touched.</li>
   <li><strong>The write side needs <a href="https://github.com/FiloSottile/age">age</a> 1.3 or newer and git.</strong> On a Mac: <code>brew install age age-plugin-se</code> (<a href="https://github.com/remko/age-plugin-se">age-plugin-se</a> gives you a Secure Enclave key). On Linux: git and <a href="https://github.com/FiloSottile/age">age</a> 1.3 or newer. Many distributions still package an older <a href="https://github.com/FiloSottile/age">age</a>; the <a href="https://github.com/FiloSottile/age/releases">age releases</a> have static binaries. <code>get</code> and <code>run</code> need neither.</li>
 </ul>
 
@@ -196,7 +197,8 @@ fastsecrets rm NAME [--scope S]                <span class="c"># delete (people 
 fastsecrets edit [--reencrypt] [--logins] [S]  <span class="c"># edit a whole scope in $EDITOR (people only)</span>
 fastsecrets purge                              <span class="c"># drop secrets past their time limit (people only)</span>
 fastsecrets log [NAME]                         <span class="c"># access log, names only</span>
-fastsecrets login set|get|list|rm              <span class="c"># website logins</span></code></pre></div>
+fastsecrets login set|get|list|rm              <span class="c"># website logins</span>
+fastsecrets update [--check]                   <span class="c"># upgrade to the latest release (--check only reports)</span></code></pre></div>
 <p><code>fastsecrets delete NAME</code> and <code>fastsecrets remove NAME</code> are other names for <code>rm</code>, with the same refusals.</p>
 <p><strong>Deleting is for people.</strong> In a shell recognized as an agent's, <code>rm</code>, <code>login rm</code>, <code>purge</code> and <code>edit --reencrypt</code> refuse with exit 1 and one line asking you to run that command in your own terminal; nothing changes. <code>set</code> and <code>login set</code> still work there, except after a machine was removed from <code>recipients/</code> and before you re-encrypt (that write would cut the machine off), and an agent's write leaves expired secrets in place. Like masking, this is an environment check: a guardrail against an agent deleting by mistake, never a security boundary.</p>
 <p>Deleting is not revoking: rotate the secret at its source too. Old versions stay in git history.</p>

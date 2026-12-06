@@ -406,6 +406,7 @@ From source. Run setup-libexec again after every upgrade.
 - `install.sh` installs into `~/.local`. Use `--prefix DIR` to change it and `--version vX.Y.Z` to pin one.
 - The prebuilt macOS binaries need macOS 14 or newer. On an older Mac, build from source.
 - After `cargo install`, `fastsecrets setup-libexec` writes the helper scripts (built into the binary) to `~/.cargo/libexec/fastsecrets`. Run it again after every `cargo install` upgrade.
+- **Upgrading:** `fastsecrets update` moves to the latest release the same way you installed it: `brew upgrade` for Homebrew, `cargo install` plus `setup-libexec` for Cargo, and that release's `install.sh` (sha256-checked) for the prebuilt tarball. `fastsecrets update --check` only reports (exit 3 when a newer release exists). Your store and keys are not touched.
 - **The write side needs [age](https://github.com/FiloSottile/age) 1.3 or newer and git.** On a Mac: `brew install age age-plugin-se` ([age-plugin-se](https://github.com/remko/age-plugin-se) gives you a Secure Enclave key). On Linux: git and [age](https://github.com/FiloSottile/age) 1.3 or newer. Many distributions still package an older [age](https://github.com/FiloSottile/age); the [age releases](https://github.com/FiloSottile/age/releases) have static binaries. `get` and `run` need neither.
 
 ## Create a store
@@ -492,6 +493,7 @@ fastsecrets edit [--reencrypt] [--logins] [S]  # edit a whole scope in $EDITOR (
 fastsecrets purge                              # drop secrets past their time limit (people only)
 fastsecrets log [NAME]                         # access log, names only
 fastsecrets login set|get|list|rm              # website logins
+fastsecrets update [--check]                   # upgrade to the latest release (--check only reports)
 ```
 
 `fastsecrets delete NAME` and `fastsecrets remove NAME` are other names for `rm`, with the same refusals.
@@ -926,6 +928,7 @@ secret looks stale or missing, and report its `problem:` lines to the user rathe
 fixing them by editing the store yourself.
 
 Other commands: `fastsecrets load` (pull and refresh this machine),
+`fastsecrets update` (upgrade fastsecrets itself to the latest release),
 `fastsecrets sync status`, `fastsecrets log [NAME]` (who read what, names only),
 `fastsecrets log verify` (has the access log changed since it was sealed?). Never edit the
 access log or `audit-seals/`. For the user only: `fastsecrets rm NAME`,
