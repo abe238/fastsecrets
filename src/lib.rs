@@ -567,7 +567,7 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
         return Err(refuse(cmd, names, &why));
     }
     if let Some((label, f)) = ctx.chip_failed.take() {
-        return Err(fail_all(cmd, names, &chipread::message(f, Some(&label), &chipread::helper_path())));
+        return Err(fail_all(cmd, names, &chipread::message(f, Some(&label), &chipread::helper_shown())));
     }
     let total_scopes = ctx.scopes.len();
     drop(ctx);

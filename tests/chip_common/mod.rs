@@ -66,6 +66,11 @@ pub fn make_key(helper: &Path, build: u8) -> Made {
     let (rc, a) = ask(helper, b"FSC1\x02");
     assert_eq!(rc, 0, "make a key: the helper failed");
     KEYS_MADE.fetch_add(1, Ordering::SeqCst);
+    parse_made(&a, build)
+}
+
+/// An answer in the helper's kind 2 layout (the helper's, or the prompt key maker's).
+pub fn parse_made(a: &[u8], build: u8) -> Made {
     assert!(a.len() > 6 && &a[..4] == b"FSC1" && a[4] == build && a[5] == 2, "make a key: not the expected answer");
     let b = &a[6..];
     let n = usize::from(u16::from_be_bytes([b[0], b[1]]));

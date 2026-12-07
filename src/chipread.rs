@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 
 use crate::chip::{self, Entry, CT_PQ, MAX_ENTRIES_TRIED};
 use crate::chipkey::{ChipKey, MLKEM_PUBLIC};
-use crate::p256tag::Ecdh;
+use crate::p256tag::{Ecdh, EcdhError};
 
 /// The helper's file name in the binary's own version folder.
 pub const HELPER_NAME: &str = "_fastsecrets-chip";
@@ -63,6 +63,8 @@ pub enum Fault {
     TestKey,
     /// The chip's P-256 step (load or key exchange) failed.
     P256Failed,
+    /// The chip's P-256 key needs Touch ID or a passcode; the prompt is never shown.
+    NeedsPrompt,
     /// A public half the chip reports is not the key file's.
     Disagree,
     /// An entry with this Mac's tag, for which the chip was asked, did not open.
@@ -72,7 +74,7 @@ pub enum Fault {
 impl Fault {
     /// Tried once more after `RETRY_AFTER`. Never after a timeout (a hung helper must cost
     /// one time limit), nor when the answer cannot change (not installed, the wrong build,
-    /// a disagreeing key file, a test key).
+    /// a disagreeing key file, a test key, a key that needs a prompt).
     pub fn retried(self) -> bool {
         matches!(self, Fault::CannotStart | Fault::ExitedWithError | Fault::Malformed | Fault::P256Failed | Fault::DidNotOpen)
     }
@@ -87,6 +89,7 @@ impl Fault {
             Fault::WrongBuild => "the chip helper and this binary are built for different keys (chip or test)",
             Fault::TestKey => "the key file holds a software test key, which this build does not read",
             Fault::P256Failed => "the chip's P-256 step failed",
+            Fault::NeedsPrompt => "the chip key needs a prompt (Touch ID or a passcode), which is never shown",
             Fault::Disagree => "the key file and the chip disagree",
             Fault::DidNotOpen => "an entry for this key did not open",
         }
@@ -98,6 +101,14 @@ impl Fault {
 pub fn message(f: Fault, scope: Option<&str>, helper: &Path) -> String {
     let at = scope.map(|s| format!(" at scope {s}")).unwrap_or_default();
     format!("not read: the chip key read stopped{at}: {} (helper: {})", f.reason(), helper.display())
+}
+
+/// The fault for a failed P-256 step: a key that needs a prompt is its own case.
+pub fn p256_fault(e: EcdhError) -> Fault {
+    match e {
+        EcdhError::NeedsPrompt => Fault::NeedsPrompt,
+        EcdhError::Failed(_) => Fault::P256Failed,
+    }
 }
 
 /// The helper's answer to the ML-KEM step.
@@ -225,13 +236,19 @@ impl Backend for SystemBackend {
 }
 
 /// The helper's path: `<prefix>/libexec/fastsecrets/<version>/_fastsecrets-chip`, in this
-/// binary's own version folder only.
-pub fn helper_path() -> std::path::PathBuf {
-    match crate::handoff::libexec_dir() {
-        Ok(d) => d.join(HELPER_NAME),
-        // No resolvable version folder: a path that is never a file, named as such.
-        Err(_) => std::path::PathBuf::from(format!("<libexec>/fastsecrets/{}/{HELPER_NAME}", env!("CARGO_PKG_VERSION"))),
-    }
+/// binary's own version folder only, and always absolute. None when that folder cannot be
+/// resolved (for example the binary's file was removed while it runs): the helper is then
+/// "not installed", and nothing is looked up, least of all a path relative to the current
+/// folder.
+pub fn helper_path() -> Option<std::path::PathBuf> {
+    let p = crate::handoff::libexec_dir().ok()?.join(HELPER_NAME);
+    p.is_absolute().then_some(p)
+}
+
+/// The helper's path for a message: the path, or a fixed placeholder when there is none.
+/// Text for a person only; never used as a path.
+pub fn helper_shown() -> std::path::PathBuf {
+    helper_path().unwrap_or_else(|| format!("<libexec>/fastsecrets/{}/{HELPER_NAME}", env!("CARGO_PKG_VERSION")).into())
 }
 
 /// The reader asks an identity whether a result that is not plain text was a chip failure.
@@ -263,7 +280,7 @@ impl<'k, B: Backend> ChipIdentity<'k, B> {
         // The P-256 step while the helper starts. Its public half is checked before the key
         // exchange, so no secret of a key that is not the key file's is ever made.
         let p256 = self.backend.p256(self.key.p256_blob())?;
-        let ours = p256.public_x963().map_err(|_| Fault::P256Failed)?;
+        let ours = p256.public_x963().map_err(p256_fault)?;
         if ours != self.key.p256_x963() {
             return Err(Fault::Disagree);
         }
@@ -339,7 +356,7 @@ impl<B: Backend> age::Identity for ChipIdentity<'_, B> {
 #[deny(let_underscore_drop)]
 fn p256_step(p256: &dyn Ecdh, entries: &[Entry]) -> Result<Vec<Zeroizing<[u8; 32]>>, Fault> {
     let _timing = crate::pq::timing::Guard::enter();
-    entries.iter().map(|e| p256.ecdh(&e.point).map_err(|_| Fault::P256Failed)).collect()
+    entries.iter().map(|e| p256.ecdh(&e.point).map_err(p256_fault)).collect()
 }
 
 #[cfg(test)]
@@ -370,10 +387,32 @@ pub(crate) mod tests {
         pub acts: RefCell<Vec<Act>>,
         pub starts: Rc<RefCell<Vec<usize>>>,
         pub p256_loads: Rc<Cell<usize>>,
+        /// Where the P-256 step answers "needs a prompt": never, at the load, or at the
+        /// key exchange.
+        pub prompt_at: Cell<PromptAt>,
         pub scalar: [u8; 32],
         pub ss_pq: [u8; 32],
         pub ct: Box<[u8; CT_PQ]>,
         pub mlkem_public: Vec<u8>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub(crate) enum PromptAt {
+        Never,
+        Load,
+        Exchange,
+    }
+
+    /// A P-256 key whose key exchange needs a prompt (its public half is the real one).
+    struct Prompting(SoftEcdh);
+
+    impl Ecdh for Prompting {
+        fn public_x963(&self) -> Result<[u8; 65], EcdhError> {
+            self.0.public_x963()
+        }
+        fn ecdh(&self, _: &[u8; 65]) -> Result<Zeroizing<[u8; 32]>, EcdhError> {
+            Err(EcdhError::NeedsPrompt)
+        }
     }
 
     struct Done(Result<MlkemAnswer, Fault>);
@@ -419,7 +458,12 @@ pub(crate) mod tests {
 
         fn p256(&self, _blob: &[u8]) -> Result<Box<dyn Ecdh>, Fault> {
             self.p256_loads.set(self.p256_loads.get() + 1);
-            Ok(Box::new(SoftEcdh(p256::SecretKey::from_slice(&self.scalar).unwrap())))
+            let soft = SoftEcdh(p256::SecretKey::from_slice(&self.scalar).unwrap());
+            match self.prompt_at.get() {
+                PromptAt::Never => Ok(Box::new(soft)),
+                PromptAt::Load => Err(p256_fault(EcdhError::NeedsPrompt)),
+                PromptAt::Exchange => Ok(Box::new(Prompting(soft))),
+            }
         }
     }
 
@@ -441,6 +485,7 @@ pub(crate) mod tests {
             acts: RefCell::new(acts),
             starts: Rc::new(RefCell::new(Vec::new())),
             p256_loads: Rc::new(Cell::new(0)),
+            prompt_at: Cell::new(PromptAt::Never),
             scalar: hex32(get(&v, "p256_scalar")),
             ss_pq: hex32(get(&v, "ss_pq")),
             ct: e.ct_pq.clone(),
@@ -495,6 +540,24 @@ pub(crate) mod tests {
                 assert_eq!(stand.p256_loads.get(), 0, "{what}: the P-256 key was loaded");
             }
         }
+    }
+
+    /// A chip key that needs a prompt (Touch ID or a passcode), found at the load or at the
+    /// key exchange: `NeedsPrompt`, one start, no second try, and the core sees an error,
+    /// never "not for this key".
+    #[test]
+    fn a_key_that_needs_a_prompt_is_not_retried() {
+        for at in [PromptAt::Load, PromptAt::Exchange] {
+            let (key, stand, file) = setup(vec![Act::Good]);
+            stand.prompt_at.set(at);
+            let (o, f) = open(&key, &stand, &file);
+            assert_eq!(f, Some(Fault::NeedsPrompt), "{at:?}");
+            assert_eq!(stand.starts.borrow().len(), 1, "{at:?}: one start");
+            assert_eq!(stand.p256_loads.get(), 1, "{at:?}: one P-256 load");
+            assert!(matches!(o, crate::pq::Opened::Error(_)), "{at:?}: {o:?}");
+        }
+        assert!(!Fault::NeedsPrompt.retried());
+        assert_eq!(p256_fault(EcdhError::Failed("x".into())), Fault::P256Failed);
     }
 
     /// The P-256 public half is checked before the key exchange: a key file whose P-256

@@ -91,6 +91,68 @@ fn a_helper_elsewhere_is_never_used() {
     assert_eq!(b.starts(), 0);
 }
 
+/// The binary's own version folder cannot be resolved (its file is removed while it runs):
+/// the helper is "not installed", and no path relative to the current folder is ever
+/// tested or started, even with a decoy at the old fallback path
+/// `<libexec>/fastsecrets/<version>/_fastsecrets-chip` under the current folder. Race-free:
+/// the binary opens the key (`/dev/stdin`, a descriptor beyond 0 to 2) and reads it before
+/// it looks for the helper; the file is removed once that descriptor is seen, and the key
+/// is written only after that. (Removed before the binary is running, the system kills it
+/// with SIGKILL, hence the wait for the descriptor rather than removing at once.)
+#[test]
+fn an_unresolved_version_folder_is_not_installed() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let b = ChipBox::new("unresolved");
+    let (key, file) = vector_key();
+    b.scope("a.env.age", &file);
+    let cwd = b.root.join("cwd");
+    let rel = cwd.join("<libexec>/fastsecrets").join(env!("CARGO_PKG_VERSION")).join("_fastsecrets-chip");
+    decoy(&rel, &b.log(), "exit 1");
+    let bin = b.root.join("bin/fastsecrets");
+    let mut c = Command::new(&bin)
+        .args(["get", "CHIP_DUMMY"])
+        .env_clear()
+        .env("HOME", b.root.join("home"))
+        .env("FASTSECRETS_DIR", b.root.join("home/.fastsecrets/store"))
+        .env("FASTSECRETS_KEY", "/dev/stdin")
+        .env("FASTSECRETS_STATE_DIR", b.state())
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(&cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The binary has opened the key: it is now reading it (or about to), and stays there
+    // until the key is written. Bounded: 10 seconds, then the test fails.
+    let t0 = std::time::Instant::now();
+    while !has_fd_beyond_stdio(c.id() as i32) {
+        assert!(t0.elapsed() < Duration::from_secs(10), "the binary never opened the key");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::fs::remove_file(&bin).unwrap();
+    let mut w = c.stdin.take().unwrap();
+    w.write_all(key.as_bytes()).unwrap();
+    drop(w);
+    let o = c.wait_with_output().unwrap();
+    let err = s(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{:?} {err}", o.status);
+    assert!(o.stdout.is_empty());
+    assert!(err.contains("the chip helper is not installed"), "{err}");
+    assert_eq!(b.starts(), 0, "the decoy under the current folder was started");
+}
+
+/// True when process `pid` has a descriptor other than 0, 1 and 2 open.
+fn has_fd_beyond_stdio(pid: i32) -> bool {
+    let mut fds = vec![libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }; 64];
+    let size = (fds.len() * std::mem::size_of::<libc::proc_fdinfo>()) as i32;
+    // SAFETY: a buffer of `size` bytes for the call to fill.
+    let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, fds.as_mut_ptr().cast(), size) };
+    let n = n.max(0) as usize / std::mem::size_of::<libc::proc_fdinfo>();
+    fds[..n].iter().any(|f| f.proc_fd > 2)
+}
+
 /// A chip key and a store with a refused file: the policy check of every scope comes
 /// before any chip call, so the (decoy) helper is never started.
 #[test]

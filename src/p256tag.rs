@@ -23,12 +23,33 @@ use crate::pq::timing;
 const KEM_SUITE: &[u8] = b"KEM\x00\x10";
 const HPKE_SUITE: &[u8] = b"HPKE\x00\x10\x00\x01\x00\x03";
 
+/// Why a P-256 key could not be loaded or used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EcdhError {
+    /// The key needs Touch ID or a passcode, and a prompt is never shown (plan 5.2 item 4).
+    NeedsPrompt,
+    /// Any other failure. The text is for tests only: it never reaches a message.
+    Failed(String),
+}
+
+impl From<String> for EcdhError {
+    fn from(s: String) -> Self {
+        EcdhError::Failed(s)
+    }
+}
+
+impl From<&str> for EcdhError {
+    fn from(s: &str) -> Self {
+        EcdhError::Failed(s.to_string())
+    }
+}
+
 /// The one private-key operation: ECDH of our P-256 key with a peer point.
 pub trait Ecdh {
     /// Our public key in x9.63 form (65 bytes), as the key itself reports it.
-    fn public_x963(&self) -> Result<[u8; 65], String>;
+    fn public_x963(&self) -> Result<[u8; 65], EcdhError>;
     /// x-coordinate of our scalar times `peer` (x9.63). Must reject invalid points.
-    fn ecdh(&self, peer_x963: &[u8; 65]) -> Result<Zeroizing<[u8; 32]>, String>;
+    fn ecdh(&self, peer_x963: &[u8; 65]) -> Result<Zeroizing<[u8; 32]>, EcdhError>;
 }
 
 /// An entry's P-256 share as a point, in the one encoding the plugin's CryptoKit call
@@ -132,11 +153,11 @@ pub struct SoftEcdh(pub p256::SecretKey);
 
 #[cfg(test)]
 impl Ecdh for SoftEcdh {
-    fn public_x963(&self) -> Result<[u8; 65], String> {
+    fn public_x963(&self) -> Result<[u8; 65], EcdhError> {
         Ok(self.0.public_key().to_sec1_point(false).as_bytes().try_into().unwrap())
     }
-    fn ecdh(&self, peer: &[u8; 65]) -> Result<Zeroizing<[u8; 32]>, String> {
-        let pk = p256::PublicKey::from_sec1_bytes(peer).map_err(|_| "invalid point".to_string())?;
+    fn ecdh(&self, peer: &[u8; 65]) -> Result<Zeroizing<[u8; 32]>, EcdhError> {
+        let pk = p256::PublicKey::from_sec1_bytes(peer).map_err(|_| EcdhError::from("invalid point"))?;
         let p = (pk.to_projective() * *self.0.to_nonzero_scalar()).to_affine();
         let x = p.to_sec1_point(false);
         Ok(Zeroizing::new(x.x().unwrap().as_slice().try_into().unwrap()))

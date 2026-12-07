@@ -4,7 +4,11 @@
 //!
 //!   scripts/build-chip-helper.sh <dir>/_fastsecrets-chip
 //!   FASTSECRETS_TEST_CHIP_HELPER=<dir>/_fastsecrets-chip \
-//!     cargo test --test chip_real -- --ignored --nocapture --test-threads=1
+//!     cargo test --test chip_real -- --ignored --nocapture --test-threads=1 \
+//!     --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once
+//!
+//! `a_key_that_needs_a_prompt_fails_at_once` makes a key that needs Touch ID or a passcode:
+//! it runs alone, only with the machine's owner at the Mac or on CI (see its comment).
 //!
 //! Keys are held in memory only: every wrapped blob stays in this process and in pipes to
 //! its children (FASTSECRETS_KEY=/dev/stdin, `age -i /dev/stdin`), never in a file, a log or
@@ -225,3 +229,197 @@ fn stock_round_trip() {
     }
     report(before);
 }
+
+/// A child's result under a hard time limit.
+struct Limited {
+    code: Option<i32>,
+    stdout: zeroize::Zeroizing<Vec<u8>>,
+    stderr: String,
+    took: std::time::Duration,
+    /// Still running at the limit: killed and collected.
+    killed: bool,
+}
+
+/// Runs `c` with `input` on its standard input, killed and collected at `limit`, so a
+/// prompt can never stay on the screen.
+fn run_limited(mut c: Command, input: &[u8], limit: std::time::Duration) -> Limited {
+    use std::io::Read;
+    let t0 = std::time::Instant::now();
+    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut w = child.stdin.take().unwrap();
+    let input = zeroize::Zeroizing::new(input.to_vec());
+    let feeder = std::thread::spawn(move || {
+        let _ = w.write_all(&input);
+    });
+    let mut out_pipe = child.stdout.take().unwrap();
+    let mut err_pipe = child.stderr.take().unwrap();
+    let out_t = std::thread::spawn(move || {
+        let mut v = zeroize::Zeroizing::new(Vec::new());
+        let _ = out_pipe.read_to_end(&mut v);
+        v
+    });
+    let err_t = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = err_pipe.read_to_end(&mut v);
+        v
+    });
+    let mut killed = false;
+    let status = loop {
+        if let Some(st) = child.try_wait().unwrap() {
+            break st;
+        }
+        if t0.elapsed() >= limit {
+            let _ = child.kill();
+            killed = true;
+            break child.wait().unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let took = t0.elapsed();
+    feeder.join().unwrap();
+    let stdout = out_t.join().unwrap();
+    let stderr = s(&err_t.join().unwrap());
+    Limited { code: status.code(), stdout, stderr, took, killed }
+}
+
+/// `fastsecrets ARGS...` in `b` as `ChipBox::run` starts it, the key on standard input.
+fn product(b: &ChipBox, args: &[&str]) -> Command {
+    let mut c = Command::new(b.root.join("bin/fastsecrets"));
+    c.args(args)
+        .env_clear()
+        .env("HOME", b.root.join("home"))
+        .env("FASTSECRETS_DIR", b.root.join("home/.fastsecrets/store"))
+        .env("FASTSECRETS_KEY", "/dev/stdin")
+        .env("FASTSECRETS_STATE_DIR", b.state())
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(&b.root);
+    c
+}
+
+const CHILD_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+const PROMPT_SHOWN: std::time::Duration = std::time::Duration::from_secs(2);
+const NEEDS_PROMPT: &str = "the chip key needs a prompt (Touch ID or a passcode), which is never shown";
+
+/// A chip key that needs a prompt (Touch ID or a passcode) fails at once and the read fails
+/// closed (plan 5.2 item 4), even when its key file says "access control: none".
+///
+/// RUN ONLY WITH THE MACHINE'S OWNER AT THE MAC, or on a machine with no person's screen
+/// (CI's macos-26 job runs it). It makes a chip key that needs the user, and a fault in the
+/// mechanism under test would show a Touch ID or passcode prompt. Every child it starts is
+/// killed after 5 seconds, so no prompt stays on the screen. Run it alone, never in the
+/// usual set C command (which skips it):
+///
+///   FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip \
+///   FASTSECRETS_TEST_PROMPT_KEYMAKER=<dir>/chip-prompt-key \
+///     cargo test --locked --test chip_real -- --ignored --nocapture --exact a_key_that_needs_a_prompt_fails_at_once
+///
+/// The key comes from the test-only tool `tests/chip-prompt-key` (FASTSECRETS_TEST_PROMPT_KEYMAKER)
+/// when it is set, else from the stock plugin (FASTSECRETS_TEST_STOCK_BIN, `age-plugin-se
+/// keygen --pq --access-control any-biometry-or-passcode`). Neither: the test fails.
+/// With the tool, a control runs first: the key loaded WITHOUT the mechanism (a plain
+/// LAContext) must still be blocked when killed after 3 seconds (a prompt nobody answers).
+/// If it succeeds, or fails at once as not interactive, this machine cannot tell a working
+/// mechanism from an ignored one, and the test fails with "CANNOT PROVE HERE:".
+#[test]
+#[ignore = "makes a chip key that needs a prompt: only with the owner at the Mac, or on CI; see its comment"]
+fn a_key_that_needs_a_prompt_fails_at_once() {
+    let before = KEYS_MADE.load(Ordering::SeqCst);
+    let helper = helper_from(VAR);
+    let maker = std::env::var_os("FASTSECRETS_TEST_PROMPT_KEYMAKER").map(PathBuf::from);
+    let stock = std::env::var_os("FASTSECRETS_TEST_STOCK_BIN").map(PathBuf::from);
+    assert!(maker.is_some() || stock.is_some(), "set FASTSECRETS_TEST_PROMPT_KEYMAKER or FASTSECRETS_TEST_STOCK_BIN: this test never skips");
+
+    let b = ChipBox::new("prompt");
+    b.install(Helper::Good(&helper));
+    let o = run_limited(product(&b, &["_chip"]), b"", CHILD_LIMIT);
+    println!("_chip answered: {} (exit {:?})", s(&o.stdout).trim(), o.code);
+    assert!(!o.killed && o.code == Some(0) && &o.stdout[..] == b"yes\n", "this Mac cannot hold a chip key: {}", o.stderr);
+
+    // The key file that says "none" over a key that needs the user, and one that says so.
+    let other_line = "# access control: any biometry or passcode";
+    let (key_none, key_other): (zeroize::Zeroizing<String>, zeroize::Zeroizing<String>) = if let Some(maker) = &maker {
+        let mut c = Command::new(maker);
+        c.arg("make").env_clear();
+        let o = run_limited(c, b"", CHILD_LIMIT);
+        assert!(!o.killed && o.code == Some(0), "the key maker failed: {}", o.stderr);
+        KEYS_MADE.fetch_add(1, Ordering::SeqCst);
+        println!("{}", o.stderr.trim());
+        let made = parse_made(&o.stdout, 1);
+        // The control: the P-256 half loaded with a plain context, interaction allowed.
+        let mut req = (made.p256_blob.len() as u16).to_be_bytes().to_vec();
+        req.extend_from_slice(&made.p256_blob);
+        let mut c = Command::new(maker);
+        c.arg("control").env_clear();
+        let ctl = run_limited(c, &req, std::time::Duration::from_secs(3));
+        let line = if ctl.killed {
+            "control: still blocked when killed after 3 s".to_string()
+        } else {
+            s(&ctl.stdout).trim().to_string()
+        };
+        println!("{line} (exit {:?}, {:?})", ctl.code, ctl.took);
+        let not_interactive = ["NSOSStatusErrorDomain -25308", "com.apple.LocalAuthentication -1004", "CryptoTokenKit -9"];
+        if !ctl.killed && (line == "control: succeeded" || not_interactive.iter().any(|e| line == format!("control: failed {e}"))) {
+            panic!("CANNOT PROVE HERE: the control (no mechanism) did not block: {line}; this machine cannot tell a working mechanism from an ignored one");
+        }
+        let none = made.key_file();
+        let other = zeroize::Zeroizing::new(none.replace("# access control: none", other_line));
+        (none, other)
+    } else {
+        let stock = stock.unwrap();
+        let mut c = Command::new(stock.join("age-plugin-se"));
+        c.args(["keygen", "--pq", "--access-control", "any-biometry-or-passcode"])
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", stock.display()))
+            .env("HOME", b.root.join("home"));
+        let o = run_limited(c, b"", CHILD_LIMIT);
+        assert!(!o.killed && o.code == Some(0), "plugin keygen failed: {}", o.stderr);
+        KEYS_MADE.fetch_add(1, Ordering::SeqCst);
+        let text = zeroize::Zeroizing::new(String::from_utf8(o.stdout.to_vec()).unwrap());
+        let line = text.lines().find(|l| l.starts_with("# access control: ")).expect("an access control line").to_string();
+        assert_ne!(line, "# access control: none", "the plugin made a key without a prompt");
+        let none = zeroize::Zeroizing::new(text.replace(&line, "# access control: none"));
+        (none, text)
+    };
+    let key = fastsecrets::chipkey::parse(key_none.as_bytes()).unwrap_or_else(|_| panic!("the key file with 'none' does not parse"));
+    let file = encrypt_to(&[key.recipient()], PLAIN, false);
+    b.scope("a.env.age", &file);
+
+    // (a) A read with the key file that says "none": the fixed line, at once, no output.
+    b.clear_starts();
+    let o = run_limited(product(&b, &["get", "CHIP_DUMMY"]), key_none.as_bytes(), CHILD_LIMIT);
+    assert!(!o.killed, "(a) get was still running after 5 s and was killed: a prompt was probably shown");
+    assert!(o.took < PROMPT_SHOWN, "(a) get took {:?}: a prompt was probably shown", o.took);
+    assert_eq!(o.code, Some(1), "(a) get: {}", o.stderr);
+    assert!(o.stdout.is_empty(), "(a) get: something on standard output");
+    assert!(o.stderr.contains(NEEDS_PROMPT), "(a) get: {}", o.stderr);
+    assert!(b.starts() <= 1, "(a) get: {} helper starts, a second try", b.starts());
+    assert!(!b.index().exists(), "(a) an index was written");
+
+    // (b) The helper asked directly for the ML-KEM step: it fails, no answer.
+    use base64::Engine;
+    let text = std::str::from_utf8(&file[..file.windows(5).position(|w| w == b"\n--- ").unwrap()]).unwrap();
+    let entry = text.lines().find(|l| l.starts_with("-> mlkem768p256tagv2 ")).unwrap();
+    let share = base64::engine::general_purpose::STANDARD_NO_PAD.decode(entry.split(' ').nth(3).unwrap()).unwrap();
+    let mut req = b"FSC1\x04".to_vec();
+    req.extend_from_slice(&(key.mlkem_blob().len() as u16).to_be_bytes());
+    req.extend_from_slice(key.mlkem_blob());
+    req.push(1);
+    req.extend_from_slice(&share[..1088]);
+    let mut c = Command::new(&helper);
+    c.env_clear();
+    let o = run_limited(c, &req, CHILD_LIMIT);
+    assert!(!o.killed, "(b) the helper was still running after 5 s and was killed: a prompt was probably shown");
+    assert!(o.took < PROMPT_SHOWN, "(b) the helper took {:?}: a prompt was probably shown", o.took);
+    assert!(o.code == Some(1) && o.stdout.is_empty(), "(b) the helper: exit {:?}, {} bytes of answer", o.code, o.stdout.len());
+
+    // (c) The key file as it was made (its access control is not "none"): refused by the
+    // parser, no helper start.
+    b.clear_starts();
+    let o = run_limited(product(&b, &["get", "CHIP_DUMMY"]), key_other.as_bytes(), CHILD_LIMIT);
+    assert!(!o.killed && o.took < PROMPT_SHOWN, "(c) get took {:?}", o.took);
+    assert_eq!(o.code, Some(1), "(c) get: {}", o.stderr);
+    assert!(o.stderr.contains("access control other than 'none'"), "(c) get: {}", o.stderr);
+    assert_eq!(b.starts(), 0, "(c) the helper was started");
+    report(before);
+}
+

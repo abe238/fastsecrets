@@ -68,9 +68,15 @@ Nothing here is done yet. The repository is local and private until every box is
       `CARGO_TARGET_DIR=target/test-keys FASTSECRETS_TEST_KEYS_HELPER=<dir>/test/_fastsecrets-chip cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys`;
       and on Apple silicon, with the machine owner's say-so (it makes throwaway chip keys,
       held in memory only),
-      `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no`.
+      `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once`.
       The release's Mac tarballs hold the chip build of the helper, never the test one
       (`scripts/package.sh` refuses a test build of either program).
+- [ ] `a_key_that_needs_a_prompt_fails_at_once` (a chip key that needs Touch ID or a
+      passcode fails at once, with no prompt): green in CI's `chip` job on `macos-26`, or run
+      alone, with `--exact`, only with the machine's owner at the Mac:
+      `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip FASTSECRETS_TEST_PROMPT_KEYMAKER=<dir>/chip-prompt-key cargo test --locked --test chip_real -- --ignored --nocapture --exact a_key_that_needs_a_prompt_fails_at_once`
+      (the tool: `tests/chip-prompt-key/main.swift`, test only, never packaged). A line
+      starting `CANNOT PROVE HERE:` is a failure, never a pass.
 - [ ] gitleaks on tree and history, as above.
 - [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
       four targets, writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.

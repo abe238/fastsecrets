@@ -104,7 +104,7 @@ fn decrypt(args: &[OsString]) -> i32 {
     };
     if !matches!(opened, pq::Opened::Plain(_)) {
         if let Some(f) = chip_id.as_ref().and_then(|id| chipread::Failure::failure(id)) {
-            return fail(OP, &format!("{}: {}", file.display(), chipread::message(f, None, &chipread::helper_path())));
+            return fail(OP, &format!("{}: {}", file.display(), chipread::message(f, None, &chipread::helper_shown())));
         }
     }
     match opened {
@@ -206,12 +206,20 @@ fn chip(args: &[OsString]) -> i32 {
     // for this text; a test runs `_chip` and reads it).
     #[cfg(feature = "insecure-test-keys-never-ship")]
     errln!("fastsecrets {OP}: FASTSECRETS-TEST-KEYS-BUILD: this binary reads software test keys only; never ship it");
+    // No resolvable version folder: not installed, and nothing is looked up.
     let helper = chipread::helper_path();
     #[cfg(target_os = "macos")]
-    let answer = crate::chip_macos::probe(&helper);
+    let answer = match &helper {
+        Some(h) => crate::chip_macos::probe(h),
+        None => Ok(chipread::Probe::NotInstalled),
+    };
     // Off a Mac there is never a helper; a file there is not one this binary can use.
     #[cfg(not(target_os = "macos"))]
-    let answer = if helper.exists() { Err(chipread::Fault::CannotStart) } else { Ok(chipread::Probe::NotInstalled) };
+    let answer = match &helper {
+        Some(h) if h.exists() => Err(chipread::Fault::CannotStart),
+        _ => Ok(chipread::Probe::NotInstalled),
+    };
+    let helper = chipread::helper_shown();
     match answer {
         Ok(p) => {
             let written = !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed)

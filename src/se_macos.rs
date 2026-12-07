@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use zeroize::Zeroizing;
 
-use crate::p256tag::Ecdh;
+use crate::p256tag::{Ecdh, EcdhError};
 
 type CFTypeRef = *const c_void;
 type CFIndex = isize;
@@ -35,6 +35,10 @@ struct Api {
         unsafe extern "C" fn(CFTypeRef, *const CFTypeRef, *const CFTypeRef, CFIndex, *const Opaque, *const Opaque) -> CFTypeRef,
     CFStringCreateWithBytes: unsafe extern "C" fn(CFTypeRef, *const u8, CFIndex, u32, u8) -> CFTypeRef,
     CFRelease: unsafe extern "C" fn(CFTypeRef),
+    CFEqual: unsafe extern "C" fn(CFTypeRef, CFTypeRef) -> u8,
+    CFErrorGetDomain: unsafe extern "C" fn(CFTypeRef) -> CFTypeRef,
+    CFErrorGetCode: unsafe extern "C" fn(CFTypeRef) -> CFIndex,
+    kCFErrorDomainOSStatus: CFTypeRef,
     kCFTypeDictionaryKeyCallBacks: *const Opaque,
     kCFTypeDictionaryValueCallBacks: *const Opaque,
     SecKeyCreateWithData: unsafe extern "C" fn(CFTypeRef, CFTypeRef, *mut CFTypeRef) -> CFTypeRef,
@@ -49,6 +53,7 @@ struct Api {
     kSecAttrTokenID: CFTypeRef,
     kSecAttrTokenIDSecureEnclave: CFTypeRef,
     kSecKeyAlgorithmECDHKeyExchangeStandard: CFTypeRef,
+    kSecUseAuthenticationContext: CFTypeRef,
 }
 
 // Feature `prelink-frameworks` (default): the two libraries are launch-time dependencies
@@ -80,6 +85,10 @@ mod linked {
             external: u8,
         ) -> CFTypeRef;
         pub fn CFRelease(cf: CFTypeRef);
+        pub fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> u8;
+        pub fn CFErrorGetDomain(e: CFTypeRef) -> CFTypeRef;
+        pub fn CFErrorGetCode(e: CFTypeRef) -> CFIndex;
+        pub static kCFErrorDomainOSStatus: CFTypeRef;
         pub static kCFTypeDictionaryKeyCallBacks: Opaque;
         pub static kCFTypeDictionaryValueCallBacks: Opaque;
     }
@@ -104,6 +113,7 @@ mod linked {
         pub static kSecAttrTokenID: CFTypeRef;
         pub static kSecAttrTokenIDSecureEnclave: CFTypeRef;
         pub static kSecKeyAlgorithmECDHKeyExchangeStandard: CFTypeRef;
+        pub static kSecUseAuthenticationContext: CFTypeRef;
     }
 }
 
@@ -117,6 +127,10 @@ unsafe fn load_api() -> Option<Api> {
         CFDictionaryCreate,
         CFStringCreateWithBytes,
         CFRelease,
+        CFEqual,
+        CFErrorGetDomain,
+        CFErrorGetCode,
+        kCFErrorDomainOSStatus,
         kCFTypeDictionaryKeyCallBacks: &kCFTypeDictionaryKeyCallBacks,
         kCFTypeDictionaryValueCallBacks: &kCFTypeDictionaryValueCallBacks,
         SecKeyCreateWithData,
@@ -131,6 +145,7 @@ unsafe fn load_api() -> Option<Api> {
         kSecAttrTokenID,
         kSecAttrTokenIDSecureEnclave,
         kSecKeyAlgorithmECDHKeyExchangeStandard,
+        kSecUseAuthenticationContext,
     })
 }
 
@@ -184,10 +199,11 @@ unsafe fn load_api() -> Option<Api> {
         (!p.is_null()).then_some(p)
     };
     // A data symbol holding a CFStringRef: read the pointer it holds.
-    let konst = |name: &std::ffi::CStr| -> Option<CFTypeRef> {
-        let v = *(sym(sec, name)? as *const CFTypeRef);
+    let konst_in = |lib: *mut c_void, name: &std::ffi::CStr| -> Option<CFTypeRef> {
+        let v = *(sym(lib, name)? as *const CFTypeRef);
         (!v.is_null()).then_some(v)
     };
+    let konst = |name: &std::ffi::CStr| konst_in(sec, name);
     macro_rules! f {
         ($lib:expr, $name:literal) => {
             std::mem::transmute::<*mut c_void, _>(sym($lib, $name)?)
@@ -200,6 +216,10 @@ unsafe fn load_api() -> Option<Api> {
         CFDictionaryCreate: f!(cf, c"CFDictionaryCreate"),
         CFStringCreateWithBytes: f!(cf, c"CFStringCreateWithBytes"),
         CFRelease: f!(cf, c"CFRelease"),
+        CFEqual: f!(cf, c"CFEqual"),
+        CFErrorGetDomain: f!(cf, c"CFErrorGetDomain"),
+        CFErrorGetCode: f!(cf, c"CFErrorGetCode"),
+        kCFErrorDomainOSStatus: konst_in(cf, c"kCFErrorDomainOSStatus")?,
         kCFTypeDictionaryKeyCallBacks: sym(cf, c"kCFTypeDictionaryKeyCallBacks")? as *const Opaque,
         kCFTypeDictionaryValueCallBacks: sym(cf, c"kCFTypeDictionaryValueCallBacks")? as *const Opaque,
         SecKeyCreateWithData: f!(sec, c"SecKeyCreateWithData"),
@@ -214,7 +234,131 @@ unsafe fn load_api() -> Option<Api> {
         kSecAttrTokenID: konst(c"kSecAttrTokenID")?,
         kSecAttrTokenIDSecureEnclave: konst(c"kSecAttrTokenIDSecureEnclave")?,
         kSecKeyAlgorithmECDHKeyExchangeStandard: konst(c"kSecKeyAlgorithmECDHKeyExchangeStandard")?,
+        kSecUseAuthenticationContext: konst(c"kSecUseAuthenticationContext")?,
     })
+}
+
+/// What keeps the chip's P-256 step from ever showing a prompt (plan 5.2 item 4): an
+/// `LAContext` with `interactionNotAllowed` set, passed as `kSecUseAuthenticationContext` in
+/// the dictionary of `SecKeyCreateWithData`. Apple's Security source (Security-61901,
+/// SecKey.m `SecKeyCreateWithData` and SecCTKKey.m `initWithAttributes`) hands a key with a
+/// token id that dictionary as is, and the token session it makes takes its `LAContext` from
+/// `kSecUseAuthenticationContext`; every later operation of the key (the key exchange
+/// included) runs in that session with `authenticateWhenNeeded`. `kSecUseAuthenticationUI`
+/// is read only by `SecKeySetParameter`, never at creation, so it is not used here.
+/// Loaded by `dlopen` in both builds (no framework is linked for it); any piece missing
+/// fails the load, never a load without it.
+struct Auth {
+    /// `objc_msgSend`, once per signature used.
+    msg_id: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void,
+    msg_set_bool: unsafe extern "C" fn(*mut c_void, *const c_void, i8),
+    msg_get_bool: unsafe extern "C" fn(*mut c_void, *const c_void) -> i8,
+    msg_responds: unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void) -> i8,
+    la_context: *mut c_void,
+    alloc: *const c_void,
+    init: *const c_void,
+    responds: *const c_void,
+    set_not_interactive: *const c_void,
+    not_interactive: *const c_void,
+    la_error_domain: CFTypeRef,
+    tk_error_domain: CFTypeRef,
+}
+
+// SAFETY: a class, selectors, function addresses and immortal constants; nothing is mutated.
+unsafe impl Sync for Auth {}
+unsafe impl Send for Auth {}
+
+static AUTH: OnceLock<Option<Auth>> = OnceLock::new();
+
+/// The codes that mean "this key needs a prompt, and none may be shown". From the SDK
+/// headers: SecBase.h `errSecInteractionNotAllowed`, LAPublicDefines.h
+/// `kLAErrorNotInteractive`, TKError.h `TKErrorCodeAuthenticationNeeded`. Security's own
+/// mapping turns the second into the first (SecItem.m
+/// `osstatus_for_localauthentication_error`); the key exchange of a token key passes the
+/// token's error on as it is (SecCTKKey.m `SecCTKKeyCopyOperationResult`), so all three are
+/// read.
+const ERR_SEC_INTERACTION_NOT_ALLOWED: CFIndex = -25308;
+const LA_ERROR_NOT_INTERACTIVE: CFIndex = -1004;
+const TK_ERROR_AUTHENTICATION_NEEDED: CFIndex = -9;
+
+const OBJC_PATH: &std::ffi::CStr = c"/usr/lib/libobjc.A.dylib";
+const LA_PATH: &std::ffi::CStr = c"/System/Library/Frameworks/LocalAuthentication.framework/Versions/A/LocalAuthentication";
+const TK_PATH: &std::ffi::CStr = c"/System/Library/Frameworks/CryptoTokenKit.framework/Versions/A/CryptoTokenKit";
+
+fn auth() -> Result<&'static Auth, String> {
+    AUTH.get_or_init(|| {
+        // SAFETY: dlopen/dlsym with constant NUL-terminated names; every symbol is checked
+        // for null and called only with the C signature declared in `Auth`.
+        let a = unsafe { load_auth() };
+        crate::trace::mark("LocalAuthentication ready");
+        a
+    })
+    .as_ref()
+    .ok_or_else(|| "cannot load LocalAuthentication".to_string())
+}
+
+unsafe fn load_auth() -> Option<Auth> {
+    let open = |p: &std::ffi::CStr| {
+        let h = libc::dlopen(p.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
+        (!h.is_null()).then_some(h)
+    };
+    let (objc, la, tk) = (open(OBJC_PATH)?, open(LA_PATH)?, open(TK_PATH)?);
+    let sym = |lib: *mut c_void, name: &std::ffi::CStr| -> Option<*mut c_void> {
+        let p = libc::dlsym(lib, name.as_ptr());
+        (!p.is_null()).then_some(p)
+    };
+    let konst = |lib: *mut c_void, name: &std::ffi::CStr| -> Option<CFTypeRef> {
+        let v = *(sym(lib, name)? as *const CFTypeRef);
+        (!v.is_null()).then_some(v)
+    };
+    let send = sym(objc, c"objc_msgSend")?;
+    let get_class: unsafe extern "C" fn(*const libc::c_char) -> *mut c_void =
+        std::mem::transmute::<*mut c_void, _>(sym(objc, c"objc_getClass")?);
+    let sel_register: unsafe extern "C" fn(*const libc::c_char) -> *const c_void =
+        std::mem::transmute::<*mut c_void, _>(sym(objc, c"sel_registerName")?);
+    let sel = |n: &std::ffi::CStr| {
+        let s = sel_register(n.as_ptr());
+        (!s.is_null()).then_some(s)
+    };
+    let la_context = get_class(c"LAContext".as_ptr());
+    if la_context.is_null() {
+        return None;
+    }
+    Some(Auth {
+        msg_id: std::mem::transmute::<*mut c_void, _>(send),
+        msg_set_bool: std::mem::transmute::<*mut c_void, _>(send),
+        msg_get_bool: std::mem::transmute::<*mut c_void, _>(send),
+        msg_responds: std::mem::transmute::<*mut c_void, _>(send),
+        la_context,
+        alloc: sel(c"alloc")?,
+        init: sel(c"init")?,
+        responds: sel(c"respondsToSelector:")?,
+        set_not_interactive: sel(c"setInteractionNotAllowed:")?,
+        not_interactive: sel(c"interactionNotAllowed")?,
+        la_error_domain: konst(la, c"LAErrorDomain")?,
+        tk_error_domain: konst(tk, c"TKErrorDomain")?,
+    })
+}
+
+/// A new `LAContext` with `interactionNotAllowed` set and read back. None when any step
+/// fails: the caller then does not load the key.
+fn no_prompt_context(au: &Auth) -> Option<Cf> {
+    // SAFETY: messages to the LAContext class and to the object it made, each with the
+    // signature of its method; the object is owned (+1 from alloc/init) by the Cf, whose
+    // CFRelease also releases an Objective-C object.
+    unsafe {
+        let o = (au.msg_id)(au.la_context, au.alloc);
+        if o.is_null() {
+            return None;
+        }
+        let ctx = Cf::new((au.msg_id)(o, au.init) as CFTypeRef)?;
+        let o = ctx.0 as *mut c_void;
+        if (au.msg_responds)(o, au.responds, au.set_not_interactive) == 0 || (au.msg_responds)(o, au.responds, au.not_interactive) == 0 {
+            return None;
+        }
+        (au.msg_set_bool)(o, au.set_not_interactive, 1);
+        ((au.msg_get_bool)(o, au.not_interactive) != 0).then_some(ctx)
+    }
 }
 
 const UTF8: u32 = 0x0800_0100;
@@ -262,6 +406,27 @@ fn drop_err(e: CFTypeRef) {
     drop(Cf::new(e));
 }
 
+/// The cause of a failed call, from its CFErrorRef out-parameter (then released): a key
+/// that needs a prompt, or `what`. Only the error's domain and code are read; no text of
+/// it ever reaches a message.
+fn cause(a: &Api, e: CFTypeRef, what: &str) -> EcdhError {
+    let Some(e) = Cf::new(e) else { return what.into() };
+    // SAFETY: a CFErrorRef owned by `e`.
+    let (domain, code) = unsafe { ((a.CFErrorGetDomain)(e.0), (a.CFErrorGetCode)(e.0)) };
+    // SAFETY: two CF objects (CFEqual is called only with both non-null).
+    let is = |d: CFTypeRef| !domain.is_null() && !d.is_null() && unsafe { (a.CFEqual)(domain, d) } != 0;
+    let needs_prompt = (is(a.kCFErrorDomainOSStatus) && code == ERR_SEC_INTERACTION_NOT_ALLOWED)
+        || auth().is_ok_and(|au| {
+            (is(au.la_error_domain) && code == LA_ERROR_NOT_INTERACTIVE)
+                || (is(au.tk_error_domain) && code == TK_ERROR_AUTHENTICATION_NEEDED)
+        });
+    if needs_prompt {
+        EcdhError::NeedsPrompt
+    } else {
+        what.into()
+    }
+}
+
 fn bytes_of<'c>(a: &Api, d: &'c Cf) -> &'c [u8] {
     // SAFETY: d is a CFData; the slice lives as long as d.
     unsafe {
@@ -275,34 +440,40 @@ fn bytes_of<'c>(a: &Api, d: &'c Cf) -> &'c [u8] {
 
 pub struct SeKey {
     key: Cf,
+    /// The context that forbids prompts, held as long as the key (its token session holds
+    /// it too). None for a software test key, which cannot prompt.
+    _no_prompt: Option<Cf>,
 }
 
 impl SeKey {
-    /// `SecKeyCreateWithData(handle, {EC, private, tokenID SecureEnclave, "toid": handle})`.
-    pub fn load(handle: &[u8]) -> Result<SeKey, String> {
+    /// `SecKeyCreateWithData(handle, {EC, private, tokenID SecureEnclave, "toid": handle,
+    /// kSecUseAuthenticationContext: a context that forbids prompts})` (`Auth`).
+    pub fn load(handle: &[u8]) -> Result<SeKey, EcdhError> {
         let a = api()?;
+        let ctx = no_prompt_context(auth()?).ok_or("cannot make a context that forbids prompts")?;
         let h = data(a, handle).ok_or("CFDataCreate failed")?;
         // SAFETY: constant byte string.
         let toid = Cf::new(unsafe { (a.CFStringCreateWithBytes)(ptr::null(), b"toid".as_ptr(), 4, UTF8, 0) })
             .ok_or("CFString failed")?;
         let attrs = dict(
             a,
-            &[a.kSecAttrKeyType, a.kSecAttrKeyClass, a.kSecAttrTokenID, toid.0],
-            &[a.kSecAttrKeyTypeECSECPrimeRandom, a.kSecAttrKeyClassPrivate, a.kSecAttrTokenIDSecureEnclave, h.0],
+            &[a.kSecAttrKeyType, a.kSecAttrKeyClass, a.kSecAttrTokenID, toid.0, a.kSecUseAuthenticationContext],
+            &[a.kSecAttrKeyTypeECSECPrimeRandom, a.kSecAttrKeyClassPrivate, a.kSecAttrTokenIDSecureEnclave, h.0, ctx.0],
         )
         .ok_or("CFDictionaryCreate failed")?;
         let mut err: CFTypeRef = ptr::null();
         // SAFETY: valid CFData and CFDictionary; err is an out-parameter.
         let k = unsafe { (a.SecKeyCreateWithData)(h.0, attrs.0, &mut err) };
+        let Some(key) = Cf::new(k) else { return Err(cause(a, err, "SecKeyCreateWithData failed")) };
         drop_err(err);
-        Ok(SeKey { key: Cf::new(k).ok_or("SecKeyCreateWithData failed")? })
+        Ok(SeKey { key, _no_prompt: Some(ctx) })
     }
 
     /// The test-keys build only: a software P-256 key in its x9.63 private form (what the
     /// test-keys helper makes), through the same calls with no chip token, for machines
     /// with no Secure Enclave. Never in a packaged build (scripts/package.sh).
     #[cfg(feature = "insecure-test-keys-never-ship")]
-    pub fn load_software_test_key(x963_private: &[u8]) -> Result<SeKey, String> {
+    pub fn load_software_test_key(x963_private: &[u8]) -> Result<SeKey, EcdhError> {
         let a = api()?;
         let d = data(a, x963_private).ok_or("CFDataCreate failed")?;
         let attrs = dict(a, &[a.kSecAttrKeyType, a.kSecAttrKeyClass], &[a.kSecAttrKeyTypeECSECPrimeRandom, a.kSecAttrKeyClassPrivate])
@@ -311,24 +482,24 @@ impl SeKey {
         // SAFETY: valid CFData and CFDictionary; err is an out-parameter.
         let k = unsafe { (a.SecKeyCreateWithData)(d.0, attrs.0, &mut err) };
         drop_err(err);
-        Ok(SeKey { key: Cf::new(k).ok_or("SecKeyCreateWithData failed")? })
+        Ok(SeKey { key: Cf::new(k).ok_or("SecKeyCreateWithData failed")?, _no_prompt: None })
     }
 }
 
 impl Ecdh for SeKey {
-    fn public_x963(&self) -> Result<[u8; 65], String> {
+    fn public_x963(&self) -> Result<[u8; 65], EcdhError> {
         let a = api()?;
         // SAFETY: valid SecKeyRef.
         let p = Cf::new(unsafe { (a.SecKeyCopyPublicKey)(self.key.0) }).ok_or("SecKeyCopyPublicKey failed")?;
         let mut err: CFTypeRef = ptr::null();
         // SAFETY: valid public SecKeyRef.
         let d = unsafe { (a.SecKeyCopyExternalRepresentation)(p.0, &mut err) };
+        let Some(d) = Cf::new(d) else { return Err(cause(a, err, "SecKeyCopyExternalRepresentation failed")) };
         drop_err(err);
-        let d = Cf::new(d).ok_or("SecKeyCopyExternalRepresentation failed")?;
-        bytes_of(a, &d).try_into().map_err(|_| "public key is not 65 bytes".to_string())
+        bytes_of(a, &d).try_into().map_err(|_| "public key is not 65 bytes".into())
     }
 
-    fn ecdh(&self, peer_x963: &[u8; 65]) -> Result<Zeroizing<[u8; 32]>, String> {
+    fn ecdh(&self, peer_x963: &[u8; 65]) -> Result<Zeroizing<[u8; 32]>, EcdhError> {
         let a = api()?;
         let pd = data(a, peer_x963).ok_or("CFDataCreate failed")?;
         let attrs = dict(a, &[a.kSecAttrKeyType, a.kSecAttrKeyClass], &[a.kSecAttrKeyTypeECSECPrimeRandom, a.kSecAttrKeyClassPublic])
@@ -347,8 +518,8 @@ impl Ecdh for SeKey {
         let r = unsafe {
             (a.SecKeyCopyKeyExchangeResult)(self.key.0, a.kSecKeyAlgorithmECDHKeyExchangeStandard, peer.0, params.0, &mut err)
         };
+        let Some(r) = Cf::new(r) else { return Err(cause(a, err, "SecKeyCopyKeyExchangeResult failed")) };
         drop_err(err);
-        let r = Cf::new(r).ok_or("SecKeyCopyKeyExchangeResult failed")?;
         let b = bytes_of(a, &r);
         if b.len() != 32 {
             return Err("key exchange result is not 32 bytes".into());

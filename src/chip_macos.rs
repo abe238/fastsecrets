@@ -18,6 +18,7 @@ use crate::chip::CT_PQ;
 use crate::chipread::{self, Backend, Fault, MlkemAnswer, Pending, Probe, TIME_LIMIT};
 use crate::p256tag::Ecdh;
 use crate::CF_ENCODING_AT_EXEC;
+use zeroize::Zeroizing;
 
 /// The pid of the helper while one runs, so the `--deadline-ms` watchdog can kill it
 /// before it ends this process (`kill_running`). 0 when none runs.
@@ -25,6 +26,12 @@ static RUNNING: AtomicI32 = AtomicI32::new(0);
 
 /// Kills a running helper. For the watchdog, just before `_exit`: the helper would
 /// otherwise outlive this process for up to its own time limit.
+///
+/// Known limit: `run` and `Drop` clear the pid only after `waitpid` collected the helper,
+/// so in the microseconds between the two the watchdog could signal a pid that was just
+/// collected; that would harm another process only if the system reused the pid in that
+/// window. The way out, not built: learn of the exit with `waitid(..., WNOWAIT)`, clear the
+/// pid, then collect.
 pub fn kill_running() {
     let pid = RUNNING.swap(0, Ordering::SeqCst);
     if pid > 0 {
@@ -35,12 +42,14 @@ pub fn kill_running() {
 
 /// The real helper and chip.
 pub struct System {
+    /// Only an absolute path is ever tested or started (`Running::start`, `probe`). Empty
+    /// when the version folder cannot be resolved: not installed.
     pub helper: PathBuf,
 }
 
 impl System {
     pub fn new() -> System {
-        System { helper: chipread::helper_path() }
+        System { helper: chipread::helper_path().unwrap_or_default() }
     }
 }
 
@@ -89,7 +98,9 @@ impl Running {
     /// Starts the helper and writes what of `request` fits now; the rest is written in
     /// `run`, under the same time limit.
     fn start(helper: &Path, request: Vec<u8>) -> Result<Running, Fault> {
-        if !helper.is_file() {
+        // A path that is not absolute would be resolved against the current folder: never
+        // tested, never started.
+        if !helper.is_absolute() || !helper.is_file() {
             return Err(Fault::NotInstalled);
         }
         let path = CString::new(helper.as_os_str().as_bytes()).map_err(|_| Fault::CannotStart)?;
@@ -195,10 +206,12 @@ impl Running {
     }
 
     /// The helper's whole output (at most `max` bytes, more is malformed) and its exit,
-    /// within what is left of the time limit.
-    fn run(mut self, max: usize) -> Result<Vec<u8>, Fault> {
-        let mut out = Vec::with_capacity(max + 1);
-        let mut buf = [0u8; 4096];
+    /// within what is left of the time limit. The answer holds shared secrets: both the
+    /// buffer and the output are zeroized on every path (the capacity is never exceeded,
+    /// so the vector never reallocates and leaves no copy behind).
+    fn run(mut self, max: usize) -> Result<Zeroizing<Vec<u8>>, Fault> {
+        let mut out = Zeroizing::new(Vec::with_capacity(max + 1));
+        let mut buf = Zeroizing::new([0u8; 4096]);
         while self.stdout >= 0 {
             let ms = self.left_ms().ok_or(Fault::Timeout)?;
             let mut fds = [
@@ -262,7 +275,7 @@ struct PendingMlkem {
 impl Pending for PendingMlkem {
     fn finish(self: Box<Self>) -> Result<MlkemAnswer, Fault> {
         let max = chipread::mlkem_answer_len(self.count);
-        let out = zeroize::Zeroizing::new(self.running.run(max)?);
+        let out = self.running.run(max)?;
         chipread::parse_mlkem_answer(&out, self.count)
     }
 }
@@ -287,7 +300,7 @@ fn load_p256(blob: &[u8]) -> Result<Box<dyn Ecdh>, Fault> {
     if is_software_key(blob) {
         return Err(Fault::TestKey);
     }
-    let k = crate::se_macos::SeKey::load(blob).map_err(|_| Fault::P256Failed)?;
+    let k = crate::se_macos::SeKey::load(blob).map_err(chipread::p256_fault)?;
     Ok(Box::new(k))
 }
 
@@ -295,7 +308,7 @@ fn load_p256(blob: &[u8]) -> Result<Box<dyn Ecdh>, Fault> {
 /// Security.framework calls with no chip token. Never in a packaged build.
 #[cfg(feature = "insecure-test-keys-never-ship")]
 fn load_p256(blob: &[u8]) -> Result<Box<dyn Ecdh>, Fault> {
-    let k = crate::se_macos::SeKey::load_software_test_key(blob).map_err(|_| Fault::P256Failed)?;
+    let k = crate::se_macos::SeKey::load_software_test_key(blob).map_err(chipread::p256_fault)?;
     Ok(Box::new(k))
 }
 
@@ -307,9 +320,28 @@ pub fn is_software_key(blob: &[u8]) -> bool {
 /// helper is there and does not start, exits with an error, answers something else, or
 /// takes longer than the time limit). No second try: the caller asks again if it wants.
 pub fn probe(helper: &Path) -> Result<Probe, Fault> {
-    if !helper.is_file() {
+    if !helper.is_absolute() || !helper.is_file() {
         return Ok(Probe::NotInstalled);
     }
     let out = Running::start(helper, chipread::probe_request())?.run(7)?;
     chipread::parse_probe_answer(&out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A helper path that is not absolute is never tested or started, even when a file is
+    /// there relative to the current folder (the test's folder is the crate root, which
+    /// holds `Cargo.toml`): not installed.
+    #[test]
+    fn a_relative_helper_path_is_not_installed() {
+        let rel = Path::new("Cargo.toml");
+        assert!(rel.is_file(), "the test needs a file at a relative path");
+        let sys = System { helper: rel.to_path_buf() };
+        assert_eq!(sys.start(&[0u8; 40], &[&[0u8; CT_PQ]]).err(), Some(Fault::NotInstalled));
+        assert_eq!(probe(rel), Ok(Probe::NotInstalled));
+        let none = System { helper: PathBuf::new() };
+        assert_eq!(none.start(&[0u8; 40], &[&[0u8; CT_PQ]]).err(), Some(Fault::NotInstalled));
+    }
 }
