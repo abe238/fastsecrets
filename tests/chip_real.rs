@@ -37,6 +37,22 @@ fn report(before: usize) {
     println!("chip keys made in this test: {}", KEYS_MADE.load(Ordering::SeqCst) - before);
 }
 
+/// The time of a good chip read: the median wall time of 10 warm `get` reads with the real
+/// helper (the index from the round trip is in place). Printed, never asserted.
+fn median_warm_get(b: &ChipBox, key: &str) {
+    let mut t: Vec<std::time::Duration> = (0..10)
+        .map(|_| {
+            let t0 = std::time::Instant::now();
+            let (o, _) = b.run(&["get", "CHIP_DUMMY"], key);
+            let took = t0.elapsed();
+            assert_eq!(o.status.code(), Some(0), "timed get: {}", s(&o.stderr));
+            took
+        })
+        .collect();
+    t.sort();
+    println!("a good chip read: median wall time of 10 warm get reads: {:.2} ms", (t[4] + t[5]).as_secs_f64() * 500.0);
+}
+
 #[test]
 #[ignore = "makes throwaway chip keys: Apple silicon, macOS 26+, FASTSECRETS_TEST_CHIP_HELPER"]
 fn chip_round_trip_failures_and_halves() {
@@ -48,6 +64,7 @@ fn chip_round_trip_failures_and_halves() {
     let key = made.key_file();
     round_trip(&b, &key, &encrypt_to(&[&made.recipient()], PLAIN, false));
     round_trip(&b, &key, &encrypt_to(&[&made.recipient()], PLAIN, true));
+    median_warm_get(&b, &key);
     failing_helpers(&b, &helper, &made);
     public_halves_disagree(&b, &helper, &made, &other);
     refused_file_starts_no_helper(&b, &helper, &made);
