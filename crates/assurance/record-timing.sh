@@ -3,6 +3,8 @@
 # machine and the build, the positive control, then the run itself. Run it from anywhere;
 # it needs the release build of the timing program (see README.md). MEASUREMENTS defaults to
 # the harness default of 1,000,000 per comparison. Exit status: the timing program's own.
+# The recorded run measures with the timing mode (DIT) on where the machine has it; the
+# script prints the run's own line on that to the terminal, so nobody has to open OUT to see it.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$1"; n="${2:-}"
@@ -30,5 +32,7 @@ echo "control exit: $?" >> "$out"
 if [ -n "$n" ]; then "$bin" --measurements "$n" --deadline-secs 14400 >> "$out" 2>&1; else "$bin" >> "$out" 2>&1; fi
 rc=$?
 echo "exit: $rc" >> "$out"
+mode="$(awk '/^== recorded run/ { r = 1 } r && /^timing mode \(DIT\)/ { print; exit }' "$out")"
+echo "record-timing: ${mode:-no timing mode line in the recorded run}"
 echo "load average at end (1, 5, 15 min): $(load)" >> "$out"
 exit $rc

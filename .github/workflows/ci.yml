@@ -55,19 +55,22 @@ jobs:
   # The post-quantum core as a crate of its own (plan 5.7, T18 and T5). Always its own cargo
   # call, never `--workspace`: built together with the reader, the reader's `age` features
   # are switched on in the core too, and that would hide what the feature test checks.
+  # ubuntu-24.04-arm compiles and runs the arm64 Linux path of the timing mode
+  # (src/pq/timing.rs) on real hardware; macos-26 runs the Apple silicon path.
   core:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04, macos-26]
+        os: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
         with:
           toolchain: stable
+      # --nocapture so the log shows which timing mode path the tests ran.
       - name: cargo test, the core alone
-        run: cargo test -p fastsecrets-core --locked
+        run: cargo test -p fastsecrets-core --locked -- --nocapture
 
   # The release gates for the pinned ML-KEM code (plan 2.8, T20 and the ML-KEM half of T21):
   # the pin check, the NIST and Wycheproof answers, the cross-check against aws-lc-rs. A

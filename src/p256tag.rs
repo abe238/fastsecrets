@@ -16,6 +16,8 @@ use p256::elliptic_curve::sec1::ToSec1Point;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
+use crate::pq::timing;
+
 const KEM_SUITE: &[u8] = b"KEM\x00\x10";
 const HPKE_SUITE: &[u8] = b"HPKE\x00\x10\x00\x01\x00\x03";
 
@@ -38,7 +40,11 @@ pub fn share_point(share: &[u8]) -> Option<[u8; 65]> {
     pk.to_sec1_point(false).as_bytes().try_into().ok()
 }
 
+// The four functions below work on the ECDH output and the keys derived from it, outside
+// `src/pq/`, so each takes the data-independent-timing guard itself (`pq/timing.rs`).
+
 pub fn labeled_extract(suite: &[u8], salt: &[u8], label: &[u8], ikm: &[u8]) -> Zeroizing<[u8; 32]> {
+    let _timing = timing::Guard::enter();
     let mut l = Zeroizing::new(Vec::with_capacity(7 + suite.len() + label.len() + ikm.len()));
     l.extend_from_slice(b"HPKE-v1");
     l.extend_from_slice(suite);
@@ -49,6 +55,7 @@ pub fn labeled_extract(suite: &[u8], salt: &[u8], label: &[u8], ikm: &[u8]) -> Z
 }
 
 pub fn labeled_expand(suite: &[u8], prk: &[u8; 32], label: &[u8], info: &[u8], out: &mut [u8]) {
+    let _timing = timing::Guard::enter();
     let mut l = Vec::with_capacity(9 + suite.len() + label.len() + info.len());
     l.extend_from_slice(&(out.len() as u16).to_be_bytes());
     l.extend_from_slice(b"HPKE-v1");
@@ -60,6 +67,7 @@ pub fn labeled_expand(suite: &[u8], prk: &[u8; 32], label: &[u8], info: &[u8], o
 
 /// ChaCha20-Poly1305 open of the 32-byte stanza body (16-byte file key + tag), empty AAD.
 pub fn open_body(key: &[u8; 32], nonce: &[u8; 12], body: &[u8]) -> Option<Zeroizing<[u8; 16]>> {
+    let _timing = timing::Guard::enter();
     if body.len() != 32 {
         return None;
     }
@@ -82,6 +90,7 @@ pub fn unwrap_body(
     body: &[u8],
     info: &[u8],
 ) -> Option<Zeroizing<[u8; 16]>> {
+    let _timing = timing::Guard::enter();
     let eae = labeled_extract(KEM_SUITE, b"", b"eae_prk", dh);
     let mut kem_ctx = Vec::with_capacity(130);
     kem_ctx.extend_from_slice(share65);

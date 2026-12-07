@@ -21,6 +21,25 @@
 //!
 //! (Both hold for this crate and for the `fastsecrets` crate, which compiles the same
 //! files with the same `age` features and carries the same three doc tests.)
+//!
+//! The timing guard stays on the thread that made it, because the processor bit it holds
+//! belongs to that thread. It builds (the control), and it is neither `Send` nor `Sync`:
+//!
+//! ```
+//! let _g = fastsecrets_core::timing::Guard::enter();
+//! fn is_sized<T: Sized>() {}
+//! is_sized::<fastsecrets_core::timing::Guard>();
+//! ```
+//!
+//! ```compile_fail
+//! fn is_send<T: Send>() {}
+//! is_send::<fastsecrets_core::timing::Guard>();
+//! ```
+//!
+//! ```compile_fail
+//! fn is_sync<T: Sync>() {}
+//! is_sync::<fastsecrets_core::timing::Guard>();
+//! ```
 
 #[path = "../../../src/pq/mod.rs"]
 mod pq;

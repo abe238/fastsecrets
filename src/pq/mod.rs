@@ -2,6 +2,7 @@
 //! through `crates/core`, as a crate of its own for the Windows and feature tests.
 
 mod armor;
+pub mod timing;
 
 use std::borrow::Cow;
 use std::fmt;
@@ -219,6 +220,9 @@ pub fn parse_recipients(text: &[u8]) -> Result<Recipients, String> {
 /// size is computed from the recipients first, so a file the policy would refuse is never
 /// produced (D14).
 pub fn encrypt(plain: &[u8], recipients: &Recipients) -> Result<Vec<u8>, String> {
+    // Every function here that handles a secret key or plain text runs under the
+    // data-independent-timing mode (`timing.rs`).
+    let _timing = timing::Guard::enter();
     let bound = recipients.header_bytes();
     if bound > MAX_HEADER {
         return Err(format!(
@@ -295,6 +299,7 @@ impl fmt::Debug for Opened {
 /// bytes that are then decrypted; plain text is returned only after the whole payload
 /// has checked out (B4). Identities are `age::Identity` so a chip identity fits later.
 pub fn decrypt(file: &[u8], identities: &[&dyn age::Identity]) -> Opened {
+    let _timing = timing::Guard::enter();
     let bin = match dearmor(file) {
         Ok(b) => b,
         Err(e) => return Opened::Error(e),
@@ -349,6 +354,7 @@ impl fmt::Debug for FileKey {
 /// Makes a new post-quantum file key. Returns the key file text in the standard age format
 /// (created and public key comments, then the key) and its recipient line.
 pub fn generate_key() -> (Zeroizing<String>, String) {
+    let _timing = timing::Guard::enter();
     let id = age::pq::Identity::generate();
     let recipient = id.to_public().to_string();
     let secret = id.to_string();
@@ -368,6 +374,8 @@ pub fn generate_key() -> (Zeroizing<String>, String) {
 /// a line ends at `\n`, one `\r` before it is dropped, and a line that is empty or starts
 /// with `#` is skipped, whatever bytes the comment holds. Nothing is trimmed: a space
 /// before or after a key, a line of spaces and a byte-order mark are lines that hold no key.
+/// No timing guard here: the iterator is lazy, so a guard would end before any line is
+/// read; `parse_key_file` reads it under its own.
 pub fn key_file_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
     text.split(|&b| b == b'\n').enumerate().filter_map(|(i, raw)| {
         let line = raw.strip_suffix(b"\r").unwrap_or(raw);
@@ -378,6 +386,7 @@ pub fn key_file_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
 /// Reads a key file that holds one post-quantum file key (comments and blank lines
 /// allowed, see `key_file_lines`). Errors name the line, never its content.
 pub fn parse_key_file(text: &[u8]) -> Result<FileKey, String> {
+    let _timing = timing::Guard::enter();
     let mut found = None;
     for (n, line) in key_file_lines(text) {
         if found.is_some() {
