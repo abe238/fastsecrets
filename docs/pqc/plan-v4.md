@@ -7,6 +7,10 @@ no store was touched.
 
 Updated later on 2026-12-06: Q2 is closed. See D6 in section 4.
 
+Second update, same day: C1 is closed (1.0.0 waits for the chip key), the NSA advisory was
+read in full (2.7), an assurance plan replaces the bare audit caveat (2.8), and the
+not-verified list is sorted into settled, owned by a test, and open (section 10).
+
 ## 0. Read this first
 
 **What v3 got wrong (bad news first)**
@@ -16,16 +20,41 @@ Updated later on 2026-12-06: Q2 is closed. See D6 in section 4.
    every 0.6.0 user by `fastsecrets update`.
 2. The message v3 planned for a 0.x store gave commands that do not work as written.
 3. `init` and then `recovery init`, the order v3 told you to use, fails on an empty store.
-4. v3 said "count on the ML-KEM lock alone" as a fact. It rests on one reading of an advisory
-   that nobody here has read. v4 states it as a condition (2.5).
+4. v3 said "count on the ML-KEM lock alone" as a fact. It rested on one reading of an
+   advisory that nobody here had read. The advisory is now read (2.7), and the plan states
+   an assumption and calls it one (2.5).
 
-**What is still not settled**
+**What is not settled (bad news first)**
 
-1. v4's own changes have had no outside review. I did not start a third pass unasked.
-2. The NSA advisory is still unread.
-3. The Mac chip key is still unmeasured and unbuilt.
-4. The post-quantum code under the `age` crate (`ml-kem`, `x-wing`, `hpke`) has no outside
-   audit, and tests cannot show that it leaks nothing through timing.
+1. **The launch now waits on the chip key.** That is what you chose for C1, and it has a
+   price. Four things must work before 1.0.0 can ship, and none is proven yet: a round trip
+   with stock age and the Mac plugin in both directions, a build of the helper program on the
+   release machines (the workflow runs on macOS 15 images today, and the helper needs the
+   macOS 26 SDK), a clean answer on Macs that cannot hold such a key, and a read time you
+   accept. If one fails, 1.0.0 waits until it is fixed, or you change C1.
+2. **The chip read time is not measured.** W0 owns it. With the chip key as the Mac default,
+   every Mac read pays the helper's start plus the chip's time. The 10 ms speed gate was set
+   for file keys and cannot be assumed for chip reads (T16).
+3. **The Rust post-quantum code still has no outside audit.** That fact did not change. What
+   changed: the plan now says where that code runs, what 1.0.0 does about it, and what only
+   an audit would add (2.8).
+4. **Nobody outside knows what the disclosed discoveries are.** The NSA names no broken
+   algorithm (2.7). The plan takes the cautious assumption and labels it (2.5).
+5. v4's changes, this update included, have had no outside review.
+
+**The not-verified list, sorted (section 10).** 16 items: 6 settled today by reading the
+source or running a test, 1 closed by a decision, 7 owned by a named test or work step, and
+2 open.
+
+**What this update changed**
+
+| Change | Where |
+|---|---|
+| C1 is closed: 1.0.0 waits for the chip key, and it is the default on Macs that can hold one | 3.1, 5.2, 6, 7 |
+| The NSA advisory was read in full and is quoted in its own words | 2.7 |
+| An assurance plan for the post-quantum code: where it runs, the release gates, the swap check, what an audit would add | 2.8 |
+| A one-step `rekey` command, so a new key type is a small release | 5.8 |
+| Work order: the chip spike is step one of required work, a new step W4b builds the helper, and W1, W2, W4 and W7 grew | 6.1 |
 
 **What the review changed (eight things you can see)**
 
@@ -37,15 +66,19 @@ Updated later on 2026-12-06: Q2 is closed. See D6 in section 4.
 | 4 | Recovery: the recovery public key is recorded in the store and required on every write. It works on an empty store. You re-enter the passphrase before it counts | "Recovery present" must mean recovery works |
 | 5 | A file that breaks the post-quantum rule stops the whole command, in every command | In v3 such a file could be skipped quietly |
 | 6 | The size limit is checked in bytes when writing. About 40 keys per scope | 41 chip keys would not have fit |
-| 7 | The chip key, if built, is a small separate helper program | The main binary stays pure Rust, and file-key reads cannot slow down |
+| 7 | The chip key is a small separate helper program | The main binary stays pure Rust, and file-key reads cannot slow down |
 | 8 | Helper scripts live in a folder named for their version, and the hourly job goes through the binary | An interrupted install can no longer mix two versions |
 
 Everything else from the review became builder rules and tests (section 6). You do not need
 to read those.
 
-**What I need from you: one answer**
+**What I need from you**
 
-- **C1, the Mac chip key** (3.1): A, B or C. Same letters as v3. My pick is still C.
+- Nothing blocks the plan. C1 is answered (3.1).
+- Optional: a yes to timing the chip on this Mac now. Without it the measurement stays the
+  first step of the chip work (W0).
+- Three optional choices wait in section 11: an outside audit, a request to age upstream,
+  and one more review of this plan.
 
 Q2 is closed, so you do not have to answer it: fastsecrets keeps reading `SECRETS_AGENT=1`
 as an agent marker, next to its own `FASTSECRETS_AGENT`. The project's assistant made that
@@ -85,7 +118,7 @@ it" and it goes.
 | A backup or disk copy leaves your hands | The key goes with it unless excluded | The key cannot be copied |
 | Malware, a bad package or an AI agent running as you | Can copy the key once and decrypt the store forever, from anywhere. A read-only file tool is enough | Can ask the chip to decrypt while it runs on your Mac. Cannot take the key away |
 | The Mac dies | Restore the key from your own backup, if it was in one | The key is gone. A recovery key is required |
-| Speed | Fastest | Slower. Not measured for a PQ chip key |
+| Speed | Fastest | Slower. Not measured yet for a PQ chip key (W0) |
 | Works on | Mac, Linux, later Windows | Macs on macOS 26 or later with a chip that supports it |
 
 The chip stops **theft** of the key. It does not stop **use** of the key by something already
@@ -108,21 +141,21 @@ run the tests against stock `age`, and ship a release.
 | Layer | What it is | Assurance |
 |---|---|---|
 | `age` 0.13.0 | Format, header, payload | Mature, shares test vectors with Go age |
-| `hpke` 0.15.2, `x-wing` 0.1.1 | The hybrid wrapper | No audit found |
+| `hpke` 0.15.2 | Wraps the file key with the joined lock | Its README: nobody has done a paid audit. Cloudflare reviewed version 0.8 |
+| `x-wing` 0.1.1 | Joins ML-KEM-768 and X25519 into one lock | Its README: "never been independently audited" |
 | `ml-kem` 0.3.4 | The post-quantum math | Its README: "never been independently audited" |
 
 Compiled and confirmed for this plan (compile only, no key made): with default features off
 and `armor` on, the crate offers PQ keys, passphrase files with a settable work factor, chip
 recipients and armor, and has no classic key code.
 
-What tests can and cannot show: the shared vectors and stock `age` catch wrong answers. They
-do not show that the code leaks nothing through timing. That is a real, stated risk
-(section 9), and one read-through of the pinned decapsulation code is a launch requirement.
+The three README lines were read in the pinned versions. What tests can and cannot show,
+where this code runs once the chip key is the Mac default, and what 1.0.0 does about the
+missing audit are all in 2.8.
 
 v3 said another ML-KEM library would need a fork of the crate. That was wrong. The crate's
 recipient and identity types are open, so the wrap step can be written on top of another
-library (for example `aws-lc-rs`). It trades an unaudited library for our own glue code and a
-C build. It is the fallback if an audit is ever required, and it is not in 1.0.0.
+library. Whether that is practical is a one-day check in W2 (2.8).
 
 ### 2.4 Posture and pin
 
@@ -135,18 +168,25 @@ refuses any store file that is not post-quantum and cannot write one.
 |---|---|---|
 | 2026-11-30 | New math against the lattice problems behind ML-KEM. A review group (CIRG) calls the attack "galactic", far beyond any computer. Advice: keep moving to PQ, use the highest level you can, combine different kinds of math, be able to swap fast | Read the CIRG statement, not the papers |
 | 2026-12-01 | age 1.4.0: new keys are PQ by default, old keys warn | Read at the source |
-| 2026-12-02 | An NSA advisory urges an immediate move to PQ. The author of age reads it as: 256-bit curves are likely weaker than believed | One engineer's reading. The NSA pages were not opened. A reviewer reports that other summaries describe it only as a faster timetable (not checked) |
+| 2026-12-02 | The NSA tells owners of national security systems to "immediately accelerate the transition to post-quantum cryptography", after AI companies disclosed discoveries that affect "some cryptographic systems currently in use". It names no broken algorithm | Read in full: the press release, the joint statement and the seven-page advisory (2.7) |
 | 2026-12-03 | Cloudflare moved its all-PQ target from 2029 to 2027 | Read at the source |
 
 What that means for us:
 
 1. Going PQ-only now is right.
-2. Every age PQ key is two locks: ML-KEM-768 and a 256-bit curve. A file is safe while
-   **either** lock holds. That is the claim, and it does not depend on the advisory.
-3. **If** that one reading of the advisory is right, the curve lock is worth less, and the
-   unaudited ML-KEM code matters more. That is why 2.3 treats it as a stated risk.
-4. Limits we inherit from age: ML-KEM-768 only, no second lock from a different kind of math,
-   a 128-bit file key. Swapping fast is how we cover that (3.3).
+2. Every age PQ key is two locks: ML-KEM-768 and a 256-bit curve (X25519 for a file key,
+   P-256 for a chip key). A file is safe while **either** lock holds. That is the claim, and
+   it does not depend on the advisory.
+3. **Planning assumption, and it is ours:** treat the curve lock as if it may fail early, so
+   the ML-KEM-768 lock has to hold by itself. The advisory does not say the curves are
+   broken (2.7). We plan for the worse case because both curves are on its list of things to
+   find and replace, and because planning that way costs nothing. The curve lock stays. It
+   is free, and it still covers a flaw in ML-KEM code for as long as the curve holds.
+4. Under that assumption the ML-KEM code matters more. 2.8 says what 1.0.0 does about it.
+5. Limits we inherit from age: ML-KEM-768 only, no second lock from a different kind of math,
+   a 128-bit file key. The NSA's bar for national security systems is ML-KEM-1024 and
+   256-bit keys, so fastsecrets 1.0.0 does not meet that suite (CNSA 2.0) and will not claim
+   to. Swapping fast is how we cover the gap (3.3, 5.8).
 
 Recovery: the recovery key is one more recipient on every scope, exactly as strong as a
 machine key. Its private half sits in a passphrase-locked file kept off your machines. That
@@ -160,29 +200,213 @@ moment of writing, so a file that cannot be read can never be written. In practi
 keys, or 40 chip keys, per scope, counting the recovery key. The limit is our own number and
 can be raised.
 
+### 2.7 The NSA advisory, read in full
+
+Read first-hand on 2026-12-06:
+
+- The NSA press release of 2026-12-02 and the joint statement from ONCD, NSA and CISA of the
+  same day, both on nsa.gov, opened in a browser.
+- The advisory itself: "Immediate Actions to Push Toward Post-Quantum", PP-26-4956, December
+  2026, version 1.0, seven pages. The government site refused an automated download. The
+  owner saved the PDF from the official address, and all seven pages were read.
+
+**What it is.** A to-do list for organizations that run national security systems. Its six
+numbered actions, by title:
+
+1. "Inventory where cryptography is currently used"
+2. "Move TLS services to TLS 1.3 with approved crypto profiles"
+3. "Stand up PQC Certificate Authorities and roots of trust"
+4. "Replace or reconfigure certificates, PKI, and code signing"
+5. "Update and upgrade software and firmware to enable PQC"
+6. "Triage non-upgradable systems and add live detection for residual weak cryptography"
+
+**Its own words on the points that matter here.**
+
+| Topic | Words of the advisory |
+|---|---|
+| What "PQC" means in it | Footnote 1: "The Commercial National Security Algorithm Suite 2.0 (CNSA 2.0) is the suite of post-quantum cryptography (PQC) approved for national security systems (NSS). When noting PQC throughout, CNSA 2.0 is the guidance specific for NSS." |
+| Elliptic curves, action 1 | "Record which algorithms each system uses for key establishment, signatures, and certificates, particularly checking for algorithms not approved in CNSA 2.0 or CNSA 1.0 (e.g., DSA, elliptic curves other than P-384 or P-521 for ECDH or ECDSA, EdDSA, deprecated Diffie-Hellman groups, pairing-based cryptography)." |
+| Elliptic curves, action 2 | "Removing all weaker elliptic-curve and deprecated DH options (e.g., IKE groups 22-24) from cipher suite and key exchange preferences." |
+| Elliptic curves, the older suite (table II, CNSA 1.0) | For ECDH and for ECDSA: "Use Curve P-384 for all classification levels." |
+| RSA sizes | Action 3, with its footnote mark left out here: "Verify the use of RSA 3K or P-384 as the base size for roots when updating infrastructure." That footnote: "2K may be required for legacy support in certain instances." Table II, for RSA: "Minimum 3072-bit modulus for all classification levels" |
+| Hybrid key exchange | Action 2: "Enabling PQC settings where available; otherwise configure to the strongest approved classical options." Under it: "If needing a hybrid key exchange, configure according to IETF RFC 10024 specifications." |
+| ML-KEM | Only in table I (CNSA 2.0): "ML-KEM-1024 for all classification levels." |
+| ML-DSA | Only in table I: "ML-DSA-87 for all classification levels." |
+| Symmetric algorithms | Table I, AES: "Use 256-bit keys for all classification levels." SHA: "Use SHA-384 or SHA-512 for all classification levels." |
+| A stopgap | Action 6: "An interim solution may be to update to use CNSA 1.0 algorithms." |
+| After an upgrade | Action 5: "After upgrading, configure the product to exclusively use the approved cryptography profile. Do not leave non-PQC defaults in place." |
+| Data at rest | Nothing. The advisory covers TLS, certificates, code signing and firmware |
+
+**From the two press pages.**
+
+- Press release: "NSA advises National Security Systems (NSS) owners, operators, and vendors
+  to immediately accelerate the transition to post-quantum cryptography (PQC)."
+- Press release: "Frontier SI companies have engaged with the U.S. government to responsibly
+  disclose recent discoveries that impact the security of some cryptographic systems
+  currently in use."
+- Press release: "Adversaries are already collecting encrypted information to decrypt once
+  the capabilities become available."
+- Press release, in its list of actions: "Ensure systems support cryptographic agility,
+  including sufficient processing power, memory, and capacity for future algorithm updates."
+- Joint statement: "Our current assessment, in consultation with these technology companies,
+  is that recent SI advances do not present an immediate and widespread threat to that
+  cryptography."
+
+**What the advisory does not say.**
+
+- It names no algorithm as broken. It calls some elliptic-curve options "weaker" without
+  naming them. Its list is of algorithms "not approved in CNSA 2.0 or CNSA 1.0". P-256 and
+  X25519 were never in those suites: the 2016 table already says P-384.
+- It never names P-256, X25519 or Curve25519. They are covered only by the words "elliptic
+  curves other than P-384 or P-521". EdDSA is named.
+- It says nothing new about ML-KEM-768. ML-KEM appears once, as ML-KEM-1024, the standing
+  rule for national security systems.
+- It does not say which hybrid to use. By its summary, RFC 10024 defines three for TLS 1.3:
+  X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024. (The RFC's summary was read, not
+  the whole RFC.)
+
+**Where the reading by the author of age goes beyond the PDF.** His post of 2026-12-02
+concludes three things: 256-bit curves (P-256, X25519, Ed25519) are likely broken or much
+weaker than believed; RSA and P-384 may hold for a while; ML-KEM and ML-DSA are fine. None of
+the three is a sentence in the advisory. He infers them from the press release (AI companies
+disclosed discoveries), from a curve list that leaves out P-384 and P-521 while RSA is not
+on it, and from the new permission for hybrids. That is an expert's inference, and it may be
+right. Other published readings call the same list an inventory checklist that claims
+nothing is broken. Those were read only as search excerpts.
+
+**What it means for fastsecrets.**
+
+- age's two hybrids pair ML-KEM-768 with X25519 (file keys) and with P-256 (chip keys). Those
+  are the same pairs as two of the three RFC 10024 hybrids, used in a file format where the
+  RFC is about TLS. Both curves fall under the advisory's list.
+- So the plan assumes the ML-KEM-768 lock has to hold by itself (2.5, item 3).
+- fastsecrets does not meet CNSA 2.0, the suite for national security systems: it has
+  ML-KEM-768 where the suite asks for 1024, and a 128-bit file key where the suite asks for
+  256-bit keys. age offers nothing larger today.
+- The press release asks for agility. 5.8 makes that a tested command.
+
+### 2.8 Assurance for the post-quantum code
+
+This section replaces the one-line caveat "no outside audit".
+
+**The fact.** No outside party has audited the Rust code that does the post-quantum math in
+1.0.0 (the table in 2.3).
+
+**What else exists.** Read on 2026-12-06 at each project's own pages, some as search
+excerpts of those pages.
+
+| Code | State | Why it is not the 1.0.0 answer |
+|---|---|---|
+| `ml-kem` (RustCrypto), the pinned one | No audit. Its own tests cover the NIST vectors (in its repository) and the Wycheproof set (in the published crate) | It is what the `age` crate uses |
+| libcrux ML-KEM | Formally verified. In February 2026 an outside firm reported three errors inside the verified ML-KEM specification and proofs | "Verified" was not a clean pass, and the `age` crate does not use it |
+| AWS-LC, reached from Rust through `aws-lc-rs` | C code. AWS states that its FIPS 140-3 validated module includes ML-KEM | A C build plus joining code of our own. A swap is not confirmed (below) |
+| Go's `crypto/mlkem`, which stock age 1.4.0 uses through its `filippo.io/hpke` library (read in both sources) | The Go team's post says Google contracted Trail of Bits to audit the core cryptography packages, and lists ML-KEM in scope. The joining code in `filippo.io/hpke` is outside that audit | Go. It serves as our independent check (gate 2) |
+| Apple CryptoKit and the Secure Enclave | Apple states that CryptoKit's ML-KEM is formally verified against FIPS 203 and that ML-KEM can run inside the Secure Enclave | Mac only. Whether the chip runs that verified code was not confirmed, and the plan claims nothing about it |
+
+**Where the Rust post-quantum code runs once the chip key is the Mac default.**
+
+| Operation | Mac with a chip key | Linux, a Mac with a file key, and recovery |
+|---|---|---|
+| Reading (the private-key step) | In the Secure Enclave, for both halves (ML-KEM-768 and P-256), through the helper. Joining the two halves is done by the helper's own Swift code, which is new code of ours | Rust: `ml-kem`, `x-wing`, `hpke` |
+| Writing (wrapping the file key for each recipient) | Rust, for every recipient of either kind. No private key is involved | Rust |
+| Making a machine key | In the chip | Rust |
+| Making and using the recovery key | Rust | Rust |
+
+So the chip key takes the unaudited Rust code off the read path of a Mac. That code stays on
+every write, on Linux, on Macs that fall back to a file key, and in recovery. The helper's
+joining code is new and ours, so it gets vectors and round trips against stock age (T19).
+
+**What 1.0.0 does about it.** These are release gates. The project's assistant proposed
+them, and I adopted them as decision D18.
+
+1. **Known answers (T20).** The NIST vectors for ML-KEM-768 (key generation, wrapping,
+   unwrapping) and the Wycheproof set run in our CI against the exact pinned version.
+2. **Two independent implementations (T21).** Random keys and files go both ways between
+   fastsecrets and stock Go age. ML-KEM-768 is also cross-checked against `aws-lc-rs`, in a
+   test crate of its own: one side makes the key, the other wraps, the first unwraps, and
+   the secrets must match.
+3. **Timing (T22).** A statistical timing test of the unwrap step, run on the M5 and on a
+   Linux machine before release, with the result recorded.
+4. **Pins and a watch (T17).** The lock file is committed, builds use it as is, and the
+   advisory check runs on every push and on a weekly schedule, so a new advisory against a
+   pinned crate shows up even when nobody pushes.
+5. **A read-through (B10).** One reading of the pinned unwrap path by a second model.
+
+**The swap, checked honestly.** The brief asked for a second backend (`aws-lc-rs`) that
+passes the same tests, as a 1.0.0 gate. It is not a gate in this plan, for two reasons found
+today. First, the documented `aws-lc-rs` interface makes a key at random or loads one from
+saved bytes. An age key is a short seed, and no documented way to build a key from such a
+seed was found there. Second, a swap means writing the joining code (X-Wing and HPKE) ourselves, and that
+would be new unaudited crypto of our own. What the plan does: W2 holds a one-day check of
+whether `aws-lc-rs` can open a file written for an age PQ key. If it can, the second backend
+becomes a build variant before launch. If it cannot, the answer to a flaw in `ml-kem` is a
+fixed pinned version in a small release, and `rekey` (5.8) if keys are affected.
+
+**The timing exposure, plainly.** A timing leak helps someone who can measure many unwrap
+steps on your machine. For a local command-line tool there are two such parties. A program
+already running as you can read a key file directly, so timing gives it nothing more, and
+with a chip key the unwrap happens in the chip. Someone who can push files into your store's
+git remote would also need precise timings of your reads, which a git remote does not give
+them. The realistic exposure is small. It is still tested (T22), because "small" is an
+argument and T22 is a measurement.
+
+**What an outside audit would still add.** A person paid to read the pinned ML-KEM, X-Wing
+and HPKE code for what tests do not find: subtle timing leaks, misuse of randomness, and how
+secrets are held in memory. Tests show right answers. They do not show that nothing leaks.
+Whether to pay for one is your choice (section 11).
+
 ## 3. Choices
 
-### 3.1 C1: the Mac chip key (your call, same letters as v3)
+### 3.1 C1: the Mac chip key (closed: B)
+
+**Closed 2026-12-06.** The owner chose "1.0.0 waits for the chip key". That is row B, word
+for word. The answer reached me through the project's assistant, who relayed it.
 
 | | Option | You get | You give up |
 |---|---|---|---|
 | A | File key only in 1.0.0. Chip key in 1.1.0 | Fastest launch. One code path | Mac key-theft protection at launch. Mac users who want it later make a new key and re-encrypt |
-| B | 1.0.0 waits for the chip key | Best protection on Macs from day one | The launch then depends on Swift packaging, on release machines with the macOS 26 SDK and on Mac hardware coverage, none of which is verified |
-| **C** | **A two-day spike decides go or no-go. Go: it is built for 1.0.0 as an opt-in. No-go: 1.1.0. Either way the launch does not wait: if the release bar (T19) is not met when everything else is ready, the chip key moves to 1.1.0** | The launch is never blocked | You do not know for certain that 1.0.0 has it until the release bar is met |
+| **B, chosen** | **1.0.0 waits for the chip key** | **Best protection on Macs from day one** | **The launch then depends on Swift packaging, on release machines with the macOS 26 SDK and on Mac hardware coverage** |
+| C | A two-day spike decides go or no-go, and the launch never waits | The launch is never blocked | Not knowing whether 1.0.0 has it |
 
-What the review changed here:
+What B costs, first:
 
-- **Shape.** The chip code is a small separate Swift helper program, started only when the
-  key is a chip key. Linking Swift into the main binary would load it on every start.
-- **The spike answers four questions in two days**: does a round trip with stock age 1.4.0
-  and plugin 0.3.0 work in both directions; how long does a chip read take on the M5; can the
-  release machines build the helper (they need the macOS 26 SDK); what happens on a Mac that
-  cannot do it (the answer must be a clean message).
-- **The full bar moves to the release** (test T19) and is longer than v3's: key creation,
-  access-control flags, independent test vectors for the combiner, a software stand-in so CI
-  can test without a chip, the existing 4-entry limit per file, packaging for the tarball and
-  Homebrew, behavior from `cargo install` (no helper, clear message), and a recovery key
-  required in the same sitting.
+1. The launch date now depends on the chip work (W0, W4b, T19).
+2. Speed. By default every read on a Mac pays the helper's start plus the chip's time.
+   Neither is measured yet.
+3. The release workflow has to build the helper on a macOS 26 image. GitHub lists such an
+   image (section 10, U3a). Our workflow has never run on it.
+4. A second code path, in Swift, to keep correct and to package three ways.
+5. A chip key dies with its Mac. On a Mac the recovery key stops being optional.
+
+What B means in this plan:
+
+- **Required.** The PQ chip key ships in 1.0.0. 1.0.0 does not launch without it.
+- **Default on Macs that can hold one.** `fastsecrets key new` on such a Mac makes a chip
+  key. `--file` makes a file key. (The default comes from the assistant's relay of the
+  owner's answer. Row B alone did not say it.)
+- **Fallback, said plainly.** Three cases get a file key, with one line that says why:
+  macOS older than 26; no Secure Enclave (very old Macs, virtual machines, CI); and no helper
+  program on disk (an install by `cargo install`). fastsecrets finds out by asking the
+  helper, never by reading the OS version. A helper that is missing or will not start counts
+  as "cannot". The helper is built to start on every macOS the binary supports (14 and
+  later), so that on an older system it can answer "no" itself. On Linux, and later on
+  Windows, the key is always a file key.
+- **Intel Macs.** The release also builds for Intel Macs. Their download carries the same
+  helper. Whether an Intel Mac with a security chip can hold a PQ key is not known (section
+  10, U3b). The helper answers on each machine, and "no" means a file key.
+- **Recovery in the same sitting.** A chip key cannot be copied or backed up. `key new`
+  with a chip key tells you to run `recovery init` next, and `verify` fails until a recovery
+  key exists.
+- **The spike is step one of the work (W0). It is no longer a gate.** It answers four
+  questions in two days, with numbers: does a round trip with stock age 1.4.0 and plugin
+  0.3.0 work in both directions; how long does a chip read take on the M5, helper start
+  included; can the release machines build the helper; what happens on a Mac that cannot
+  hold such a key (the answer must be a clean message). A bad answer is a blocker to fix or
+  to bring to you. It no longer moves the chip key to 1.1.0.
+- **Shape.** The chip code is a small separate Swift helper program. It is started only when
+  a file carries an entry for this Mac's chip key. A file-key read never starts it. Linking
+  Swift into the main binary would load it on every start.
+- **The release bar is T19.** It now holds the read-time measurement and the helper design.
 - Spike keys never go into a real store.
 - The installed age 1.3.2 and plugin 0.2.1 are not touched. Plugin 0.2.1 must never be used
   for PQ keys.
@@ -206,8 +430,9 @@ still be fixed. A typed passphrase stays possible, with no claim about its stren
 | **A** | **age's PQ hybrid** | Standard, fast, stock tools open the store. Gives up ML-KEM-1024 and a second kind of math today |
 | B | Our own format | Meets all of this week's advice on paper. Nobody would review it and no stock tool could open it |
 
-A is safe to pick because keys can be swapped: recipients are plain lines, and
-`fastsecrets edit --reencrypt` rebuilds a scope for the current list.
+A is safe to pick because keys can be swapped: recipients are plain lines,
+`fastsecrets edit --reencrypt` rebuilds a scope for the current list, and
+`fastsecrets rekey` does the whole store in one step (5.8).
 
 ## 4. Decisions I made
 
@@ -215,7 +440,7 @@ A is safe to pick because keys can be swapped: recipients are plain lines, and
 |---|---|---|---|
 | D1 | One release, 1.0.0, tested first as candidates that only you can get | Your notes | No gradual rollout |
 | D2 | The `age` crate is built with default features off, in test builds too | Classic key code is not in the binary. Compiled and confirmed | 1.0.0 can never read a 0.x store |
-| D3 | A store file must hold at least one PQ entry, only allowed entry types (`mlkem768x25519`, plus `mlkem768p256tagv2` if chip keys ship), and at most one filler entry (type ending in `-grease`, which age adds on purpose) | Anything else could be readable by a classic attacker | None for honest stores |
+| D3 | A store file must hold at least one PQ entry, only allowed entry types (`mlkem768x25519` for file keys and `mlkem768p256tagv2` for chip keys), and at most one filler entry (type ending in `-grease`, which age adds on purpose) | Anything else could be readable by a classic attacker | None for honest stores |
 | D4 | Recipients are read by the binary, must be PQ, and must not repeat | Catches a pasted old key at once | None |
 | D5 | 1.0.0 lives in `~/.fastsecrets`: `store/`, `key.txt`, `state/`. It never opens the 0.x store, key or state | Design change 1 | 0.x settings do not carry over |
 | D6 | **Closed 2026-12-06 (was Q2).** fastsecrets keeps reading `SECRETS_AGENT=1` as one more sign that an agent is present, next to its own `FASTSECRETS_AGENT`. It only reads that variable. It never sets it and never removes it | The other tool's README names it as the way to opt in an agent program that is not recognized by itself. Reading one more variable can only add masking. Both reviewers ruled the other way (drop it for clean isolation). The note under this table says who decided and what the search found | One name from the other tool stays in the code. A shell that sets it gets masked output from both tools |
@@ -229,6 +454,9 @@ A is safe to pick because keys can be swapped: recipients are plain lines, and
 | D14 | The 64 KB header limit is checked in bytes on write | Design change 6 | About 40 keys per scope |
 | D15 | The recovery file's scrypt work factor is pinned at 18 | Stock `age` on any machine must open it. The crate has the setting (one reviewer said it does not; the source and a compile check say it does) | Unlock time not measured yet |
 | D16 | Dropped since v2: posture, pin, second key, migration, sealed keys, handing files to an outside `age` | Nothing left for them to do | None |
+| D17 | A one-step `fastsecrets rekey` is part of 1.0.0 (5.8) | The NSA press release and the CIRG statement both ask for agility. A future key type is then one small release. The project's assistant proposed it and I adopted it | One more command to build and test (T23) |
+| D18 | Release gates for the post-quantum code: T20, T21 and T22, plus exact pins and a weekly advisory check. A second backend is a one-day check in W2 and not a gate | 2.8. Proposed by the project's assistant. The scope of the second backend is my call | A C library in one separate test crate, and more CI time |
+| D19 | On a Mac the binary asks the helper whether a chip key is possible, and falls back to a file key with a stated reason | C1. The OS version alone cannot tell: virtual machines and a missing helper look the same to it | One helper start during `key new` |
 
 **D6: who decided, and what the search found**
 
@@ -291,8 +519,11 @@ Limits of this evidence:
 3. On a Mac it excludes the key from Time Machine and tells you so, in words that say what a
    restore will and will not bring back. `verify` warns when the key is excluded and the store
    has no recovery key, and warns when FileVault is off.
-4. With chip keys (if C1 lands): `fastsecrets key new --secure-enclave`, through the helper
-   program, in the plugin's identity format.
+4. Chip keys (C1): on a Mac, `key new` asks the helper whether this Mac can hold a PQ chip
+   key. If it can, the key is made in the chip, in the plugin's identity format, and the
+   command tells you to run `recovery init` next. If it cannot, the key is a file key and
+   one line says why (macOS older than 26, no Secure Enclave, or no helper installed).
+   `--file` asks for a file key outright.
 5. Deleted: `src/p256tag.rs` (803 lines) and `src/se_macos.rs` (342 lines).
 
 ### 5.3 Files and refusals
@@ -324,6 +555,12 @@ operations in the binary:
 No secret is ever passed as a command-line argument. Passphrases are read from the terminal.
 Anything running as you can call the hidden decrypt operation directly, just as it can run
 `age -d` with the key file today. That exposure is stated here and not changed.
+
+With a chip key, the decrypt operation first finds the entry that carries this Mac's tag.
+That needs only the public half, so no chip call is made for other machines' entries. It
+then starts the helper for that one entry. The helper returns the file key of that file
+over a pipe, never on a command line. At most 4 entries with this Mac's tag are tried per
+file, as today.
 
 ### 5.5 Recovery
 
@@ -379,20 +616,35 @@ Anything running as you can call the hidden decrypt operation directly, just as 
    `nul` and the like) are refused. This is a new rule: 0.x allows capitals.
 4. Folders come from one function. No symlinks in the store. No new bash.
 
+### 5.8 Changing keys fast (`rekey`)
+
+1. `fastsecrets rekey` re-encrypts every scope this machine can read to the current
+   recipients lists, in one step. It names any scope it could not read, and that scope is
+   finished from a machine that can, as in 5.5.
+2. Two uses: a machine gets a new key, or a key type is replaced. The allowed entry types
+   (D3) are one list in the core. A future age type, for example one built on ML-KEM-1024, is
+   added to that list, tested against stock age and shipped as a small release. `rekey` then
+   moves a store to it.
+3. The limit, said plainly: `rekey` does not protect what was already encrypted and pushed.
+   Old files stay in the git history and on the remote under the old keys. If an old lock is
+   believed broken, the values themselves must be replaced at their providers.
+4. T23 is the drill.
+
 ## 6. Work order, builder rules and tests
 
 ### 6.1 Work order
 
 | Step | Work |
 |---|---|
-| W0 | The chip spike, only for C1 option B or C. Ends with numbers and your go or no-go |
-| W1 | Release workflow: a tag with a `-` is a pre-release and skips the Homebrew tap and crates.io. Done and tested before anything is tagged |
-| W2 | Crypto core crate: feature set, D3, D4, D14, the four operations, test files |
+| W0 | Chip key, step one: the two-day spike. It answers the four questions in 3.1 with numbers. It is required work now, with no go or no-go at the end |
+| W1 | Release workflow: a tag with a `-` is a pre-release and skips the Homebrew tap and crates.io. The Mac build moves to a macOS 26 image so the helper can be built. Done and tested before anything is tagged |
+| W2 | Crypto core crate: feature set, D3, D4, D14, the four operations, test files, the assurance gates (T20 to T22) and the one-day swap check (2.8) |
 | W3 | Names and the home folder (5.1), Rust and bash together, by one builder |
-| W4 | Native `key` and `recovery` (5.2, 5.5) |
+| W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19) |
+| W4b | The chip helper program, in Swift: make a key, give its public half, unwrap one entry. A software stand-in for CI. Packaging for the tarball and Homebrew |
 | W5 | Move the bash helpers onto the core. Carry a refusal through every command (5.3) |
 | W6 | `format`, `init`, per-version helper folders, the hourly job through the binary, the 0.x notice |
-| W7 | `verify` |
+| W7 | `verify` and `rekey` (5.8) |
 | W8 | README, the upgrade page, packaging, measured numbers, the notice that 0.x ends |
 | W9 | Release candidate on your machines (section 7), then 1.0.0 |
 
@@ -433,10 +685,14 @@ code. Tests write only to temporary folders, never to a real store, key or keych
 | T13 | 41 file keys write and read. One more stops on write. Mixed chip and file keys are tested on both sides of the byte limit |
 | T14 | An install stopped at any point leaves a working old copy or a working new copy. The binary never runs another version's helpers. `fastsecrets update` run from 0.6.0 completes for the tarball, Homebrew and cargo installs. The 0.6.0 hourly job keeps running without errors after the upgrade, and `sync install` replaces it |
 | T15 | `key new` refuses to overwrite, refuses the store, sets the modes and reports the backup exclusion |
-| T16 | Speed gates from `DESIGN.md` hold with PQ keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. In addition a file-key read is at most 1 ms slower at p50 than 0.6.0, measured on the same machine in the same run; a larger gap needs the owner's sign-off. The README states only measured numbers |
-| T17 | The dependency advisory check passes in CI |
+| T16 | Speed gates from `DESIGN.md` hold with PQ file keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. In addition a file-key read is at most 1 ms slower at p50 than 0.6.0, measured on the same machine in the same run; a larger gap needs the owner's sign-off. A chip-key read has its own gate: the number comes from W0, the owner signs it off, and it is tested the same way. A file-key read never starts the helper. The README states only measured numbers |
+| T17 | The dependency advisory check passes in CI, on every push and on a weekly schedule. Builds use the committed lock file as is |
 | T18 | The crypto core's tests pass on a Windows runner |
-| T19 | Chip keys only: the release bar in 3.1 |
+| T19 | The chip key's release bar, required for 1.0.0: a key made in the chip with the access-control flags; round trips with stock age 1.4.0 and plugin 0.3.0 in both directions; independent vectors for the joining step; a software stand-in so CI can test without a chip; at most 4 tries per file; each of the three fallback cases gives a file key and a one-line reason, and so does a helper that will not start (tested on the oldest supported macOS and on an Intel build); the helper is a separate program, the main binary links no Swift, and a file-key read does not start the helper (checked with a logging decoy); the read time is measured on the M5 and meets the chip gate in T16; packaging for the tarball and Homebrew; `cargo install` (no helper, clear message); `verify` fails for a chip key without a recovery key |
+| T20 | The NIST vectors for ML-KEM-768 and the Wycheproof set pass against the exact pinned `ml-kem` version in our CI |
+| T21 | Random keys and files round-trip between fastsecrets and stock Go age in both directions, many times. ML-KEM-768 agrees with `aws-lc-rs` crosswise: one side makes the key, the other wraps, the first unwraps, and the secrets match. That cross-check lives in its own test crate, outside the core crate, so the core's Windows test set (T18) needs no C build |
+| T22 | A statistical timing test of the unwrap step shows no dependence on the secret, on the M5 and on a Linux machine, before release. The result is recorded. A failure blocks the release |
+| T23 | The `rekey` drill: in one command a test store moves to a new set of keys, the old key opens nothing written after it, stock age agrees, and a scope this machine cannot read is named |
 
 ## 7. Your own machines (a runbook for you, when 1.0.0 is ready)
 
@@ -444,8 +700,11 @@ Old and new sit side by side, so nothing has to be moved or deleted first.
 
 1. Install 1.0.0. Install 0.6.0 into a side folder as the upgrade page says, so the old store
    stays readable.
-2. `fastsecrets init` with a **new** private git remote.
-3. `fastsecrets recovery init`. Keep the file and the passphrase in two different places.
+2. `fastsecrets init` with a **new** private git remote. On the M5 its key is a chip key by
+   default (expected on macOS 27; W0 confirms it). That key cannot be copied or backed up.
+3. `fastsecrets recovery init`, in the same sitting. With a chip key this step is not
+   optional: if that Mac dies, the recovery key is the only way back in. Keep the file and
+   the passphrase in two different places.
 4. Do the copy on a machine that reads every scope. `list` shows only the scopes a machine
    can read, so a scope it cannot read would be missed without any error. If no machine reads
    them all, repeat steps 4 and 5 on a second machine for the rest. Write down the scope names
@@ -458,11 +717,15 @@ Old and new sit side by side, so nothing has to be moved or deleted first.
 6. `fastsecrets sync install`, which replaces the old hourly job.
 7. On each other machine: install, clone the new remote into `~/.fastsecrets/store`, run
    `fastsecrets key new`, add its key on the first machine, `fastsecrets edit --reencrypt`
-   there, then `fastsecrets load` and `fastsecrets verify` on the new machine.
-8. Over the next weeks, replace the secrets that live long. The old ciphertext sat in a git
+   there, then `fastsecrets load` and `fastsecrets verify` on the new machine. `key new`
+   makes a chip key on a Mac that can hold one and a file key on the Linux server and on
+   any Mac that cannot. It says which, and why.
+8. On each Mac with a chip key, run a few reads and compare the time with the number you
+   signed off (T16).
+9. Over the next weeks, replace the secrets that live long. The old ciphertext sat in a git
    remote under classic keys.
-9. When you no longer need it, archive the old store. `~/.config/age/key.txt` and
-   `~/.config/secrets` stay: the `secrets` tool uses them.
+10. When you no longer need it, archive the old store. `~/.config/age/key.txt` and
+    `~/.config/secrets` stay: the `secrets` tool uses them.
 
 I will not do any of this. It touches your real store and keys.
 
@@ -476,46 +739,83 @@ I will not do any of this. It touches your real store and keys.
 
 ## 9. What 1.0.0 may claim
 
-- "Every store file is encrypted with age's post-quantum hybrid. fastsecrets 1.0.0 cannot
-  write or read a store file of any other kind." If chip keys ship, the text names both
-  hybrids (ML-KEM-768 with X25519, and with P-256).
+- "Every store file is encrypted with one of age's two post-quantum hybrids: ML-KEM-768 with
+  X25519 for file keys, ML-KEM-768 with P-256 for Mac chip keys. fastsecrets 1.0.0 cannot
+  write or read a store file of any other kind."
+- "On a Mac that can hold one, the default key lives in the Secure Enclave and cannot be
+  copied." Next to it, the fallback in plain words: Macs on macOS older than 26, Macs
+  without a Secure Enclave, installs without the helper, and Linux all use a key file.
 - "Stores are standard age files." The README names only the stock versions the tests ran
-  against. So far that is age 1.3.2 and 1.4.0 with file keys, from the earlier checks. Nobody
-  has run a chip key yet; if chip keys ship, the README names the versions T19 used.
+  against. So far that is age 1.3.2 and 1.4.0 with file keys, from the earlier checks. For
+  chip keys it names the versions T19 used.
 - The recovery file is described on its own: a passphrase-locked file, outside the store.
-- Not claimed: "quantum-proof", any audit, any unmeasured number.
-- Stated risks and limits: the PQ code underneath has no outside audit and no timing review;
-  names, sizes, history and public keys are visible to anyone who can read the git remote;
-  values that once sat in a 0.x store were under classic keys; the download check is a
-  SHA-256 list from the same host; the keychain option keeps plain values in the keychain.
+- Not claimed: "quantum-proof", any audit, FIPS validation, CNSA 2.0 (ML-KEM-768 and a
+  128-bit file key are below that suite), anything about the code inside Apple's chip, any
+  unmeasured number.
+- Stated risks and limits: the Rust post-quantum code has no outside audit, and the README
+  says where that code runs and which tests it passes (2.8); names, sizes, history and
+  public keys are visible to anyone who can read the git remote; values that once sat in a
+  0.x store were under classic keys; the download check is a SHA-256 list from the same
+  host; the keychain option keeps plain values in the keychain.
 
-## 10. Not verified
+## 10. Not verified, sorted
+
+Sixteen items (v4's U3 is split in two). Relabeling is not checking: an item is "settled"
+only where a source was read or a test was run on 2026-12-06.
+
+### 10.1 Settled today (6)
+
+| # | Item | How it was settled |
+|---|---|---|
+| U1 | The NSA advisory | Read in full, with the press release and the joint statement (2.7) |
+| U3a | Release machines with the macOS 26 SDK | GitHub's runner-images repository lists a `macos-26` image with Xcode 26 and the macOS 26 SDKs (read as a search excerpt of that page). Our workflow has not run on it: that is W1 |
+| U6 | Audited Rust ML-KEM code | A targeted search of the candidates in 2.8 found none with a clean outside audit. A search cannot prove there is none anywhere |
+| U8 | The Time Machine exclusion method, and the FileVault check without admin rights | Tested on this Mac (macOS 27.2.1) with a scratch file: `tmutil addexclusion` works without admin rights and sets the exclusion mark on the file, and `fdesetup status` answers without admin rights. Not shown: a real backup run skipping the file |
+| U9 | Stock age's default and maximum scrypt work factor | Read in the source at tags v1.3.2 and v1.4.0: the default is 18 and the largest value accepted on decrypt is 22. D15's pin of 18 equals the stock default |
+| U14 | The notes on `libcrux-ml-kem` and `fips203` | libcrux was read at the source (2.8). `fips203` was not read, and nothing in this plan relies on it |
+
+### 10.2 Closed by a decision (1)
+
+| # | Item | Decision |
+|---|---|---|
+| U13 | Stock age 1.3.0, the first version with PQ keys, was not run | The README names only versions the tests ran against, 1.3.2 and 1.4.0. It does not name 1.3.0 |
+
+### 10.3 Owned by a named test or work step (7)
+
+| # | Item | Owner |
+|---|---|---|
+| U2 | Chip read time and the cost of starting the helper program | W0, then the chip gate in T16. It can be measured today if the owner says yes |
+| U3b | Which Macs can hold a PQ chip key | Apple documents the feature from macOS 26.0. No list of hardware was found. W0 answers it for the M5, and in the product the helper answers it on each Mac (D19) |
+| U4 | Shared test vectors for `mlkem768p256tagv2` | The spec is in the age specification at c2sp.org, under the tagged recipient types (the age 1.4.0 release notes point there). No shared vectors were found in the crate's test data. T19 requires independent vectors |
+| U5 | That GitHub's "latest release" skips a pre-release | GitHub's documentation says the latest release is the newest one that is neither a pre-release nor a draft. T1 still has to show it for our own workflow |
+| U7 | PQ read time in fastsecrets | T16 |
+| U10 | The core has never been built on Windows | T18 |
+| U11 | The chip entry size (1,611 bytes) is computed, not measured | T13 |
+
+### 10.4 Open (2)
 
 | # | Item | What would settle it |
 |---|---|---|
-| U1 | The NSA advisory was never opened | Read the documents |
-| U2 | Chip read time and the cost of starting the helper program | The spike |
-| U3 | Which Macs support PQ chip keys, and which release runner images have the macOS 26 SDK | Apple and GitHub documentation, and the spike |
-| U4 | Shared test vectors for `mlkem768p256tagv2`, and where its spec lives | Read the C2SP repositories |
-| U5 | That GitHub's "latest release" skips a pre-release | T1, in a scratch repository, before any real candidate |
-| U6 | No audited Rust ML-KEM code was found; the search was not exhaustive. What is said about `aws-lc-rs` comes from a reviewer | A targeted search |
-| U7 | PQ read time in fastsecrets | T16 |
-| U8 | The Time Machine exclusion method, and the FileVault check without admin rights | A test on the M5 |
-| U9 | Stock age's default and maximum scrypt work factor | T8 |
-| U10 | The core has never been built on Windows | T18 |
-| U11 | The chip entry size (1,611 bytes) is computed, not measured | T13 |
-| U12 | The new home folder `~/.fastsecrets` and the per-version helper folders are new in v4. No reviewer has attacked them | A review of v4, or the builder's first pass |
-| U13 | Stock age 1.3.0, the first version with PQ keys, was not run. 1.3.2 and 1.4.0 were | T7 with 1.3.0 if the README wants to name it |
-| U14 | The `libcrux-ml-kem` and `fips203` notes in the council file come from a research pass | Read each project's page before quoting them |
-| U15 | Which marker variables the agy command-line agent sets in the shells it starts. Its program file mentions `GEMINI_CLI` and the text `AI_AGENT` (which may be part of a longer name), both on the recognized list, and a name of its own, which is not. Nothing was run to see which one a shell gets | Print the variable names (not the values) from inside one of its shells. If it sets a marker of its own, add that name to the recognized list |
+| U12 | No outside reviewer has attacked v4's new parts: the home folder, the per-version helper folders, the chip default with its fallback, `rekey`, the assurance gates | One review of this plan before a builder starts (section 11), or the builder's first pass |
+| U15 | Which marker variables the agy command-line agent sets in the shells it starts | Read today in its program file: the name `GEMINI_CLI`, which is recognized, is there. The text `AI_AGENT` is part of an unrelated longer name. Its own names are path settings and no marker. Nothing was run, so what a shell really gets is still unknown. To settle: print the variable names (not the values) from inside one of its shells |
+
+Known, and not ours to settle: what the discoveries disclosed to the US government are
+(2.7), and whether the Secure Enclave runs Apple's verified ML-KEM code (2.8). The plan
+claims nothing that depends on either.
 
 ## 11. Left to you, not asked now
 
 - **Drop the keychain option in 1.0.0?** One reviewer proposed it: the fast reader ignores
   it, and it keeps plain values in keychain items. It would remove a feature, so it stays
   unless you say otherwise.
-- **A third council pass on v4**, before a builder starts. I did not start one, and none
-  is planned for now.
+- **One more review of this plan**, before a builder starts. v4 has changed a lot since the
+  last review: the chip default, `rekey`, the assurance gates. My recommendation is one
+  review of the final text. I did not start one.
+- **An outside audit** of the pinned ML-KEM, X-Wing and HPKE code. 2.8 says what it would
+  add. I have no price and no timeline for one, and asked nobody. Say the word and I draft
+  the scope.
+- **Ask age upstream for ML-KEM-1024.** age offers only ML-KEM-768 today. A request
+  upstream is yours to send or not. Nothing was posted.
 
 ## 12. What changed from v3, by finding
 
