@@ -15,11 +15,11 @@ rust-version = "1.88"
 include = ["src/**/*.rs", "libexec/fastsecrets/*", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE-APACHE", "NOTICE"]
 
 [dependencies]
-# No plugin support: the Secure Enclave path is native. `armor` because `age -d` reads
-# armored files too.
-age = { version = "=0.13.0", features = ["armor"] }
-# Stanza and FileKey types for the age::Identity implementation (same version age uses).
-age-core = "=0.13.0"
+# Default features off (D2): no classic key code is compiled in, in test builds too.
+# `armor` because `age -d` reads armored files too.
+age = { version = "=0.13.0", default-features = false, features = ["armor"] }
+# The filler generator the core's unit test samples (same version age uses).
+age-core = { version = "=0.13.0", default-features = false }
 hkdf = "0.13"
 sha2 = "0.11"
 chacha20poly1305 = { version = "0.11", default-features = false }

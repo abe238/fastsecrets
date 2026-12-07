@@ -52,12 +52,12 @@ pub struct Header {
 /// Reads the header of an age file, binary or armored. An error means the bytes are not a
 /// readable age header at all (as opposed to a header the policy refuses, see `check`).
 pub fn inspect(file: &[u8]) -> Result<Header, String> {
-    inspect_binary(&dearmor(file)?)
+    Ok(inspect_binary(&dearmor(file)?)?)
 }
 
-fn dearmor(file: &[u8]) -> Result<Cow<'_, [u8]>, String> {
+fn dearmor(file: &[u8]) -> Result<Cow<'_, [u8]>, &'static str> {
     if armor::is_armored(file) {
-        armor::decode(file).map(Cow::Owned).ok_or_else(|| "damaged armor".to_string())
+        armor::decode(file).map(Cow::Owned).ok_or("damaged armor")
     } else {
         Ok(Cow::Borrowed(file))
     }
@@ -65,7 +65,7 @@ fn dearmor(file: &[u8]) -> Result<Cow<'_, [u8]>, String> {
 
 /// Every `-> ` line before the first `---` line is an entry. Body lines are base64, which
 /// never starts with `-`, so any header age itself accepts gives the same entries here.
-fn inspect_binary(bin: &[u8]) -> Result<Header, String> {
+fn inspect_binary(bin: &[u8]) -> Result<Header, &'static str> {
     let mut rest = bin.strip_prefix(VERSION_LINE).ok_or("not an age file")?;
     let mut h = Header { types: Vec::new(), real: 0, filler: 0, len: 0 };
     loop {
@@ -75,7 +75,7 @@ fn inspect_binary(bin: &[u8]) -> Result<Header, String> {
         if let Some(entry) = line.strip_prefix(b"-> ") {
             let kind = entry.split(|&b| b == b' ').next().unwrap_or_default();
             if kind.is_empty() {
-                return Err("an age header entry has no type".into());
+                return Err("an age header entry has no type");
             }
             let kind = String::from_utf8_lossy(kind).into_owned();
             if kind.ends_with(FILLER_SUFFIX) {
@@ -88,7 +88,7 @@ fn inspect_binary(bin: &[u8]) -> Result<Header, String> {
             h.len = bin.len() - rest.len();
             return Ok(h);
         } else if h.types.is_empty() {
-            return Err("damaged age header".into());
+            return Err("damaged age header");
         }
     }
 }
@@ -271,8 +271,9 @@ pub enum Opened {
     NotForThisKey,
     /// The header breaks the store file policy (one-line reason). No key was tried.
     Refused(String),
-    /// Anything else: not an age file, damaged, a payload that does not check out.
-    Error(String),
+    /// Anything else: not an age file, damaged, a payload that does not check out. Always
+    /// one of a few fixed reasons of our own, never the age crate's text.
+    Error(&'static str),
 }
 
 impl fmt::Debug for Opened {
@@ -305,7 +306,9 @@ pub fn decrypt(file: &[u8], identities: &[&dyn age::Identity]) -> Opened {
     let mut reader = match age::Decryptor::new_buffered(&bin[..]).and_then(|d| d.decrypt(identities.iter().copied())) {
         Ok(r) => r,
         Err(age::DecryptError::NoMatchingKeys) => return Opened::NotForThisKey,
-        Err(e) => return Opened::Error(e.to_string()),
+        Err(age::DecryptError::InvalidHeader) => return Opened::Error("damaged age header"),
+        Err(age::DecryptError::InvalidMac) => return Opened::Error("the header MAC does not check out"),
+        Err(_) => return Opened::Error("the age file does not open"),
     };
     // The plain text is shorter than the file, so the buffer never grows (no copy is left
     // behind unzeroized).

@@ -19,9 +19,8 @@
 //! let _: Option<age::tag::Recipient> = None;
 //! ```
 //!
-//! (Both hold for `cargo test -p fastsecrets-core`. A build of the whole workspace unifies
-//! the reader's `age` features into this crate, so there the policy check below, which
-//! reads the header itself, is what refuses a classic file, not missing code.)
+//! (Both hold for this crate and for the `fastsecrets` crate, which compiles the same
+//! files with the same `age` features and carries the same three doc tests.)
 
 #[path = "../../../src/pq/mod.rs"]
 mod pq;

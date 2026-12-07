@@ -1,7 +1,7 @@
-//! CLI contract (DESIGN sections 1, 2 and 5) with X25519 keys, in a sandbox.
+//! CLI contract (DESIGN sections 1, 2 and 5) with post-quantum keys, in a sandbox.
 
 mod common;
-use common::{code, read, Sandbox};
+use common::{code, fixture, read, Sandbox};
 
 #[test]
 fn single_name_found_prints_raw_value_and_logs_access() {
@@ -251,22 +251,21 @@ mod index {
 fn deadline_fires_before_output() {
     let s = Sandbox::new("deadline");
     s.scope("a.env.age", b"V=1\n");
-    // An identity line this tool does not handle natively, with SECRETS_FAST_AGE naming a
-    // fake `age` that sleeps: it stands in for a hung one.
-    let key = String::from_utf8(read(&s.key())).unwrap();
-    std::fs::write(s.key(), format!("{key}AGE-PLUGIN-FAKE-1QQQQQQQQ\n")).unwrap();
-    let bin = s.root.join("fakebin");
-    std::fs::create_dir(&bin).unwrap();
-    std::fs::write(bin.join("age"), "#!/bin/sh\n/bin/sleep 3\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(bin.join("age"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The key file is a pipe nobody writes to, held open by this test: the read hangs
+    // before any output, as a stuck read would.
     let t = std::time::Instant::now();
-    let o = s
+    let mut c = s
         .cmd()
         .args(["get", "V", "--deadline-ms", "200"])
-        .env("SECRETS_FAST_AGE", bin.join("age"))
-        .output()
+        .env("AGE_KEY", "/dev/stdin")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .unwrap();
+    let held = c.stdin.take();
+    let o = c.wait_with_output().unwrap();
+    drop(held);
     assert_eq!(code(&o), 1);
     assert!(o.stdout.is_empty());
     assert!(String::from_utf8_lossy(&o.stderr).contains("deadline exceeded"));
@@ -347,7 +346,7 @@ fn trace_prints_phase_names_only_and_leaves_stdout_alone() {
     assert!(o.stderr.is_empty());
 }
 
-// ---- identity types, fail closed, SECRETS_FAST_AGE (DESIGN sections 3 and 4) ----------
+// ---- the key file and the store file policy (plan 5.2, 5.3) -----------------------------
 
 fn encrypt_to(recipient: &dyn age::Recipient, plain: &[u8]) -> Vec<u8> {
     use std::io::Write;
@@ -375,21 +374,21 @@ fn fake_age(dir: &std::path::Path, record: &std::path::Path, plain: &str) -> std
     p
 }
 
-/// Nothing was undecided or delegated. A "slow read" line (a read over 50 ms on a busy
+/// Nothing was refused or unreadable. A "slow read" line (a read over 50 ms on a busy
 /// machine) is allowed in fast.log, so the file existing proves nothing.
 fn no_undecided(s: &Sandbox) {
     let log = String::from_utf8_lossy(&read(&s.state().join("fast.log"))).into_owned();
-    assert!(!["refused", "delegated", "unreadable"].iter().any(|w| log.contains(w)), "{log}");
+    assert!(!["refused", "unreadable"].iter().any(|w| log.contains(w)), "{log}");
 }
 
 #[test]
 fn post_quantum_identity_reads_natively() {
     use age::secrecy::ExposeSecret;
     let s = Sandbox::new("pq");
+    s.scope("x.env.age", b"PQ_X=old-key\n"); // for the sandbox's first key, replaced below
     let pq = age::pq::Identity::generate();
     std::fs::write(s.key(), format!("# pq test key\n{}\n", pq.to_string().expose_secret())).unwrap();
     std::fs::write(s.store().join("a.env.age"), encrypt_to(&pq.to_public(), b"PQ_A=alpha\nPQ_B=beta\n")).unwrap();
-    s.scope("x.env.age", b"PQ_X=classic\n"); // for the sandbox's X25519 key, which is no longer in the key file
     let o = s.get(&["PQ_A"]);
     assert_eq!((code(&o), o.stdout.as_slice()), (0, b"alpha".as_slice()), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(s.get(&["PQ_B", "PQ_A"]).stdout, b"PQ_B=beta\nPQ_A=alpha\n");
@@ -397,8 +396,8 @@ fn post_quantum_identity_reads_natively() {
     no_undecided(&s);
 }
 
-/// Someone else's scope in a newer format (post-quantum) next to ours: it is not ours,
-/// and reads of our scope keep working.
+/// Someone else's post-quantum scope next to ours: it is not ours, and reads of our scope
+/// keep working.
 #[test]
 fn a_scope_for_another_key_type_does_not_break_reads() {
     let s = Sandbox::new("otherpq");
@@ -411,79 +410,127 @@ fn a_scope_for_another_key_type_does_not_break_reads() {
     no_undecided(&s);
 }
 
+/// The key file table (plan 5.2, step W2c): only one post-quantum file key is read. Any
+/// other key file reads nothing, before any store file is read: exit 1, nothing on
+/// stdout, one line per requested name, never any part of the key file in a message, and
+/// no `age` found on PATH is ever run.
 #[test]
-fn unsupported_identity_type_fails_closed_and_never_searches_path() {
-    let s = Sandbox::new("closed");
+fn a_key_file_with_anything_but_one_post_quantum_key_reads_nothing() {
+    let s = Sandbox::new("keyrows");
     s.scope("a.env.age", b"FOO=zq-dummy-9\n");
-    let key = String::from_utf8(read(&s.key())).unwrap();
-    // A decoy `age` first on PATH: it must never run.
+    let good = read(&s.key());
     let decoy_record = s.root.join("decoy-ran");
     let decoy_dir = s.root.join("decoy");
     fake_age(&decoy_dir, &decoy_record, "FOO=decoy\\n");
     let path = format!("{}:/usr/bin:/bin", decoy_dir.display());
-
-    for (what, extra) in [
-        ("a plugin identity", "AGE-PLUGIN-YUBIKEY-1QQQQQQQQ"),
-        ("an ssh key", "-----BEGIN OPENSSH PRIVATE KEY-----"),
-        ("a malformed X25519 line", "AGE-SECRET-KEY-1NOTVALID"),
-        ("a lower-case X25519 line", "age-secret-key-1qqqq"),
-    ] {
-        std::fs::write(s.key(), format!("{key}{extra}\n")).unwrap();
+    // The classic key is the committed test key (tests/fixtures, protects nothing).
+    let classic = fixture("x25519-test.identity");
+    // Made up: chip lines (bech32) around the handle bytes 00 02 09 09 00 01 05 (the
+    // post-quantum layout, two length-prefixed parts) and 30 82 01 .. 09 (the classic
+    // layout). No chip key inside.
+    let pq_chip = b"AGE-PLUGIN-SE-1QQPQJZGQQYZS7VYMGJ\n".to_vec();
+    let classic_chip = b"AGE-PLUGIN-SE-1XZPQZQSRQSZSVPCGPY2EE5CF\n".to_vec();
+    let second = fastsecrets::pq::generate_key().0;
+    let mut big = good.clone();
+    big.resize((1 << 24) + 1, b'\n');
+    let rows: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("a classic key", classic.clone(), "line 3: a classic key; this version reads post-quantum keys only"),
+        ("a post-quantum chip key", pq_chip, "line 1: a post-quantum chip key, which this build does not read yet"),
+        ("a classic chip key", classic_chip, "line 1: a classic chip key; this version reads post-quantum keys only"),
+        ("two keys", [&good[..], second.as_bytes()].concat(), "a second key; a key file holds one key"),
+        ("a classic key next to ours", [&good[..], &classic[..]].concat(), "a second key; a key file holds one key"),
+        ("something else", b"-----BEGIN OPENSSH PRIVATE KEY-----\n".to_vec(), "line 1: not a post-quantum file key"),
+        ("over 16 MiB", big, "the key file is over 16 MiB"),
+    ];
+    for (what, key, why) in &rows {
+        std::fs::write(s.key(), key).unwrap();
         for names in [&["FOO"][..], &["FOO", "NOPE"]] {
             let o = s.cmd().arg("get").args(names).env("PATH", &path).output().unwrap();
             assert_eq!(code(&o), 1, "{what}");
             assert!(o.stdout.is_empty(), "{what}: nothing on stdout");
             let err = String::from_utf8_lossy(&o.stderr);
-            assert!(err.contains("'FOO'") && err.contains("SECRETS_FAST_AGE"), "{what}: {err}");
-            assert!(!err.contains("zq-dummy"), "{what}: no value in the message");
-        }
-        // empty means unset; a relative path, a missing file and a directory are refused
-        for bad in ["", "age", "./decoy/age", "/nonexistent/age", decoy_dir.to_str().unwrap()] {
-            let o = s.cmd().args(["get", "FOO"]).env("PATH", &path).env("SECRETS_FAST_AGE", bad).output().unwrap();
-            assert_eq!((code(&o), o.stdout.len()), (1, 0), "{what}: SECRETS_FAST_AGE={bad:?}");
+            assert_eq!(err.lines().count(), names.len(), "{what}: {err}");
+            for (line, n) in err.lines().zip(names.iter()) {
+                assert!(line.starts_with(&format!("fastsecrets get: '{n}': not read: the key file ")), "{what}: {line}");
+                assert!(line.ends_with(why), "{what}: {line}");
+            }
+            assert!(!err.contains("zq-dummy") && !err.contains("SECRET-KEY") && !err.contains("PLUGIN"), "{what}: {err}");
         }
     }
     assert!(!decoy_record.exists(), "an age binary found on PATH was run");
     assert!(!s.state().join("access.log").exists(), "nothing was read, nothing is logged as read");
     let log = String::from_utf8(read(&s.state().join("fast.log"))).unwrap();
-    assert!(log.contains("refused"), "{log}");
+    assert!(log.contains("refused: line 3: a classic key"), "{log}");
     assert!(!s.state().join("fast-index").exists());
+    // The one row that reads: one post-quantum key, with comments and blank lines.
+    std::fs::write(s.key(), [&b"# a comment\n\n"[..], &good[..]].concat()).unwrap();
+    let o = s.cmd().args(["get", "FOO"]).env("PATH", &path).output().unwrap();
+    assert_eq!((code(&o), o.stdout.as_slice()), (0, b"zq-dummy-9".as_slice()));
 }
 
+/// The key is checked before the store: with a refused key file, a store that is missing
+/// gets the key file's reason, not the store's.
 #[test]
-fn fastsecrets_age_runs_exactly_that_binary_with_its_own_directory_as_path() {
-    let s = Sandbox::new("deleg");
-    s.scope("a.env.age", b"FOO=native\n");
-    let key = String::from_utf8(read(&s.key())).unwrap();
-    std::fs::write(s.key(), format!("{key}AGE-PLUGIN-YUBIKEY-1QQQQQQQQ\n")).unwrap();
-    let decoy_record = s.root.join("decoy-ran");
-    let decoy_dir = s.root.join("decoy");
-    fake_age(&decoy_dir, &decoy_record, "FOO=decoy\\n");
-    let record = s.root.join("chosen-ran");
-    let chosen_dir = s.root.join("chosen");
-    let chosen = fake_age(&chosen_dir, &record, "FOO=delegated\\n");
+fn the_key_is_checked_before_the_store() {
+    let s = Sandbox::new("keyfirst");
+    std::fs::write(s.key(), fixture("x25519-test.identity")).unwrap();
+    std::fs::remove_dir_all(s.store()).unwrap();
+    let o = s.get(&["FOO"]);
+    assert_eq!(code(&o), 1);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("a classic key"), "{}", String::from_utf8_lossy(&o.stderr));
+}
 
-    let o = s
-        .cmd()
-        .args(["get", "FOO"])
-        .env("PATH", format!("{}:/usr/bin:/bin", decoy_dir.display()))
-        .env("SECRETS_FAST_AGE", &chosen)
-        .output()
-        .unwrap();
-    assert_eq!((code(&o), o.stdout.as_slice()), (0, b"delegated".as_slice()), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(!decoy_record.exists(), "the age on PATH was run");
-    let rec = String::from_utf8(read(&record)).unwrap();
-    let mut lines = rec.lines();
-    assert_eq!(lines.next(), Some(chosen_dir.to_str().unwrap()), "child PATH is the binary's directory only");
-    assert_eq!(lines.next(), Some(format!("-d -i {}", s.key().display()).as_str()));
-    let log = String::from_utf8(read(&s.state().join("fast.log"))).unwrap();
-    assert!(log.contains("delegated a: identity type not supported natively"), "{log}");
-    assert!(!s.state().join("fast-index").exists(), "a delegated read is never cached");
-
-    // The named binary fails: unreadable, as bash treats a failed `age -d`.
-    std::fs::write(&chosen, "#!/bin/sh\nexit 1\n").unwrap();
-    let o = s.cmd().args(["get", "FOO"]).env("SECRETS_FAST_AGE", &chosen).output().unwrap();
-    assert_eq!((code(&o), o.stdout.len()), (1, 0));
+/// T3 at reader level: each file the policy refuses, next to a good post-quantum scope,
+/// stops `get` of a name in the good scope: exit 1, nothing printed, every requested name
+/// reported with the scope and the reason, no index written. Cold, and (macOS) warm:
+/// with a valid index from the clean store already in place, adding the bad file still
+/// refuses and the index is left as it was.
+#[test]
+fn a_file_the_policy_refuses_stops_get_cold_and_warm() {
+    for (what, bad, why) in common::bad_files() {
+        let s = Sandbox::new("refuse");
+        s.scope("good.env.age", b"GOOD=g-dummy-1\n");
+        let idx = s.state().join(fastsecrets::index::FILE);
+        assert_eq!(s.get(&["GOOD"]).stdout, b"g-dummy-1", "{what}: control");
+        let index_before = read(&idx);
+        assert_eq!(!index_before.is_empty(), cfg!(target_os = "macos"), "{what}");
+        std::fs::write(s.store().join("bad.env.age"), &bad).unwrap();
+        for pass in ["warm", "cold"] {
+            if pass == "cold" {
+                let _ = std::fs::remove_file(&idx);
+            }
+            for names in [&["GOOD"][..], &["GOOD", "NOPE"]] {
+                let o = s.get(names);
+                let err = String::from_utf8_lossy(&o.stderr);
+                assert_eq!(code(&o), 1, "{what} {pass}: {err}");
+                assert!(o.stdout.is_empty(), "{what} {pass}: printed something");
+                assert_eq!(err.lines().count(), names.len(), "{what} {pass}: {err}");
+                for (line, n) in err.lines().zip(names.iter()) {
+                    let want = format!("fastsecrets get: '{n}': not read: scope bad: ");
+                    assert!(line.starts_with(&want) && line.contains(why), "{what} {pass}: {line}");
+                    assert!(line.ends_with(". Nothing is answered from a store that holds a file this tool refuses"), "{line}");
+                }
+                assert!(!err.contains("g-dummy"), "{what}: a value in the message");
+            }
+            if pass == "warm" {
+                assert!(read(&idx) == index_before, "{what}: the index changed");
+            } else {
+                assert!(!idx.exists(), "{what}: an index was written");
+            }
+        }
+        assert_eq!(read(&s.state().join("access.log")).iter().filter(|&&b| b == b'\n').count(), 1, "{what}: only the control was logged");
+        let log = String::from_utf8_lossy(&read(&s.state().join("fast.log"))).into_owned();
+        assert!(log.lines().any(|l| l.contains(&format!("\trefused bad: ")) && l.contains(why)), "{what}: {log}");
+        if what == "classic X25519" {
+            let line = log.lines().find(|l| l.contains("refused bad: ")).unwrap();
+            let f: Vec<&str> = line.split('\t').collect();
+            assert_eq!(f[1], "refused bad: entry type \"X25519\" is not an allowed post-quantum type", "{line}");
+            assert_eq!(f[3], "GOOD", "{line}");
+        }
+        // Removing the bad file: reads work again.
+        std::fs::remove_file(s.store().join("bad.env.age")).unwrap();
+        assert_eq!(s.get(&["GOOD"]).stdout, b"g-dummy-1", "{what}: after removing it");
+    }
 }
 
 /// an armored scope with a blank line before the BEGIN line
@@ -550,7 +597,9 @@ fn corrupt_or_truncated_scope_prints_nothing() {
     }
     assert!(!s.state().join("access.log").exists());
     assert!(!s.state().join("fast-index").exists(), "a store with an unreadable scope is never indexed");
-    // A changed stanza share is a stanza for some other key: not ours (and that is cached).
+    // A changed first character of the encapsulated key: a stanza for some other key (not
+    // ours), or, when the flipped character is not base64, a damaged header (unreadable).
+    // The file is freshly encrypted, so which one varies by run; both are exit 1.
     std::fs::write(s.store().join("a.env.age"), &flipped_stanza).unwrap();
     let o = s.get(&["FIRST"]);
     assert_eq!((code(&o), o.stdout.len()), (1, 0));
@@ -561,33 +610,28 @@ fn corrupt_or_truncated_scope_prints_nothing() {
     assert_eq!(s.get(&["FIRST"]).stdout, b"early");
 }
 
-/// A large file that is not an age file, and an age header past the size limit
-/// (decrypt.rs MAX_HEADER), next to a good scope: skipped like any unreadable scope, and
-/// the good scope still answers.
+/// A large file that is not an age file next to a good scope: skipped like any
+/// unreadable scope, and the good scope still answers. (An age header past the size
+/// limit is a policy refusal now: `a_file_the_policy_refuses_stops_get_cold_and_warm`.)
 #[test]
-fn a_large_junk_scope_and_an_oversize_header_are_skipped() {
+fn a_large_junk_scope_is_skipped() {
     let s = Sandbox::new("bigjunk");
     s.scope("a.env.age", b"FOO=1\n");
     std::fs::write(s.store().join("junk.env.age"), vec![b'x'; 100_000]).unwrap();
-    let mut header = b"age-encryption.org/v1\n".to_vec();
-    while header.len() < 200_000 {
-        header.extend_from_slice(b"-> X25519 TEdBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\nTEdBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\n");
-    }
-    header.extend_from_slice(b"--- TEdBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE\n");
-    std::fs::write(s.store().join("wide.env.age"), header).unwrap();
     for pass in ["cold", "again"] {
         let o = s.get(&["FOO"]);
         assert!(code(&o) == 0 && o.stdout == b"1", "{pass}: exit {}", code(&o));
         assert_eq!(code(&s.get(&["NOPE"])), 1, "{pass}");
     }
     let log = String::from_utf8_lossy(&read(&s.state().join("fast.log"))).into_owned();
-    assert!(log.contains("unreadable junk:") && log.contains("unreadable wide: age header over 64 KiB"), "{log}");
+    assert!(log.contains("unreadable junk: not an age file"), "{log}");
     assert!(!log.contains("refused"), "{log}");
     assert!(!s.state().join("fast-index").exists(), "a store with an unreadable scope is never indexed");
 }
 
-/// An index written by 0.1.x (format 1) is never trusted: that version recorded a file
-/// with only p256tagv2 or piv-p256 stanzas for us as "not ours".
+/// An index of an older format is never trusted: format 1 (0.1.x) recorded a file with
+/// only p256tagv2 or piv-p256 stanzas for us as "not ours", format 2 (the later 0.x
+/// readers) recorded classic files for other keys as "not ours", where 1.0.0 refuses them.
 #[cfg(target_os = "macos")]
 #[test]
 fn index_from_the_previous_version_is_ignored() {
@@ -596,14 +640,17 @@ fn index_from_the_previous_version_is_ignored() {
     assert_eq!(s.get(&["FOO"]).stdout, b"1");
     let idx = s.state().join(fastsecrets::index::FILE);
     let text = String::from_utf8(read(&idx)).unwrap();
-    assert!(text.starts_with("fastsecrets-index 2\n"), "{text}");
-    // What 0.1.x would have left for the same store and key had it found the scope "not ours".
+    assert!(text.starts_with("fastsecrets-index 3\n"), "{text}");
+    // What an older version would have left for the same store and key had it found the
+    // scope "not ours".
     let hdr_end = text.find("body\n").unwrap() + 5;
-    let old = format!("{}end\n", text[..hdr_end].replacen("fastsecrets-index 2", "fastsecrets-index 1", 1));
-    std::fs::write(&idx, old).unwrap();
-    let o = s.get(&["FOO"]);
-    assert_eq!((code(&o), o.stdout.as_slice()), (0, b"1".as_slice()));
-    assert!(String::from_utf8(read(&idx)).unwrap().starts_with("fastsecrets-index 2\n"), "rewritten in the new format");
+    for older in ["fastsecrets-index 1", "fastsecrets-index 2"] {
+        let old = format!("{}end\n", text[..hdr_end].replacen("fastsecrets-index 3", older, 1));
+        std::fs::write(&idx, old).unwrap();
+        let o = s.get(&["FOO"]);
+        assert_eq!((code(&o), o.stdout.as_slice()), (0, b"1".as_slice()), "{older}");
+        assert!(String::from_utf8(read(&idx)).unwrap().starts_with("fastsecrets-index 3\n"), "{older}: rewritten in the new format");
+    }
     // The same body under the current header IS trusted (so the check above is not vacuous).
     let lie = format!("{}end\n", &text[..hdr_end]);
     std::fs::write(&idx, lie).unwrap();

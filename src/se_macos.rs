@@ -2,6 +2,8 @@
 //! No plugin process, no wrapper crate. The frameworks are loaded on first use (`api`). Mirrors CryptoKit's
 //! `SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation:)`: the key blob is
 //! loaded with `SecKeyCreateWithData` and the token object id attribute ("toid").
+//! Nothing in the reader calls it in this version: it is kept, built and public, for the
+//! P-256 half of the post-quantum chip key of a later step.
 
 use std::ffi::c_void;
 use std::ptr;
