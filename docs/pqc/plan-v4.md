@@ -735,7 +735,7 @@ the tool prints carries the numbers of the build that ships (5.9).
 | D18 | Release gates for the post-quantum code: T20, T21 and T22, plus exact pins and a weekly advisory check. A second backend is a one-day check in W2 and not a gate | 2.8. Proposed by the project's assistant. The scope of the second backend is my call | A C library in one separate test crate, and more CI time |
 | D19 | On a Mac the binary asks the helper whether a chip key is possible, and falls back to a file key with a stated reason. The fallback happens only when the helper answers "no" or is not installed. A helper that is there but fails stops `key new` with exit 1 (plan review, finding 1) | C1. The OS version alone cannot tell: virtual machines and a missing helper look the same to it | One helper start during `key new` |
 | D21 | One request type for the helper in both modes: the ML-KEM step only (3.4) | Plan review, finding 14. One protocol to build and test, and the helper never holds the P-256 key | The 10.3 ms combination is not built |
-| D22 | The core's source is published inside the `fastsecrets` crate. `crates/core` is a thin unpublished crate over the same files, for the Windows tests and the feature check (5.7) | A second published crate would need a first publish by hand at every new name and a second thing to keep in step. `cargo install fastsecrets` must keep working (5.6) | The core's files move into `src/` in W2c |
+| D22 | The core's source is published inside the `fastsecrets` crate. `crates/core` is a thin unpublished crate over the same files, for the Windows tests and the feature check (5.7) | A second published crate would need a first publish by hand at every new name and a second thing to keep in step. `cargo install fastsecrets` must keep working (5.6) | The core's files move into `src/` in W2c. Checked on 2026-12-07 with the real files in a throwaway copy (`evidence/d22-packaging/`) |
 | D20 | The helper that stays running is in 1.0.0 as an option, off by default. Its design is 5.9: no login item and no launchd job, started by a chip read, gone after 10 minutes without one, and a read never fails because of it | 3.4, as relayed. The design choices inside 5.9 are mine | One more program path to build, test and package (W4c, T24). A background process for users who turn it on |
 
 **D6: who decided, and what the search found**
@@ -940,6 +940,10 @@ local socket, and falls back to the steps above when that helper is not there.
    module, and `crates/core` stays as a thin crate that is never published and points at
    those same files. The Windows tests (T18) and the feature check (T5) run on the thin
    crate. One copy of the code, one published crate, nothing new for the owner to publish.
+   This was tried with the real files in a throwaway copy (`evidence/d22-packaging/`): the
+   files sit in `src/pq/`, the thin crate pulls them in with a `#[path]` line, its tests
+   pass, the same tests pass inside the main crate, and `cargo package` on the main crate
+   packs `src/pq/` and nothing from `crates/`, and its verify build passes.
    In CI the core is tested as its own call (`cargo test -p fastsecrets-core`), never
    together with the reader: built together, the reader's `age` features are switched on
    in the core too, and until W2c takes the classic ones out of the reader that would hide
