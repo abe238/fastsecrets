@@ -56,7 +56,7 @@ jobs:
   # call, never `--workspace`: built together with the reader, the reader's `age` features
   # are switched on in the core too, and that would hide what the feature test checks.
   # ubuntu-24.04-arm compiles and runs the arm64 Linux path of the timing mode
-  # (src/pq/timing.rs) on real hardware; macos-26 runs the Apple silicon path.
+  # (src/pq/timing.rs) on native arm64; macos-26 runs the Apple silicon path.
   core:
     strategy:
       fail-fast: false
@@ -71,6 +71,18 @@ jobs:
       # --nocapture so the log shows which timing mode path the tests ran.
       - name: cargo test, the core alone
         run: cargo test -p fastsecrets-core --locked -- --nocapture
+      # Every other timing test passes on the no-op path too, so on the two arm64 machines
+      # this step fails unless the real switch was the one tested.
+      - name: timing mode, the real path ran
+        if: matrix.os == 'ubuntu-24.04-arm' || matrix.os == 'macos-26'
+        shell: bash
+        run: |
+          # bash here runs with -e: keep the exit code so the file is printed either way.
+          rc=0
+          cargo test -p fastsecrets-core --locked --lib which_case_ran -- --nocapture > "$RUNNER_TEMP/which-case.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/which-case.txt"
+          [ "$rc" -eq 0 ] || exit "$rc"
+          grep -q "available here, the real switch was tested" "$RUNNER_TEMP/which-case.txt"
 
   # The release gates for the pinned ML-KEM code (plan 2.8, T20 and the ML-KEM half of T21):
   # the pin check, the NIST and Wycheproof answers, the cross-check against aws-lc-rs. A

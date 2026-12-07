@@ -219,6 +219,10 @@ pub fn parse_recipients(text: &[u8]) -> Result<Recipients, String> {
 /// Encrypts `plain` to `recipients` and returns the store file bytes (binary). The header
 /// size is computed from the recipients first, so a file the policy would refuse is never
 /// produced (D14).
+// `let_underscore_drop` is denied on each guarded function (not the whole file, where
+// `write_file` drops a result on purpose): `let _ = timing::Guard::enter();` would drop the
+// guard at once, and no test could see it.
+#[deny(let_underscore_drop)]
 pub fn encrypt(plain: &[u8], recipients: &Recipients) -> Result<Vec<u8>, String> {
     // Every function here that handles a secret key or plain text runs under the
     // data-independent-timing mode (`timing.rs`).
@@ -298,6 +302,7 @@ impl fmt::Debug for Opened {
 /// Decrypts a store file (binary or armored). The policy is checked first, on the same
 /// bytes that are then decrypted; plain text is returned only after the whole payload
 /// has checked out (B4). Identities are `age::Identity` so a chip identity fits later.
+#[deny(let_underscore_drop)]
 pub fn decrypt(file: &[u8], identities: &[&dyn age::Identity]) -> Opened {
     let _timing = timing::Guard::enter();
     let bin = match dearmor(file) {
@@ -353,6 +358,7 @@ impl fmt::Debug for FileKey {
 
 /// Makes a new post-quantum file key. Returns the key file text in the standard age format
 /// (created and public key comments, then the key) and its recipient line.
+#[deny(let_underscore_drop)]
 pub fn generate_key() -> (Zeroizing<String>, String) {
     let _timing = timing::Guard::enter();
     let id = age::pq::Identity::generate();
@@ -385,6 +391,7 @@ pub fn key_file_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
 
 /// Reads a key file that holds one post-quantum file key (comments and blank lines
 /// allowed, see `key_file_lines`). Errors name the line, never its content.
+#[deny(let_underscore_drop)]
 pub fn parse_key_file(text: &[u8]) -> Result<FileKey, String> {
     let _timing = timing::Guard::enter();
     let mut found = None;
@@ -466,6 +473,25 @@ mod tests {
         }
         println!("largest filler entry seen: {most} bytes, bound {MAX_FILLER_BYTES}");
         assert!(most <= MAX_FILLER_BYTES);
+    }
+
+    /// Each function that handles a secret key or plain text takes the timing guard. The
+    /// count exists in test builds, so this holds on a machine without the mode too.
+    #[test]
+    fn secret_functions_take_the_timing_guard() {
+        let n = timing::entered();
+        let (text, recipient) = generate_key();
+        assert_eq!(timing::entered(), n + 1, "generate_key");
+        let n = timing::entered();
+        let key = parse_key_file(text.as_bytes()).unwrap();
+        assert_eq!(timing::entered(), n + 1, "parse_key_file");
+        let r = parse_recipients(recipient.as_bytes()).unwrap();
+        let n = timing::entered();
+        let ct = encrypt(b"x", &r).unwrap();
+        assert_eq!(timing::entered(), n + 1, "encrypt");
+        let n = timing::entered();
+        assert!(matches!(decrypt(&ct, &[key.identity() as &dyn age::Identity]), Opened::Plain(_)));
+        assert_eq!(timing::entered(), n + 1, "decrypt");
     }
 
     #[test]

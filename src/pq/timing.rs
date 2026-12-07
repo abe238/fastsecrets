@@ -35,6 +35,19 @@
 
 use std::marker::PhantomData;
 
+// Test builds only: how many guards this thread has made, so a unit test can prove that a
+// function takes the guard even on a machine without the mode, where the bit cannot show it.
+#[cfg(test)]
+thread_local! {
+    static ENTERED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Guards made on this thread so far (test builds only).
+#[cfg(test)]
+pub(crate) fn entered() -> u64 {
+    ENTERED.with(|c| c.get())
+}
+
 /// Does this processor and system offer the mode. Detected once per process.
 pub fn available() -> bool {
     imp::features().dit
@@ -62,6 +75,8 @@ pub struct Guard {
 impl Guard {
     /// Switches the mode on for this thread where it exists; does nothing elsewhere.
     pub fn enter() -> Guard {
+        #[cfg(test)]
+        ENTERED.with(|c| c.set(c.get() + 1));
         let mut switch_off = false;
         let f = imp::features();
         // SAFETY: every instruction below runs only where the feature is present.
@@ -215,11 +230,21 @@ mod tests {
         }
     }
 
+    /// Every Apple silicon Mac has the mode, so a "no" here is a detection fault, and the
+    /// tests above would pass on the no-op path without it.
+    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+    #[test]
+    fn apple_silicon_has_the_mode() {
+        assert!(available());
+    }
+
     #[test]
     fn guard_switches_on_and_restores() {
         force(false);
+        let n = entered();
         {
             let _g = Guard::enter();
+            assert_eq!(entered(), n + 1, "the test counter sees each guard");
             assert_eq!(is_on(), available(), "on inside a guard where the mode exists");
             {
                 let _inner = Guard::enter();

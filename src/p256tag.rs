@@ -10,6 +10,9 @@
 //! written out below and checked in the test against a file made by the Go age CLI 1.4.0.
 //! The private-key operation sits behind [`Ecdh`] so tests can use a software P-256 key.
 
+// `let _ = timing::Guard::enter();` would drop the guard at once, and no test could see it.
+#![deny(let_underscore_drop)]
+
 use chacha20poly1305::{aead::AeadInOut, ChaCha20Poly1305, KeyInit};
 use hkdf::Hkdf;
 use p256::elliptic_curve::sec1::ToSec1Point;
@@ -154,6 +157,28 @@ mod tests {
         0xa7, 0x2c,
     ];
     const V2_INFO: &[u8] = b"age-encryption.org/p256tagv2";
+
+    /// Each function that works on the ECDH output takes the timing guard. The count exists
+    /// in test builds, so this holds on a machine without the mode too.
+    #[test]
+    fn secret_functions_take_the_timing_guard() {
+        use crate::pq::timing::entered;
+        let n = entered();
+        let prk = labeled_extract(KEM_SUITE, b"", b"eae_prk", &[1u8; 32]);
+        assert_eq!(entered(), n + 1, "labeled_extract");
+        let n = entered();
+        labeled_expand(KEM_SUITE, &prk, b"shared_secret", b"", &mut [0u8; 32]);
+        assert_eq!(entered(), n + 1, "labeled_expand");
+        let n = entered();
+        assert!(open_body(&[0u8; 32], &[0u8; 12], &[0u8; 32]).is_none());
+        assert_eq!(entered(), n + 1, "open_body");
+        let n = entered();
+        assert!(unwrap_body(&[1u8; 32], &[4u8; 65], &[4u8; 65], &[0u8; 32], V2_INFO).is_none());
+        // Its own guard, then one for each of the eight steps it calls (four extracts,
+        // three expands, one open): counted exactly, so a missing guard in unwrap_body
+        // itself shows.
+        assert_eq!(entered(), n + 1 + 8, "unwrap_body");
+    }
 
     fn fixture(name: &str) -> Vec<u8> {
         std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)).unwrap()
