@@ -267,7 +267,7 @@ impl<'k, B: Backend> ChipIdentity<'k, B> {
         if ours != self.key.p256_x963() {
             return Err(Fault::Disagree);
         }
-        let ss_t = entries.iter().map(|e| p256.ecdh(&e.point).map_err(|_| Fault::P256Failed)).collect::<Result<Vec<_>, _>>()?;
+        let ss_t = p256_step(&*p256, entries)?;
         let answer = pending.finish()?;
         if answer.build != expected_build() {
             return Err(Fault::WrongBuild);
@@ -331,6 +331,15 @@ impl<B: Backend> age::Identity for ChipIdentity<'_, B> {
             }
         }
     }
+}
+
+/// The P-256 step for each entry, and its shared secrets held, inside the timing guard (as
+/// the joining and the opening are). `let _ = ...Guard::enter();` would drop the guard at
+/// once, hence the lint.
+#[deny(let_underscore_drop)]
+fn p256_step(p256: &dyn Ecdh, entries: &[Entry]) -> Result<Vec<Zeroizing<[u8; 32]>>, Fault> {
+    let _timing = crate::pq::timing::Guard::enter();
+    entries.iter().map(|e| p256.ecdh(&e.point).map_err(|_| Fault::P256Failed)).collect()
 }
 
 #[cfg(test)]
@@ -571,5 +580,16 @@ pub(crate) mod tests {
         assert_eq!(req.len(), 4 + 1 + 2 + 40 + 1 + 2 * CT_PQ);
         assert_eq!(&req[..7], &[b'F', b'S', b'C', b'1', KIND_MLKEM, 0, 40]);
         assert_eq!(req[47], 2);
+    }
+
+    #[test]
+    fn the_p256_step_takes_the_timing_guard() {
+        use p256::elliptic_curve::sec1::ToSec1Point;
+        let soft = SoftEcdh(p256::SecretKey::from_slice(&[0x11; 32]).unwrap());
+        let point: [u8; 65] = soft.0.public_key().to_sec1_point(false).as_bytes().try_into().unwrap();
+        let e = || Entry { ct_pq: Box::new([0u8; CT_PQ]), point, body: [0u8; 32] };
+        let n = crate::pq::timing::entered();
+        assert_eq!(p256_step(&soft, &[e(), e()]).map(|v| v.len()), Ok(2));
+        assert_eq!(crate::pq::timing::entered(), n + 1);
     }
 }
