@@ -51,3 +51,43 @@ jobs:
         run: |
           cargo build --release --locked
           tests/install-local.sh target/release/fastsecrets
+
+  # The post-quantum core as a crate of its own (plan 5.7, T18 and T5). Always its own cargo
+  # call, never `--workspace`: built together with the reader, the reader's `age` features
+  # are switched on in the core too, and that would hide what the feature test checks.
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
+        with:
+          toolchain: stable
+      - name: cargo test, the core alone
+        run: cargo test -p fastsecrets-core --locked
+
+  # The release gates for the pinned ML-KEM code (plan 2.8, T20 and the ML-KEM half of T21):
+  # the pin check, the NIST and Wycheproof answers, the cross-check against aws-lc-rs. A
+  # workspace of its own with its own lock file, so its C build stays out of the main build.
+  # The timing test (T22) is not run here: a shared CI machine is too noisy for it. Its
+  # program is built and its positive control is run, so the harness cannot rot unseen.
+  assurance:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
+        with:
+          toolchain: stable
+      - name: cargo test, the assurance crate
+        run: cargo test --locked --manifest-path crates/assurance/Cargo.toml -- --nocapture
+      - name: timing harness, build and positive control
+        run: |
+          cargo build --locked --release --manifest-path crates/assurance/Cargo.toml --bin timing
+          crates/assurance/target/release/timing --control

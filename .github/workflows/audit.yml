@@ -1,0 +1,38 @@
+# The dependency advisory check (plan T17): every pinned crate in both lock files against
+# the RustSec advisory database. On every push to the branches CI runs on, and once a week
+# on the default branch, so a new advisory against a pinned crate shows up even when nobody
+# pushes. Builds use the committed lock files as they are; nothing here updates them.
+name: audit
+
+on:
+  push:
+    # claude/pqc-*: the branches of the 1.0.0 build. Take the pattern out when 1.0.0 merges
+    # to main (as in ci.yml).
+    branches: [main, "claude/pqc-*"]
+  pull_request:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned, so a new release of the tool cannot change a result unseen.
+  CARGO_AUDIT_VERSION: 0.23.0
+
+jobs:
+  advisories:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
+        with:
+          toolchain: stable
+      - name: cargo-audit (the pinned release)
+        run: cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION"
+      - name: advisories against the reader's lock file
+        run: cargo audit --file Cargo.lock
+      - name: advisories against the assurance crate's lock file
+        run: cargo audit --file crates/assurance/Cargo.lock
