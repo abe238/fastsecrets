@@ -1,0 +1,33 @@
+T22 timing run, fastsecrets-assurance
+date: 2026-12-07 15:45 UTC
+machine: AMD EPYC 9354P 32-Core Processor, 8 cores, x86_64
+os: Linux 6.8.0-155-generic
+rustc: rustc 1.97.1 (8bab26f4f 2026-07-14)
+harness commit: 4cc4b79
+built: on an Apple M5 Pro under macOS, for x86_64-unknown-linux-musl, linked with rust-lld
+timing program sha256: 249a61be54088b2e7d4736a66a225c4a19a07221e425571081a1138db40ddc4b
+load average at start (1, 5, 15 min): 1.60, 1.42, 1.24
+
+== positive control
+build profile: release
+measurements kept per comparison: 100000 (warm-up discarded: 10000, batch: 10000, crops: 100)
+threshold: max |t| < 4.5 (dudect reading, needs at least 1000000 measurements)
+timing mode (DIT): not available on this machine, measured without it
+mode: positive control (early-exit byte compare, must be detected)
+control: fixed vs random, leaky compare: class0 50174 class1 49826 | raw t = 230.648 | max |t| = 1158.301 (crop 9) | AT OR ABOVE THRESHOLD
+elapsed: 5.2 s
+control verdict: leak seen, harness works
+control exit: 0
+
+== recorded run
+build profile: release
+measurements kept per comparison: 1000000 (warm-up discarded: 10000, batch: 10000, crops: 100)
+threshold: max |t| < 4.5 (dudect reading, needs at least 1000000 measurements)
+timing mode (DIT): not available on this machine, measured without it
+mode: ml-kem 0.3.4 ML-KEM-768 decapsulation
+(a) fixed valid vs random valid: class0 499776 class1 500224 | raw t = -0.910 | max |t| = 2.893 (crop 3) | below threshold
+(b) valid vs mutated (implicit rejection): class0 499274 class1 500726 | raw t = 0.023 | max |t| = 1.046 (crop 0) | below threshold
+elapsed: 384.2 s
+verdict: PASS
+exit: 0
+load average at end (1, 5, 15 min): 2.52, 2.15, 1.63
