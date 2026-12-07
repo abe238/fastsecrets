@@ -1,0 +1,36 @@
+[package]
+name = "fastsecrets-assurance"
+version = "0.1.0"
+edition = "2021"
+description = "Release gates for the post-quantum code of fastsecrets: known answers, a cross-check and a timing test of the pinned ml-kem"
+license = "Apache-2.0"
+publish = false
+
+# A workspace of its own, so the C build of aws-lc-rs and this lock file never enter the
+# main build. The root workspace must not list this folder as a member.
+[workspace]
+
+[dependencies]
+# The exact version the age crate pulls in through the root Cargo.lock, with the same
+# features the reader's build turns on (`zeroize` from age and hpke, `hazmat` from x-wing).
+# `hazmat` is also what documents the deterministic encapsulation used by the known answers.
+# tests/pin.rs fails if this lock and the root lock disagree on ml-kem or its math crates.
+ml-kem = { version = "=0.3.4", features = ["hazmat", "zeroize"] }
+getrandom = "0.4"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+aws-lc-rs = "1"
+
+# The timing harness. Not a test: it runs for minutes and must be started by hand.
+[[bin]]
+name = "timing"
+path = "src/bin/timing.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+debug = false
