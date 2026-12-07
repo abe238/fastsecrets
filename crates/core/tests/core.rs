@@ -10,8 +10,8 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use fastsecrets_core::{
-    check, decrypt, encrypt, generate_key, inspect, parse_key_file, parse_recipients, write_file, FileKey, Opened,
-    MAX_HEADER,
+    check, decrypt, encrypt, generate_key, inspect, parse_key_file, parse_recipients, timing, write_file, FileKey,
+    Opened, MAX_HEADER,
 };
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -448,4 +448,33 @@ fn atomic_write() {
     names.sort();
     assert_eq!(names, vec![std::ffi::OsString::from("scope.env.age"), "taken".into()]);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The data-independent-timing mode is on during the unwrap itself, not only at the edges
+/// of `decrypt`: an identity around the real key records the bit when age hands it the
+/// entry, then unwraps with the real key. Afterwards the bit is what it was before.
+#[test]
+fn timing_mode_is_on_during_the_unwrap() {
+    struct Probe<'a> {
+        key: &'a age::pq::Identity,
+        seen: std::cell::Cell<Option<bool>>,
+    }
+    impl age::Identity for Probe<'_> {
+        fn unwrap_stanza(
+            &self,
+            s: &age_core::format::Stanza,
+        ) -> Option<Result<age_core::format::FileKey, age::DecryptError>> {
+            self.seen.set(Some(timing::is_on()));
+            self.key.unwrap_stanza(s)
+        }
+    }
+    println!("timing mode (DIT) available here: {}", timing::available());
+    let key = test_key();
+    let probe = Probe { key: key.identity(), seen: std::cell::Cell::new(None) };
+    let before = timing::is_on();
+    let opened = decrypt(&fixture("pq-go-age-1.4.0.age"), &[&probe as &dyn age::Identity]);
+    assert!(is_plain(&opened, &plain()), "the probe identity opens the file");
+    // Some: the probe was called at all, so a machine without the mode cannot pass blind.
+    assert_eq!(probe.seen.get(), Some(timing::available()));
+    assert_eq!(timing::is_on(), before);
 }

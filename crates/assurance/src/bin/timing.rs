@@ -14,11 +14,17 @@
 //! seeing a result. `--control` runs a deliberately leaky compare that must fail, to show the
 //! harness can see a leak at all.
 //!
+//! The recorded test measures with the processor's data-independent-timing mode (DIT) on for
+//! the measuring thread where the machine has it, as the core runs its secret-key work
+//! (`src/pq/timing.rs`, the same file, compiled in here). The bit is read back before and
+//! after every batch, and the output says whether the mode was on. `--no-timing-mode` runs
+//! the recorded test with it off, for comparison. The control runs with it off.
+//!
 //! `--diag repro|arms` is a diagnosis of comparison (a), not a T22 reading: see `run_diag`.
 //!
-//! Usage: timing [--control | --diag repro|arms] [--measurements N] [--deadline-secs S]
+//! Usage: timing [--control | --diag repro|arms | --no-timing-mode] [--measurements N] [--deadline-secs S]
 //! Exit: 0 below the threshold, 1 at or above it, 2 bad usage, 3 deadline passed (no verdict),
-//! 4 timing mode not as required (`--diag` only). A `--diag` run that completes exits 0.
+//! 4 timing mode not as required. A `--diag` run that completes exits 0.
 
 #![allow(deprecated)]
 
@@ -35,6 +41,11 @@ const CROPS: usize = 100;
 const THRESHOLD: f64 = 4.5;
 const CONTROL_MEASUREMENTS: usize = 100_000;
 const DEFAULT_DEADLINE_SECS: u64 = 3600;
+
+// The core's own switch, so T22 measures with the mode exactly as the core sets it, on
+// every system the core sets it on.
+#[path = "../../../../src/pq/timing.rs"]
+mod timing;
 
 fn random_bytes(buf: &mut [u8]) {
     getrandom::fill(buf).expect("system random");
@@ -116,10 +127,13 @@ fn analyze(samples: &[(u8, u64)]) -> Verdict {
 
 /// Collects `WARMUP + kept` measurements in batches. Each batch first builds all its inputs
 /// (one copy per measurement, so no class is served from a warmer cache line), then times
-/// only `op` on each, in the random class order.
+/// only `op` on each, in the random class order. With `mode_on`, the timing mode is switched
+/// on for each batch where the machine has it; either way the bit is read back before and
+/// after each batch, outside the timed loop, as `collect_diag` does.
 fn collect<I>(
     kept: usize,
     deadline: Instant,
+    mode_on: bool,
     mut make: impl FnMut(u8) -> I,
     mut op: impl FnMut(&I),
 ) -> Result<Vec<(u8, u64)>, usize> {
@@ -133,15 +147,36 @@ fn collect<I>(
         let n = BATCH.min(total - out.len());
         random_bytes(&mut classes[..n]);
         let inputs: Vec<(u8, I)> = classes[..n].iter().map(|c| (c & 1, make(c & 1))).collect();
+        let want = mode_on && timing::available();
+        let before = timing::is_on();
+        let guard = mode_on.then(timing::Guard::enter);
+        if timing::is_on() != want {
+            mode_fail(want, "before the batch");
+        }
         for (class, input) in &inputs {
             let t0 = Instant::now();
             op(black_box(input));
             let dt = t0.elapsed();
             out.push((*class, dt.as_nanos() as u64));
         }
+        // Checked again at the end, so a bit that changed during the batch (system code
+        // may switch it for its own work) cannot pass unseen.
+        if timing::is_on() != want {
+            mode_fail(want, "at the end of the batch");
+        }
+        drop(guard);
+        if timing::is_on() != before {
+            mode_fail(before, "after the batch, once the guard is gone");
+        }
     }
     out.drain(..WARMUP);
     Ok(out)
+}
+
+fn mode_fail(want: bool, when: &str) -> ! {
+    let (got, need) = if want { ("off", "on") } else { ("on", "off") };
+    println!("timing mode (DIT): reads back {got} {when}, must be {need}; run stopped");
+    exit(4)
 }
 
 fn report(name: &str, v: &Verdict) -> bool {
@@ -169,7 +204,7 @@ fn leaky_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: timing [--control | --diag repro|arms] [--measurements N] [--deadline-secs S]");
+    eprintln!("usage: timing [--control | --diag repro|arms | --no-timing-mode] [--measurements N] [--deadline-secs S]");
     exit(2)
 }
 
@@ -178,17 +213,21 @@ fn main() {
     let mut kept = None;
     let mut deadline_secs = DEFAULT_DEADLINE_SECS;
     let mut diag: Option<String> = None;
+    let mut no_mode = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--control" => control = true,
+            "--no-timing-mode" => no_mode = true,
             "--diag" => diag = Some(args.next().filter(|v| v == "repro" || v == "arms").unwrap_or_else(|| usage())),
             "--measurements" => kept = Some(args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| usage())),
             "--deadline-secs" => deadline_secs = args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| usage()),
             _ => usage(),
         }
     }
-    if control && diag.is_some() {
+    // `--no-timing-mode` belongs to the recorded test alone: the control always runs with the
+    // mode off, and the diagnosis sets it per arm.
+    if (control as u8 + diag.is_some() as u8 + no_mode as u8) > 1 {
         usage();
     }
     let kept: usize = kept.unwrap_or(if control { CONTROL_MEASUREMENTS } else { MEASUREMENTS });
@@ -209,6 +248,16 @@ fn main() {
     if kept < MEASUREMENTS && !control {
         println!("SHORT RUN: below {MEASUREMENTS} measurements, not a dudect reading");
     }
+    let mode_on = !control && !no_mode;
+    println!(
+        "timing mode (DIT): {}",
+        match (timing::available(), mode_on) {
+            (false, _) => "not available on this machine, measured without it",
+            (true, true) => "on for the measuring thread, read back before and after every batch",
+            (true, false) if control => "off for the positive control, read back before and after every batch",
+            (true, false) => "off (--no-timing-mode), read back before and after every batch",
+        }
+    );
 
     // One fixed key for the whole run. It is random and never printed or saved.
     let seed = Seed::from(random::<64>());
@@ -219,7 +268,7 @@ fn main() {
     let mut results: Vec<(&str, Result<Verdict, usize>)> = Vec::new();
     if control {
         println!("mode: positive control (early-exit byte compare, must be detected)");
-        let r = collect(kept, deadline, |c| if c == 0 { fixed } else { fresh() }, |ct: &Ciphertext| {
+        let r = collect(kept, deadline, false, |c| if c == 0 { fixed } else { fresh() }, |ct: &Ciphertext| {
             black_box(leaky_eq(black_box(ct.as_slice()), black_box(fixed.as_slice())));
         });
         results.push(("control: fixed vs random, leaky compare", r.map(|s| analyze(&s))));
@@ -228,11 +277,12 @@ fn main() {
         let decap = |ct: &Ciphertext| {
             black_box(dk.decapsulate(black_box(ct)));
         };
-        let r = collect(kept, deadline, |c| if c == 0 { fixed } else { fresh() }, decap);
+        let r = collect(kept, deadline, mode_on, |c| if c == 0 { fixed } else { fresh() }, decap);
         results.push(("(a) fixed valid vs random valid", r.map(|s| analyze(&s))));
         let r = collect(
             kept,
             deadline,
+            mode_on,
             |c| {
                 let mut ct = fresh();
                 if c == 1 {
