@@ -55,8 +55,8 @@ jobs:
   # The post-quantum core as a crate of its own (plan 5.7, T18 and T5). Always its own cargo
   # call, never `--workspace`: built together with the reader, the reader's `age` features
   # are switched on in the core too, and that would hide what the feature test checks.
-  # ubuntu-24.04-arm compiles and runs the arm64 Linux path of the timing mode
-  # (src/pq/timing.rs) on native arm64; macos-26 runs the Apple silicon path.
+  # ubuntu-24.04-arm compiles the arm64 Linux path of the timing mode (src/pq/timing.rs) and
+  # runs its detection on native arm64; macos-26 runs the Apple silicon path.
   core:
     strategy:
       fail-fast: false
@@ -71,9 +71,11 @@ jobs:
       # --nocapture so the log shows which timing mode path the tests ran.
       - name: cargo test, the core alone
         run: cargo test -p fastsecrets-core --locked -- --nocapture
-      # Every other timing test passes on the no-op path too, so on the two arm64 machines
-      # this step fails unless the real switch was the one tested.
-      - name: timing mode, the real path ran
+      # Every other timing test passes on the no-op path too, so this step checks which path
+      # ran. On macos-26 it must be the real switch: every Apple silicon Mac has the mode.
+      # On ubuntu-24.04-arm the kernel's own feature list decides: the tests must report the
+      # mode exactly when that list has "dit", so a detection fault fails in either direction.
+      - name: timing mode, the path that ran
         if: matrix.os == 'ubuntu-24.04-arm' || matrix.os == 'macos-26'
         shell: bash
         run: |
@@ -82,7 +84,41 @@ jobs:
           cargo test -p fastsecrets-core --locked --lib which_case_ran -- --nocapture > "$RUNNER_TEMP/which-case.txt" 2>&1 || rc=$?
           cat "$RUNNER_TEMP/which-case.txt"
           [ "$rc" -eq 0 ] || exit "$rc"
-          grep -q "available here, the real switch was tested" "$RUNNER_TEMP/which-case.txt"
+          want="available here, the real switch was tested"
+          if [ "$RUNNER_OS" = Linux ]; then
+            lscpu > "$RUNNER_TEMP/lscpu.txt" 2>&1 || true
+            grep -E '^(Vendor ID|Model name|Model):' "$RUNNER_TEMP/lscpu.txt" || true
+            feat="$(grep -m1 '^Features' /proc/cpuinfo || true)"
+            echo "$feat"
+            [ -n "$feat" ] || { echo "no Features line in /proc/cpuinfo: cannot tell what this machine offers"; exit 1; }
+            case " ${feat#*:} " in
+              *" dit "*) echo "the kernel lists dit: the real switch must have run" ;;
+              *) echo "the kernel does not list dit: the no-op path must have run"
+                 want="not available here, only the no-op path was tested" ;;
+            esac
+          fi
+          grep -q "$want" "$RUNNER_TEMP/which-case.txt"
+      # The switch itself on Linux, on an emulated processor. Where the machine above does not
+      # offer the mode, no Linux hardware in CI runs the switch, so QEMU's "max" processor
+      # (which has the mode) runs the timing tests. It shows that the Linux detection and the
+      # two instructions work together. It is an emulator: it says nothing about timing and
+      # is no evidence about real hardware.
+      - name: timing mode on Linux, emulated processor
+        if: matrix.os == 'ubuntu-24.04-arm'
+        shell: bash
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: qemu-aarch64 -cpu max
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-user
+          qemu-aarch64 --version
+          rc=0
+          cargo test -p fastsecrets-core --locked timing -- --nocapture > "$RUNNER_TEMP/emulated.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/emulated.txt"
+          [ "$rc" -eq 0 ] || exit "$rc"
+          grep -q "available here, the real switch was tested" "$RUNNER_TEMP/emulated.txt"
+          # The probe in crates/core/tests/core.rs: the mode was on inside the unwrap.
+          grep -q "timing mode (DIT) available here: true" "$RUNNER_TEMP/emulated.txt"
 
   # The release gates for the pinned ML-KEM code (plan 2.8, T20 and the ML-KEM half of T21):
   # the pin check, the NIST and Wycheproof answers, the cross-check against aws-lc-rs. A
