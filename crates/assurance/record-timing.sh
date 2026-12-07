@@ -13,6 +13,9 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$1"; n="${2:-}"; nomode="${3:-}"
 case "$nomode" in ""|--no-timing-mode) ;; *) echo "record-timing: the third argument can only be --no-timing-mode" >&2; exit 2 ;; esac
+# The option is passed to the program only together with a count (see the recorded run
+# below), so without one the header would name an option the run did not have.
+[ -z "$nomode" ] || [ -n "$n" ] || { echo "record-timing: --no-timing-mode needs MEASUREMENTS" >&2; exit 2; }
 bin="$here/target/release/timing"
 [ -x "$bin" ] || { echo "record-timing: build the timing program first" >&2; exit 2; }
 case "$(uname -s)" in
