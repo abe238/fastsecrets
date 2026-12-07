@@ -1,0 +1,453 @@
+//! The post-quantum file operations (the core). Compiled into the reader as this module and,
+//! through `crates/core`, as a crate of its own for the Windows and feature tests.
+
+mod armor;
+
+use std::borrow::Cow;
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use age::secrecy::ExposeSecret;
+use zeroize::Zeroizing;
+
+/// The entry types a store file may hold (D3): a file key, a chip key. The one list.
+pub const ALLOWED_TYPES: [&str; 2] = ["mlkem768x25519", "mlkem768p256tagv2"];
+
+/// The largest header a store file may have, in bytes, from the first byte through the
+/// newline of the MAC line (D14).
+pub const MAX_HEADER: usize = 65_536;
+
+const VERSION_LINE: &[u8] = b"age-encryption.org/v1\n";
+const FILLER_SUFFIX: &str = "-grease";
+
+/// Bytes one entry of each allowed type adds to a header, same order as `ALLOWED_TYPES`.
+/// A unit test measures them against what age writes.
+const ENTRY_BYTES: [usize; 2] = [1_557, 1_611];
+
+/// The version line and the MAC line (`--- `, 43 base64 characters, newline).
+const FIXED_BYTES: usize = VERSION_LINE.len() + 48;
+
+/// The largest filler entry age 0.13.0 writes (`grease_the_joint` in age-core): `-> `, a
+/// type of up to 8 + 7 characters, up to 4 arguments of up to 8 characters each with its
+/// space, a newline, and a body of up to 99 bytes (two full lines and one of 4 columns).
+/// The write check counts this, not the filler actually drawn, so the same recipients
+/// always get the same answer. A unit test samples the generator against it.
+const MAX_FILLER_BYTES: usize = 3 + 15 + 4 * 9 + 1 + 2 * 65 + 5;
+
+/// What the header of an age file says, read without any key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Header {
+    /// Entry types in file order, filler included.
+    pub types: Vec<String>,
+    /// Entries that are not filler.
+    pub real: usize,
+    /// Filler entries (a type ending in `-grease`).
+    pub filler: usize,
+    /// Bytes from the first byte through the newline of the MAC line.
+    pub len: usize,
+}
+
+/// Reads the header of an age file, binary or armored. An error means the bytes are not a
+/// readable age header at all (as opposed to a header the policy refuses, see `check`).
+pub fn inspect(file: &[u8]) -> Result<Header, String> {
+    inspect_binary(&dearmor(file)?)
+}
+
+fn dearmor(file: &[u8]) -> Result<Cow<'_, [u8]>, String> {
+    if armor::is_armored(file) {
+        armor::decode(file).map(Cow::Owned).ok_or_else(|| "damaged armor".to_string())
+    } else {
+        Ok(Cow::Borrowed(file))
+    }
+}
+
+/// Every `-> ` line before the first `---` line is an entry. Body lines are base64, which
+/// never starts with `-`, so any header age itself accepts gives the same entries here.
+fn inspect_binary(bin: &[u8]) -> Result<Header, String> {
+    let mut rest = bin.strip_prefix(VERSION_LINE).ok_or("not an age file")?;
+    let mut h = Header { types: Vec::new(), real: 0, filler: 0, len: 0 };
+    loop {
+        let nl = rest.iter().position(|&b| b == b'\n').ok_or("the age header has no end")?;
+        let line = &rest[..nl];
+        rest = &rest[nl + 1..];
+        if let Some(entry) = line.strip_prefix(b"-> ") {
+            let kind = entry.split(|&b| b == b' ').next().unwrap_or_default();
+            if kind.is_empty() {
+                return Err("an age header entry has no type".into());
+            }
+            let kind = String::from_utf8_lossy(kind).into_owned();
+            if kind.ends_with(FILLER_SUFFIX) {
+                h.filler += 1;
+            } else {
+                h.real += 1;
+            }
+            h.types.push(kind);
+        } else if line.starts_with(b"---") {
+            h.len = bin.len() - rest.len();
+            return Ok(h);
+        } else if h.types.is_empty() {
+            return Err("damaged age header".into());
+        }
+    }
+}
+
+/// The store file policy (D3, D14). The error is a one-line reason.
+pub fn check(h: &Header) -> Result<(), String> {
+    if h.len > MAX_HEADER {
+        return Err(format!("the header is {} bytes, over the limit of {MAX_HEADER}", h.len));
+    }
+    if h.types.iter().any(|t| t == "scrypt") {
+        return Err("a passphrase file is not a store file".into());
+    }
+    if let Some(t) = h.types.iter().find(|t| !t.ends_with(FILLER_SUFFIX) && !ALLOWED_TYPES.contains(&t.as_str())) {
+        return Err(format!("entry type {} is not an allowed post-quantum type", shown(t, 24)));
+    }
+    if h.filler > 1 {
+        return Err(format!("{} filler entries, at most one is allowed", h.filler));
+    }
+    if h.real == 0 {
+        return Err("no post-quantum entry".into());
+    }
+    Ok(())
+}
+
+/// At most `max` characters of untrusted text, quoted. Anything but printable ASCII is
+/// replaced, so a file cannot put control or text-direction characters into an error line.
+fn shown(s: &str, max: usize) -> String {
+    let mut out: String =
+        s.chars().take(max).map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '?' }).collect();
+    if s.chars().count() > max {
+        out.push_str("...");
+    }
+    format!("\"{out}\"")
+}
+
+#[derive(Clone)]
+enum Recipient {
+    File(age::pq::Recipient),
+    Chip(age::tagpq::Recipient),
+}
+
+impl Recipient {
+    fn as_dyn(&self) -> &dyn age::Recipient {
+        match self {
+            Recipient::File(r) => r,
+            Recipient::Chip(r) => r,
+        }
+    }
+    fn entry_bytes(&self) -> usize {
+        match self {
+            Recipient::File(_) => ENTRY_BYTES[0],
+            Recipient::Chip(_) => ENTRY_BYTES[1],
+        }
+    }
+}
+
+impl fmt::Display for Recipient {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Recipient::File(r) => r.fmt(f),
+            Recipient::Chip(r) => r.fmt(f),
+        }
+    }
+}
+
+/// A checked recipients list: every one post-quantum, none repeated, at least one.
+#[derive(Clone)]
+pub struct Recipients(Vec<Recipient>);
+
+impl Recipients {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The most header bytes a file to these recipients can take, filler included.
+    pub fn header_bytes(&self) -> usize {
+        FIXED_BYTES + MAX_FILLER_BYTES + self.0.iter().map(Recipient::entry_bytes).sum::<usize>()
+    }
+}
+
+impl fmt::Debug for Recipients {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.0.iter().map(|r| r.to_string())).finish()
+    }
+}
+
+/// Parses a recipients file (D4): one recipient per line, `#` comments and blank lines
+/// allowed. The error names the line and shows at most its first 12 characters.
+pub fn parse_recipients(text: &[u8]) -> Result<Recipients, String> {
+    let mut out: Vec<(Recipient, String, usize)> = Vec::new();
+    for (i, raw) in text.split(|&b| b == b'\n').enumerate() {
+        let n = i + 1;
+        let line = std::str::from_utf8(raw).map_err(|_| format!("line {n}: not text"))?.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        let parsed = if lower.starts_with("age1pq1") {
+            line.parse().map(Recipient::File)
+        } else if lower.starts_with("age1tagpq1") {
+            line.parse().map(Recipient::Chip)
+        } else {
+            return Err(format!("line {n}: not a post-quantum recipient: {}", shown(line, 12)));
+        };
+        let r = parsed.map_err(|_| format!("line {n}: not a valid post-quantum recipient: {}", shown(line, 12)))?;
+        // bech32 is case-insensitive: compare the re-encoded form.
+        let canon = r.to_string();
+        if let Some((_, _, first)) = out.iter().find(|(_, c, _)| *c == canon) {
+            return Err(format!("line {n}: the same recipient as line {first}: {}", shown(line, 12)));
+        }
+        out.push((r, canon, n));
+    }
+    if out.is_empty() {
+        return Err("no recipients".into());
+    }
+    Ok(Recipients(out.into_iter().map(|(r, _, _)| r).collect()))
+}
+
+/// Encrypts `plain` to `recipients` and returns the store file bytes (binary). The header
+/// size is computed from the recipients first, so a file the policy would refuse is never
+/// produced (D14).
+pub fn encrypt(plain: &[u8], recipients: &Recipients) -> Result<Vec<u8>, String> {
+    let bound = recipients.header_bytes();
+    if bound > MAX_HEADER {
+        return Err(format!(
+            "{} recipients need up to {bound} header bytes, over the limit of {MAX_HEADER}",
+            recipients.len()
+        ));
+    }
+    let enc = age::Encryptor::with_recipients(recipients.0.iter().map(Recipient::as_dyn))
+        .map_err(|e| format!("encrypt: {e}"))?;
+    let mut out = Vec::with_capacity(bound + plain.len() + plain.len() / 4096 + 64);
+    let mut w = enc.wrap_output(&mut out).map_err(|e| format!("encrypt: {e}"))?;
+    w.write_all(plain).map_err(|e| format!("encrypt: {e}"))?;
+    w.finish().map_err(|e| format!("encrypt: {e}"))?;
+    // What a reader will check, on what was actually written.
+    let h = inspect_binary(&out)?;
+    check(&h)?;
+    if h.len > bound {
+        return Err(format!("age wrote a {}-byte header, more than the {bound} counted", h.len));
+    }
+    Ok(out)
+}
+
+/// Writes `bytes` to a temp name in the same folder, then renames it over `path` (B4), so
+/// a reader sees the old file or the new one, never a part.
+pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let name = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let tmp = dir.join(format!(
+        ".{}.tmp-{}-{}-{nanos}",
+        name.to_string_lossy(),
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let res = (|| {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// The four results of a decrypt.
+pub enum Opened {
+    /// The whole file checked out: the plain text.
+    Plain(Zeroizing<Vec<u8>>),
+    /// The file has no entry these identities open.
+    NotForThisKey,
+    /// The header breaks the store file policy (one-line reason). No key was tried.
+    Refused(String),
+    /// Anything else: not an age file, damaged, a payload that does not check out.
+    Error(String),
+}
+
+impl fmt::Debug for Opened {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Opened::Plain(p) => write!(f, "Plain({} bytes)", p.len()),
+            Opened::NotForThisKey => f.write_str("NotForThisKey"),
+            Opened::Refused(why) => write!(f, "Refused({why:?})"),
+            Opened::Error(why) => write!(f, "Error({why:?})"),
+        }
+    }
+}
+
+/// Decrypts a store file (binary or armored). The policy is checked first, on the same
+/// bytes that are then decrypted; plain text is returned only after the whole payload
+/// has checked out (B4). Identities are `age::Identity` so a chip identity fits later.
+pub fn decrypt(file: &[u8], identities: &[&dyn age::Identity]) -> Opened {
+    let bin = match dearmor(file) {
+        Ok(b) => b,
+        Err(e) => return Opened::Error(e),
+    };
+    match inspect_binary(&bin) {
+        Ok(h) => {
+            if let Err(why) = check(&h) {
+                return Opened::Refused(why);
+            }
+        }
+        Err(e) => return Opened::Error(e),
+    }
+    let mut reader = match age::Decryptor::new_buffered(&bin[..]).and_then(|d| d.decrypt(identities.iter().copied())) {
+        Ok(r) => r,
+        Err(age::DecryptError::NoMatchingKeys) => return Opened::NotForThisKey,
+        Err(e) => return Opened::Error(e.to_string()),
+    };
+    // The plain text is shorter than the file, so the buffer never grows (no copy is left
+    // behind unzeroized).
+    let mut buf = Zeroizing::new(Vec::with_capacity(bin.len()));
+    match reader.read_to_end(&mut buf) {
+        Ok(_) => Opened::Plain(buf),
+        Err(_) => Opened::Error("the payload does not check out".into()),
+    }
+}
+
+/// A post-quantum file key read from a key file. `Debug` shows the recipient only.
+pub struct FileKey {
+    identity: age::pq::Identity,
+    recipient: String,
+}
+
+impl FileKey {
+    pub fn identity(&self) -> &age::pq::Identity {
+        &self.identity
+    }
+
+    /// The recipient line ("public key").
+    pub fn recipient(&self) -> &str {
+        &self.recipient
+    }
+}
+
+impl fmt::Debug for FileKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileKey").field("recipient", &self.recipient).finish_non_exhaustive()
+    }
+}
+
+/// Makes a new post-quantum file key. Returns the key file text in the standard age format
+/// (created and public key comments, then the key) and its recipient line.
+pub fn generate_key() -> (Zeroizing<String>, String) {
+    let id = age::pq::Identity::generate();
+    let recipient = id.to_public().to_string();
+    let secret = id.to_string();
+    let created = utc_stamp(
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64),
+    );
+    let head = format!("# created: {created}\n# public key: {recipient}\n");
+    let mut text = Zeroizing::new(String::with_capacity(head.len() + secret.expose_secret().len() + 1));
+    text.push_str(&head);
+    text.push_str(secret.expose_secret());
+    text.push('\n');
+    (text, recipient)
+}
+
+/// Reads a key file that holds one post-quantum file key (comments and blank lines
+/// allowed). Errors name the line, never its content.
+pub fn parse_key_file(text: &[u8]) -> Result<FileKey, String> {
+    let mut found = None;
+    for (i, raw) in text.split(|&b| b == b'\n').enumerate() {
+        let n = i + 1;
+        let line = std::str::from_utf8(raw).map_err(|_| format!("line {n}: not text"))?.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if found.is_some() {
+            return Err(format!("line {n}: a second key; a key file holds one post-quantum file key"));
+        }
+        if !line.starts_with("AGE-SECRET-KEY-PQ-1") {
+            return Err(format!("line {n}: not a post-quantum file key"));
+        }
+        let id: age::pq::Identity = line.parse().map_err(|_| format!("line {n}: a damaged post-quantum file key"))?;
+        found = Some(id);
+    }
+    let identity = found.ok_or("no key in the key file")?;
+    let recipient = identity.to_public().to_string();
+    Ok(FileKey { identity, recipient })
+}
+
+/// `date -u +%Y-%m-%dT%H:%M:%SZ` for a Unix time (a copy of the reader's `util::utc_stamp`).
+fn utc_stamp(t: i64) -> String {
+    let days = t.div_euclid(86_400);
+    let secs = t.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", secs / 3600, (secs % 3600) / 60, secs % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bytes of the first entry in a binary file's header.
+    fn first_entry_bytes(bin: &[u8]) -> usize {
+        let start = VERSION_LINE.len();
+        let rest = &bin[start..];
+        let next = rest[3..].windows(4).position(|w| w == b"\n-> " || w == b"\n---").unwrap() + 3 + 1;
+        next
+    }
+
+    /// The plan's numbers (2.6): 1,557 bytes per file key, 1,611 per chip key.
+    #[test]
+    fn entry_sizes_measured() {
+        let (_, file) = generate_key();
+        let chip = format!("{}\n", CHIP_EXAMPLE.trim());
+        for (i, (text, kind)) in [(file + "\n", "file key"), (chip, "chip key")].iter().enumerate() {
+            let r = parse_recipients(text.as_bytes()).unwrap();
+            let ct = encrypt(b"x", &r).unwrap();
+            let n = first_entry_bytes(&ct);
+            println!("one {kind} entry adds {n} bytes to a header");
+            assert_eq!(n, ENTRY_BYTES[i], "{kind}");
+            let h = inspect(&ct).unwrap();
+            assert_eq!(h.types[0], ALLOWED_TYPES[i]);
+            assert!(h.len <= r.header_bytes());
+        }
+    }
+
+    /// The filler bound holds for many real filler entries.
+    #[test]
+    fn filler_bound() {
+        let mut most = 0;
+        for _ in 0..20_000 {
+            let g = age_core::format::grease_the_joint();
+            let line = 3 + g.tag.len() + g.args.iter().map(|a| 1 + a.len()).sum::<usize>() + 1;
+            let b64 = (g.body.len() * 4).div_ceil(3);
+            let body = b64 + b64 / 64 + 1;
+            most = most.max(line + body);
+        }
+        println!("largest filler entry seen: {most} bytes, bound {MAX_FILLER_BYTES}");
+        assert!(most <= MAX_FILLER_BYTES);
+    }
+
+    #[test]
+    fn utc_format() {
+        assert_eq!(utc_stamp(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc_stamp(1_764_633_600), "2025-12-02T00:00:00Z");
+    }
+
+    /// The chip recipient of the age crate's own tests (public test data, no chip key).
+    const CHIP_EXAMPLE: &str = include_str!("../../crates/core/tests/chip-example.recipient");
+}

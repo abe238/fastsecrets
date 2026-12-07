@@ -45,6 +45,7 @@ pub mod index;
 pub mod keyfile;
 pub mod mask;
 pub mod p256tag;
+pub mod pq;
 pub mod runcmd;
 #[cfg(target_os = "macos")]
 pub mod se_macos;
