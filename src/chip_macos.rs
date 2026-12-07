@@ -207,8 +207,8 @@ impl Running {
 
     /// The helper's whole output (at most `max` bytes, more is malformed) and its exit,
     /// within what is left of the time limit. The answer holds shared secrets: both the
-    /// buffer and the output are zeroized on every path (the capacity is never exceeded,
-    /// so the vector never reallocates and leaves no copy behind).
+    /// buffer and the output are zeroized on every path (`append_capped` never lets the
+    /// output grow past its first size, so no copy is left behind).
     fn run(mut self, max: usize) -> Result<Zeroizing<Vec<u8>>, Fault> {
         let mut out = Zeroizing::new(Vec::with_capacity(max + 1));
         let mut buf = Zeroizing::new([0u8; 4096]);
@@ -234,8 +234,7 @@ impl Running {
                 // SAFETY: a valid buffer and our own descriptor.
                 let n = unsafe { libc::read(self.stdout, buf.as_mut_ptr().cast(), buf.len()) };
                 if n > 0 {
-                    out.extend_from_slice(&buf[..n as usize]);
-                    if out.len() > max {
+                    if append_capped(&mut out, &buf[..n as usize], max) {
                         return Err(Fault::Malformed);
                     }
                 } else if n == 0 {
@@ -265,6 +264,15 @@ impl Running {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
+}
+
+/// Appends what of `chunk` still fits in `max + 1` bytes; true when `out` is then longer
+/// than `max` (malformed). `out` is made with room for `max + 1` bytes, so it never grows:
+/// a move to a larger buffer would leave the bytes read so far behind, not zeroized.
+fn append_capped(out: &mut Vec<u8>, chunk: &[u8], max: usize) -> bool {
+    let room = (max + 1).saturating_sub(out.len());
+    out.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    out.len() > max
 }
 
 struct PendingMlkem {
@@ -343,5 +351,18 @@ mod tests {
         assert_eq!(probe(rel), Ok(Probe::NotInstalled));
         let none = System { helper: PathBuf::new() };
         assert_eq!(none.start(&[0u8; 40], &[&[0u8; CT_PQ]]).err(), Some(Fault::NotInstalled));
+    }
+
+    /// An answer longer than allowed never makes the answer buffer grow: a move to a larger
+    /// buffer would leave the bytes read so far (shared secrets) behind, not zeroized.
+    #[test]
+    fn an_over_long_answer_never_grows_the_buffer() {
+        let max = 100;
+        let mut out = Vec::with_capacity(max + 1);
+        let (at, cap) = (out.as_ptr(), out.capacity());
+        assert!(!append_capped(&mut out, &[7u8; 60], max));
+        assert!(append_capped(&mut out, &[7u8; 4096], max));
+        assert_eq!(out.len(), max + 1);
+        assert_eq!((out.as_ptr(), out.capacity()), (at, cap), "the buffer was moved or grew");
     }
 }
