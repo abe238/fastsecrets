@@ -60,7 +60,8 @@ A control that does not see its leak voids that file and stops the series.
 
 The Mac runs nothing else of ours during a run: no build, no test, no search, no call to
 another machine. Until a run ends, the only work beside it is reading and writing files.
-A run does not start while the 1-minute load average is above 9.
+A run does not start while the 1-minute load average is above 9. The runs are started
+under `caffeinate -i`, so the Mac does not go to sleep in the middle of one.
 
 ## The rule
 
@@ -77,6 +78,12 @@ A run does not start while the 1-minute load average is above 9.
   files, as "the timing mode does not make the recorded test pass on this machine",
   together with the options in `DIAGNOSIS.md` under "Cause 1, timing mode does not remove
   it". No further run of the same kind is made to outvote it.
+- **A file with no `exit:` line** comes from a run that was interrupted (the command was
+  stopped, or the Mac went down). It is void whatever it holds so far. It is kept, named
+  in the summary, and the run is repeated.
+- **A repeat** is made only for a run that was void for load or for an interruption,
+  never for a run at or above 4.5. Its file carries the name of the run it repeats with
+  `-repeat-1` (then `-repeat-2`) before `.txt`, and it takes that run's place in the rule.
 - No run is dropped. Every file stays in this folder.
 
 With seven runs, two comparisons each and 101 tests per comparison, a true "no
