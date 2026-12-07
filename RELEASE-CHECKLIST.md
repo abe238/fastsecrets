@@ -59,6 +59,18 @@ Nothing here is done yet. The repository is local and private until every box is
       `tests/install-local.sh target/release/fastsecrets`. With the machine owner's say-so,
       also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` on a Mac (real keychain search
       list, clipboard and Secure Enclave).
+- [ ] The post-quantum chip key tests on a Mac on macOS 26 or later (CI's `chip` job runs
+      them too; the commands and the variables they need are in
+      `tests/chip_testkeys.rs` and `tests/chip_real.rs`): build both helpers,
+      `scripts/build-chip-helper.sh <dir>/chip/_fastsecrets-chip` and
+      `scripts/build-chip-helper.sh <dir>/test/_fastsecrets-chip --test-keys`; then
+      `FASTSECRETS_TEST_KEYS_HELPER=<dir>/test/_fastsecrets-chip cargo test --locked --test chip_decoys -- --ignored`;
+      `CARGO_TARGET_DIR=target/test-keys FASTSECRETS_TEST_KEYS_HELPER=<dir>/test/_fastsecrets-chip cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys`;
+      and on Apple silicon, with the machine owner's say-so (it makes throwaway chip keys,
+      held in memory only),
+      `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no`.
+      The release's Mac tarballs hold the chip build of the helper, never the test one
+      (`scripts/package.sh` refuses a test build of either program).
 - [ ] gitleaks on tree and history, as above.
 - [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
       four targets, writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
