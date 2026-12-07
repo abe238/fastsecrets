@@ -217,7 +217,8 @@ pub fn setup_libexec(args: &[OsString]) -> i32 {
 /// The name of `path` when it is a version folder: a real folder (not a link) whose name
 /// starts with a digit and that holds a regular file `VERSION` whose content, without its
 /// trailing newlines, is exactly that name. install.sh (`is_version_dir`) applies the same
-/// test; anything that fails it is never removed.
+/// test (not the same choice of which folder to keep); anything that fails it is never
+/// removed.
 fn version_folder_name(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     if !name.starts_with(|c: char| c.is_ascii_digit()) || !std::fs::symlink_metadata(path).ok()?.is_dir() {
@@ -236,10 +237,18 @@ fn version_folder_name(path: &Path) -> Option<String> {
 }
 
 /// Removes the version folders under `root` except `keep` and, of the others, the one
-/// whose `VERSION` was written last: the version in use until now, so a command of that
-/// version that is still running (an open `edit`) finishes with its own helpers. On equal
-/// times the greater name is kept, as in install.sh. Nothing that is not a version folder
-/// is touched: not a flat 0.x file, not any other folder. Returns each removal tried.
+/// whose `VERSION` was written last: taken as the version in use until now, so a command of
+/// that version that is still running (an open `edit`) finishes with its own helpers. On
+/// equal times the greater name is kept. Nothing that is not a version folder is touched:
+/// not a flat 0.x file, not any other folder. Returns each removal tried.
+///
+/// install.sh chooses differently: it asks the installed binary its version before the
+/// switch. Here that is not possible, because after `cargo install` the old binary is
+/// already replaced, so the newest other folder stands in for it. The limit: a folder left
+/// by a tarball install that stopped before its switch can be newer than the one in use,
+/// and is then kept in its place. Accepted because it needs a stopped tarball install and
+/// a `cargo install` in the same prefix, and the cost is one still-running command of the
+/// old version failing.
 fn prune_versions(root: &Path, keep: &str) -> Vec<(PathBuf, std::io::Result<()>)> {
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
     let mut others: Vec<(std::time::SystemTime, String, PathBuf)> = entries
@@ -311,7 +320,8 @@ mod tests {
         }
     }
 
-    /// The folder rule of setup-libexec and install.sh (plan D12): keep this version's
+    /// The folder rule of setup-libexec (plan D12; install.sh shares only the version-folder
+    /// test, and asks the old binary which folder to keep): keep this version's
     /// folder and the other version folder whose VERSION was written last; remove the other
     /// version folders; touch nothing that fails the version-folder test.
     #[test]
@@ -368,7 +378,7 @@ mod tests {
         folder("0.7.1", Some("0.7.1\n"), 3000);
         let removed: Vec<PathBuf> = prune_versions(&root, "0.7.1").into_iter().map(|(p, _)| p).collect();
         assert_eq!(removed, [root.join("0.5.0")]);
-        // Two others written at the same time: the greater name stays, as in install.sh.
+        // Two others written at the same time: the greater name stays.
         folder("1.0.0", Some("1.0.0\n"), 7000);
         folder("1.0.1", Some("1.0.1\n"), 7000);
         let removed: Vec<PathBuf> = prune_versions(&root, "2.0.0").into_iter().map(|(p, _)| p).collect();

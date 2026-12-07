@@ -145,24 +145,32 @@ else
     case "$n" in VERSION|_fastsecrets-lib) m=644 ;; *) m=755 ;; esac
     put "$f" "$lib/$v/$n" "$m"
   done
+  # The version in use until now is the one the installed binary reports, asked before the
+  # switch. A folder left by an install that stopped before its switch was never in use,
+  # whatever its age, so the installer asks the binary and compares no file times.
+  # `version` is answered by the binary alone (no store, key or helper; it writes nothing).
+  # No binary, one that does not run, or odd output: none is in use.
+  old=""
+  if [ -f "$prefix/bin/fastsecrets" ] && [ -x "$prefix/bin/fastsecrets" ]; then
+    # A nonzero exit counts as "does not run", whatever it printed. The last word wins.
+    if out="$("$prefix/bin/fastsecrets" version </dev/null 2>/dev/null)"; then
+      set -f
+      for w in $out; do old="$w"; done
+      set +f
+    fi
+  fi
+  case "$old" in [0-9]*) ;; *) old="" ;; esac
+  case "$old" in */*|*' '*|*"$(printf '\t')"*) old="" ;; esac
   # The switch: before this rename the old binary still runs its own helpers, after it the
   # new binary runs the new folder. An install that stops before it leaves the old one working.
   put "$src/bin/fastsecrets" "$prefix/bin/fastsecrets" 755
-  # Keep the new folder and the one in use until now (of the other version folders, the one
-  # whose VERSION was written last), so a command of that version that is still running,
-  # an open edit for example, finishes with its own helpers. Remove the other version
-  # folders. Nothing else is ever removed: no flat 0.x file, no other folder. On equal
-  # times the greater name is kept (the later one in this loop), as setup-libexec does.
-  keep=""
+  # Keep the new folder and the folder of the version in use until now, so a command of that
+  # version that is still running, an open edit for example, finishes with its own helpers.
+  # Remove the other version folders. Nothing else is ever removed: no flat 0.x file (a 0.x
+  # binary's version has no folder here), no folder that fails is_version_dir.
   for d in "$lib"/*; do
     is_version_dir "$d" || continue
-    [ "$(basename "$d")" != "$v" ] || continue
-    # find -newer compares to the nanosecond where the file system keeps them.
-    if [ -z "$keep" ] || [ -z "$(find "$keep/VERSION" -newer "$d/VERSION" 2>/dev/null)" ]; then keep="$d"; fi
-  done
-  for d in "$lib"/*; do
-    is_version_dir "$d" || continue
-    [ "$(basename "$d")" != "$v" ] && [ "$d" != "$keep" ] || continue
+    [ "$(basename "$d")" != "$v" ] && { [ -z "$old" ] || [ "$(basename "$d")" != "$old" ]; } || continue
     # Not an install failure: the new version is in place and works. An old folder left
     # behind costs disk space, nothing else.
     if rm -rf "$d"; then say "removed the old helper scripts in $d"; else say "could not remove $d"; fi

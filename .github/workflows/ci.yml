@@ -47,6 +47,10 @@ jobs:
         run: cargo test --locked
       - name: bash suite
         run: tests/bash/run-all.sh
+      # tests/install-local.sh runs v0.6.0's installer and updater from that tag, and fails
+      # in CI when the tag is missing: fetch that one tag (the checkout has none).
+      - name: The v0.6.0 tag for install-local
+        run: git fetch --no-tags --depth=1 origin refs/tags/v0.6.0:refs/tags/v0.6.0
       - name: install.sh against a local release
         run: |
           cargo build --release --locked
