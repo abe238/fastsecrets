@@ -1,8 +1,11 @@
 //! The front door's hand-off to the bash side, and `setup-libexec` (DESIGN section 9).
 //!
 //! `get` and `run` are answered natively. Every other command, `get --copy`, and a `run`
-//! with a website login spec are handed to `fastsecrets-<command>` in the libexec folder
-//! next to this binary: `<dir of the canonicalized executable>/../libexec/fastsecrets`.
+//! with a website login spec are handed to `fastsecrets-<command>` in the folder of this
+//! binary's own version:
+//! `<dir of the canonicalized executable>/../libexec/fastsecrets/<CARGO_PKG_VERSION>` (plan
+//! D12). There is no fallback to the flat 0.x folder or to another version's folder: during
+//! an update a running binary must never call helpers that are not its own.
 //! The program is never looked up on PATH (the same rule as DESIGN section 4): a script
 //! planted earlier on PATH must never be what runs. Only the names in `COMMANDS` are
 //! handed off, so a command name can never become a path.
@@ -29,9 +32,14 @@ pub fn canonical(cmd: &[u8]) -> &[u8] {
     }
 }
 
-/// `<prefix>/libexec/fastsecrets`, where `<prefix>/bin` holds this executable after
-/// symlinks are resolved.
+/// `<prefix>/libexec/fastsecrets/<this binary's version>`, where `<prefix>/bin` holds this
+/// executable after symlinks are resolved. Only this folder, never another one.
 pub fn libexec_dir() -> Result<PathBuf, String> {
+    Ok(versions_root()?.join(env!("CARGO_PKG_VERSION")))
+}
+
+/// `<prefix>/libexec/fastsecrets`: the folder that holds one folder per version.
+fn versions_root() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find this executable: {e}"))?;
     let exe = std::fs::canonicalize(&exe).map_err(|e| format!("cannot resolve {}: {e}", exe.display()))?;
     let prefix = exe.parent().and_then(Path::parent).ok_or_else(|| format!("{} has no parent folder", exe.display()))?;
@@ -152,10 +160,13 @@ pub const EMBEDDED: &[(&str, &[u8])] = embed!(
 const SETUP_USAGE: &str = "usage: fastsecrets setup-libexec
 
 Install the helper scripts that run every command except get and run into
-<prefix>/libexec/fastsecrets, where <prefix>/bin holds this binary (for
-'cargo install': ~/.cargo/libexec/fastsecrets). Run it again after every
-'cargo install' upgrade. The release tarball and Homebrew include them already.
-They need bash, git and age (https://age-encryption.org) on this machine.
+<prefix>/libexec/fastsecrets/<version>, where <prefix>/bin holds this binary
+and <version> is its version (for 'cargo install':
+~/.cargo/libexec/fastsecrets/<version>). Run it again after every
+'cargo install' upgrade. Of the other versions' folders it keeps the one in
+use until now and removes the older ones. The release tarball and Homebrew
+include the scripts already. They need bash, git and age
+(https://age-encryption.org) on this machine.
 ";
 
 /// Writes `EMBEDDED` next to this binary. Each file goes to a temp name, then is renamed
@@ -183,14 +194,81 @@ pub fn setup_libexec(args: &[OsString]) -> i32 {
     match write_all(&dir) {
         Ok(()) => {
             errln!("fastsecrets setup-libexec: installed {} files in {}", EMBEDDED.len(), dir.display());
-            errln!("fastsecrets setup-libexec: next: fastsecrets init (needs age: https://age-encryption.org)");
-            0
         }
         Err(e) => {
             errln!("fastsecrets setup-libexec: cannot write {}: {e}", dir.display());
-            1
+            return 1;
         }
     }
+    // The scripts are in place, so a failure here is reported and is not an error of the
+    // command: an old folder left behind costs disk space, nothing else.
+    if let Some(root) = dir.parent() {
+        for (path, res) in prune_versions(root, env!("CARGO_PKG_VERSION")) {
+            match res {
+                Ok(()) => errln!("fastsecrets setup-libexec: removed the old helper scripts in {}", path.display()),
+                Err(e) => errln!("fastsecrets setup-libexec: could not remove {}: {e}", path.display()),
+            }
+        }
+    }
+    errln!("fastsecrets setup-libexec: next: fastsecrets init (needs age: https://age-encryption.org)");
+    0
+}
+
+/// The name of `path` when it is a version folder: a real folder (not a link) whose name
+/// starts with a digit and that holds a regular file `VERSION` whose content, without its
+/// trailing newlines, is exactly that name. install.sh (`is_version_dir`) applies the same
+/// test (not the same choice of which folder to keep); anything that fails it is never
+/// removed.
+fn version_folder_name(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    if !name.starts_with(|c: char| c.is_ascii_digit()) || !std::fs::symlink_metadata(path).ok()?.is_dir() {
+        return None;
+    }
+    let v = path.join("VERSION");
+    if !std::fs::symlink_metadata(&v).ok()?.is_file() {
+        return None;
+    }
+    let content = std::fs::read(&v).ok()?;
+    let mut end = content.len();
+    while end > 0 && content[end - 1] == b'\n' {
+        end -= 1;
+    }
+    (&content[..end] == name.as_bytes()).then(|| name.to_string())
+}
+
+/// Removes the version folders under `root` except `keep` and, of the others, the one
+/// whose `VERSION` was written last: taken as the version in use until now, so a command of
+/// that version that is still running (an open `edit`) finishes with its own helpers. On
+/// equal times the greater name is kept. Nothing that is not a version folder is touched:
+/// not a flat 0.x file, not any other folder. Returns each removal tried. If `root` is itself
+/// a link, the folders it leads to are treated the same way: it is this prefix's versions folder.
+///
+/// install.sh chooses differently: it asks the installed binary its version before the
+/// switch. Here that is not possible, because after `cargo install` the old binary is
+/// already replaced, so the newest other folder stands in for it. The limit: a folder left
+/// by a tarball install that stopped before its switch can be newer than the one in use,
+/// and is then kept in its place. Accepted because it needs a stopped tarball install and
+/// a `cargo install` in the same prefix, and the cost is one still-running command of the
+/// old version failing.
+fn prune_versions(root: &Path, keep: &str) -> Vec<(PathBuf, std::io::Result<()>)> {
+    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let mut others: Vec<(std::time::SystemTime, String, PathBuf)> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter_map(|p| {
+            let name = version_folder_name(&p)?;
+            let t = std::fs::metadata(p.join("VERSION")).and_then(|m| m.modified()).ok()?;
+            (name != keep).then_some((t, name, p))
+        })
+        .collect();
+    others.sort();
+    others.pop();
+    others
+        .into_iter()
+        .map(|(_, _, p)| {
+            let r = std::fs::remove_dir_all(&p);
+            (p, r)
+        })
+        .collect()
 }
 
 fn write_all(dir: &Path) -> std::io::Result<()> {
@@ -241,6 +319,72 @@ mod tests {
         for c in COMMANDS {
             assert!(!c.starts_with('_'), "{c}");
         }
+    }
+
+    /// The folder rule of setup-libexec (plan D12; install.sh shares only the version-folder
+    /// test, and asks the old binary which folder to keep): keep this version's
+    /// folder and the other version folder whose VERSION was written last; remove the other
+    /// version folders; touch nothing that fails the version-folder test.
+    #[test]
+    fn prune_keeps_this_version_and_the_one_in_use_until_now() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let mut rnd = [0u8; 8];
+        crate::util::random_bytes(&mut rnd);
+        let root = std::env::temp_dir().join(format!("fastsecrets-prune.{}", crate::util::hex(&rnd)));
+        let folder = |name: &str, content: Option<&str>, secs: u64| {
+            let d = root.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            if let Some(c) = content {
+                std::fs::write(d.join("VERSION"), c).unwrap();
+                let f = std::fs::File::options().write(true).open(d.join("VERSION")).unwrap();
+                f.set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+            }
+            std::fs::write(d.join("fastsecrets-list"), "made-up").unwrap();
+        };
+        folder("0.6.0", Some("0.6.0\n"), 500); // this version, even when it is the oldest
+        folder("0.4.0", Some("0.4.0\n"), 1000);
+        folder("0.5.0", Some("0.5.0\n"), 2000); // written last: the one in use until now
+        folder("0.9.0", Some("0.9.0"), 1500); // a greater name, but older: removed
+        folder("0.1.0", Some("9.9.9\n"), 9000); // VERSION is not its name
+        folder("0.2.0", None, 0); // no VERSION
+        folder("old", Some("old\n"), 9000); // does not start with a digit
+        folder("target", Some("0.7.0\n"), 9000);
+        std::os::unix::fs::symlink(root.join("target"), root.join("0.7.0")).unwrap(); // a link
+        folder("0.8.0", None, 0);
+        std::fs::write(root.join("target/0.8.0-version"), "0.8.0\n").unwrap();
+        std::os::unix::fs::symlink(root.join("target/0.8.0-version"), root.join("0.8.0/VERSION")).unwrap();
+        std::fs::write(root.join("VERSION"), "0.5.0\n").unwrap(); // flat 0.x files
+        std::fs::write(root.join("fastsecrets-sync"), "flat 0.x script").unwrap();
+
+        let mut removed: Vec<String> = prune_versions(&root, "0.6.0")
+            .into_iter()
+            .map(|(p, r)| {
+                r.unwrap();
+                p.file_name().unwrap().to_string_lossy().into_owned()
+            })
+            .collect();
+        removed.sort();
+        assert_eq!(removed, ["0.4.0", "0.9.0"]);
+        let mut left: Vec<String> =
+            std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["0.1.0", "0.2.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "VERSION", "fastsecrets-sync", "old", "target"]);
+        assert_eq!(std::fs::read(root.join("fastsecrets-sync")).unwrap(), b"flat 0.x script");
+        assert_eq!(std::fs::read(root.join("VERSION")).unwrap(), b"0.5.0\n");
+        // Again: nothing more goes.
+        assert!(prune_versions(&root, "0.6.0").is_empty());
+        // A version change: 0.6.0 was written again (its own setup-libexec), so it was in use
+        // until now; 0.5.0 goes.
+        folder("0.6.0", Some("0.6.0\n"), 2500);
+        folder("0.7.1", Some("0.7.1\n"), 3000);
+        let removed: Vec<PathBuf> = prune_versions(&root, "0.7.1").into_iter().map(|(p, _)| p).collect();
+        assert_eq!(removed, [root.join("0.5.0")]);
+        // Two others written at the same time: the greater name stays.
+        folder("1.0.0", Some("1.0.0\n"), 7000);
+        folder("1.0.1", Some("1.0.1\n"), 7000);
+        let removed: Vec<PathBuf> = prune_versions(&root, "2.0.0").into_iter().map(|(p, _)| p).collect();
+        assert_eq!(removed, [root.join("0.6.0"), root.join("0.7.1"), root.join("1.0.0")]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// Every bash command named in the dispatch list has a script, and the reverse.

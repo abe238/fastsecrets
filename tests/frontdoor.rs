@@ -1,6 +1,6 @@
 //! The front door (DESIGN section 9): `get` and `run` native, everything else handed to
-//! `<prefix>/libexec/fastsecrets/fastsecrets-<cmd>` next to the canonicalized binary,
-//! never found on PATH. Each test builds its own prefix in a temp dir with a copy of the
+//! `<prefix>/libexec/fastsecrets/<version>/fastsecrets-<cmd>` next to the canonicalized
+//! binary (its own version's folder, plan D12), never found on PATH. Each test builds its own prefix in a temp dir with a copy of the
 //! binary; nothing outside it is read or written, and every spawn clears the environment.
 
 mod common;
@@ -25,10 +25,11 @@ impl Prefix {
     fn bin(&self) -> PathBuf {
         self.root.join("bin/fastsecrets")
     }
+    /// The binary's own version folder (plan D12): the only place it runs helpers from.
     fn libexec(&self) -> PathBuf {
-        self.root.join("libexec/fastsecrets")
+        self.root.join("libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"))
     }
-    /// A stand-in script at libexec/fastsecrets/fastsecrets-<cmd>.
+    /// A stand-in script at libexec/fastsecrets/<version>/fastsecrets-<cmd>.
     fn stub(&self, cmd: &str, body: &str) {
         std::fs::create_dir_all(self.libexec()).unwrap();
         let p = self.libexec().join(format!("fastsecrets-{cmd}"));
@@ -141,6 +142,70 @@ fn a_missing_libexec_is_a_clear_error_and_path_is_never_searched() {
     assert_eq!(p.run(&["help", "set"]).status.code(), Some(1), "one command's help still needs the scripts");
 }
 
+/// Plan D12: the binary runs only its own version's helpers. With a complete set of decoy
+/// scripts in the flat 0.x folder, or in another version's folder, every handed-off
+/// command fails with exit 1 and names the binary's own version folder, and no decoy runs.
+#[test]
+fn only_the_binarys_own_version_folder_is_used() {
+    let p = Prefix::new("ownver");
+    let flat = p.root.join("libexec/fastsecrets");
+    let other = flat.join("0.0.1");
+    let marker = p.root.join("ran");
+    let write_decoys = |dir: &Path, version: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("VERSION"), format!("{version}\n")).unwrap();
+        for c in fastsecrets::handoff::COMMANDS {
+            let f = dir.join(format!("fastsecrets-{c}"));
+            std::fs::write(&f, format!("#!/bin/sh\nprintf '{c} ' >>'{}'\nprintf DECOY\n", marker.display())).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    };
+    // Every way into the hand-off: each listed command, the aliases, and get, run and help
+    // where they hand off.
+    let mut cases: Vec<Vec<&str>> = fastsecrets::handoff::COMMANDS
+        .iter()
+        .filter(|c| !["get", "run", "help"].contains(c))
+        .map(|c| vec![*c])
+        .collect();
+    cases.extend([
+        vec!["delete", "NAME"],
+        vec!["remove", "NAME"],
+        vec!["get", "NAME", "--copy"],
+        vec!["run", "P=login:example.com", "--", "true"],
+        vec!["help", "set"],
+    ]);
+    for (label, dir, version) in [("flat", &flat, "0.5.0"), ("other version", &other, "0.0.1")] {
+        write_decoys(dir, version);
+        for args in &cases {
+            let o = p.run(args);
+            let err = s(&o.stderr);
+            assert_eq!(o.status.code(), Some(1), "{label} {args:?}: {err}");
+            assert!(o.stdout.is_empty(), "{label} {args:?}: {}", s(&o.stdout));
+            assert!(err.contains("not installed at") && err.contains(&p.libexec().display().to_string()), "{label} {args:?}: {err}");
+        }
+        // Help with no command still answers natively and runs no decoy.
+        for args in [&[][..], &["-h"], &["--help"], &["help"]] {
+            let o = p.run(args);
+            assert_eq!(o.status.code(), Some(0), "{label} {args:?}");
+            assert!(s(&o.stdout).starts_with("usage: fastsecrets get"), "{label} {args:?}: {}", s(&o.stdout));
+        }
+        assert!(!marker.exists(), "{label}: a decoy ran: {}", std::fs::read_to_string(&marker).unwrap_or_default());
+        if dir == &other {
+            std::fs::remove_dir_all(&other).unwrap();
+        } else {
+            for c in fastsecrets::handoff::COMMANDS {
+                std::fs::remove_file(flat.join(format!("fastsecrets-{c}"))).unwrap();
+            }
+            std::fs::remove_file(flat.join("VERSION")).unwrap();
+        }
+    }
+    // The control: with its own folder in place, the same hand-off runs its own script.
+    p.stub("list", ECHO);
+    let o = p.run(&["list"]);
+    assert_eq!(s(&o.stdout), format!("ran:{}", p.libexec().join("fastsecrets-list").display()), "{}", s(&o.stderr));
+    assert!(!marker.exists());
+}
+
 #[test]
 fn delete_and_remove_run_the_rm_script() {
     let p = Prefix::new("alias");
@@ -216,6 +281,49 @@ fn setup_libexec_installs_the_bash_side_as_shipped() {
     // Run again: an upgrade overwrites in place.
     assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
     assert_eq!(p.run(&["setup-libexec", "extra"]).status.code(), Some(2));
+}
+
+/// setup-libexec keeps its own version's folder and the version folder in use until now
+/// (its VERSION written last), removes the older ones, and leaves flat 0.x files and
+/// folders that fail the version-folder test alone (plan D12). Twice in a row: the same.
+#[test]
+fn setup_libexec_keeps_this_version_and_the_previous_one() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let p = Prefix::new("prune");
+    let root = p.root.join("libexec/fastsecrets");
+    let folder = |name: &str, content: &str, secs: u64| {
+        let d = root.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("VERSION"), content).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(d.join("VERSION"))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(secs))
+            .unwrap();
+    };
+    folder("0.0.1", "0.0.1\n", 1000);
+    folder("0.0.2", "0.0.2\n", 2000);
+    folder("0.0.3", "0.0.9\n", 3000); // VERSION is not its name: not a version folder
+    std::fs::write(root.join("VERSION"), "0.5.0\n").unwrap();
+    std::fs::write(root.join("fastsecrets-sync"), "made-up flat 0.x script\n").unwrap();
+    let listing = || {
+        let mut v: Vec<String> =
+            std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    for round in 0..2 {
+        let o = p.run(&["setup-libexec"]);
+        assert_eq!(o.status.code(), Some(0), "{round}: {}", s(&o.stderr));
+        let mut want = vec!["0.0.2", "0.0.3", env!("CARGO_PKG_VERSION"), "VERSION", "fastsecrets-sync"];
+        want.sort();
+        assert_eq!(listing(), want, "{round}");
+        assert_eq!(s(&o.stderr).contains("removed the old helper scripts"), round == 0, "{round}: {}", s(&o.stderr));
+    }
+    assert_eq!(std::fs::read(root.join("VERSION")).unwrap(), b"0.5.0\n");
+    assert_eq!(std::fs::read(root.join("fastsecrets-sync")).unwrap(), b"made-up flat 0.x script\n");
+    assert_eq!(std::fs::read(root.join("0.0.3/VERSION")).unwrap(), b"0.0.9\n");
 }
 
 /// Where age is, for the test that runs the real bash side. None: that test is skipped.
