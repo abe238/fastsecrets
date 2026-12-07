@@ -62,7 +62,7 @@ Three consequences, stated once:
 | F5 | The 0.6.0 reader on a file over the cap exits 1 with "this machine's key decrypts none of the 1 scope(s)" | ran |
 | F6 | The `age` 0.13.0 crate offers `age::pq::Identity::generate`, `age::pq::Recipient`, `age::scrypt::Recipient` and `Identity`, and refuses mixed recipient kinds. Its features are `default = ["legacy"]`, `legacy = ["legacy-decrypt"]`; encrypting to a classic recipient needs `legacy` | read, and a scratch crate built with `default-features = false, features = ["legacy-decrypt"]` |
 | F7 | A PQ file written by the crate (with grease) decrypts with Go age 1.3.2. `age-inspect` 1.3.2 reports it as "unknown" whether PQ | ran |
-| F8 | On this Mac, with the installed 0.6.0 reader and throwaway stores, a PQ read and an X25519 read took the same time within the harness noise (medians 4.7 to 5.1 ms including about 1.5 ms of harness overhead, 400 runs, twice) | ran |
+| F8 | On this Mac, with the installed 0.6.0 reader and throwaway stores, a PQ read and an X25519 read took the same time within the harness noise (medians 4.7 to 5.1 ms through a Python harness that adds its own process start time, 400 runs, twice; the published software-key figure is 3.24 ms) | ran |
 | F9 | The sibling `secrets` tool defaults to the same key file path as fastsecrets' `AGE_KEY` | ran |
 | F10 | `src/se_macos.rs` loads existing Secure Enclave keys and has no code to create one | read |
 | F11 | Reader: only `Outcome::Refused` aborts a read; unreadable scopes are skipped; delegation to `SECRETS_FAST_AGE` happens before the native path when the identity file is unsupported; the index binds the store path, the key file hash and the scope hashes | read |
@@ -220,7 +220,9 @@ written by temp file and rename. Lines: `store classic|migrating|pq`, `accept-cl
 `file <path> pq` for each store file this machine has seen in PQ form.
 
 **What counts as a PQ file.** After de-armoring, the header has at least one `mlkem768x25519`
-stanza, and every other stanza is `mlkem768x25519` or has a tag ending in `-grease`.
+stanza, and every other stanza is `mlkem768x25519` or has a tag ending in `-grease`. A header
+that parses in full and fails that test is classic. A header that cannot be parsed in full (a
+truncated or damaged file) is unreadable, as today.
 
 **Ratchet.** The pin only moves toward PQ:
 
@@ -233,9 +235,10 @@ stanza, and every other stanza is `mlkem768x25519` or has a tag ending in `-grea
 
 **Read rule.** In `Ctx::decrypt`, in this order: read the file; if the header is over 64 KiB,
 `Refused` with "header over 64 KiB (more than 41 post-quantum recipients?)"; classify the header;
-if the store pin is `pq` or the file is pinned and the file is not PQ, `Refused` naming the file
-and `fastsecrets pq unpin`; only then choose an identity or delegate. `Refused` aborts the whole
-read, as today. The committed `posture` file is read only while the store pin is below `pq`.
+if the store pin is `pq` or the file is pinned, a classic file is `Refused`, naming the file and
+`fastsecrets pq unpin`, and an unreadable file is skipped as today and never handed to
+`SECRETS_FAST_AGE`; only then choose an identity or delegate. `Refused` aborts the whole read,
+as today. The committed `posture` file is read only while the store pin is below `pq`.
 
 **Write rule.**
 
@@ -284,10 +287,13 @@ it. `edit --reencrypt` rewrites the env and logins files of the scope in one com
 
 ### 4.5 Recovery
 
-- `fastsecrets recovery init` on a PQ or migrating store: bash prompts or generates the
-  passphrase and pipes it to `_crypto recovery-wrap`. The file goes to
-  `~/fastsecrets-recovery-key-pq.age` unless a path is given, and an existing file is never
-  overwritten (A-9).
+- `fastsecrets recovery init` on a PQ store, and `fastsecrets recovery init --pq` during a
+  migration: bash prompts or generates the passphrase and pipes it to `_crypto recovery-wrap`.
+  The file goes to `~/fastsecrets-recovery-key-pq.age` unless a path is given, and an existing
+  file is never overwritten (A-9).
+- During a migration `--pq` writes nothing to the store. It needs the local draft that
+  `pq migrate start` creates (4.6), records the new recipient there, and the switch adds it
+  scope by scope. With no draft, `--pq` on a classic store refuses and names `pq migrate start`.
 - The public key comes from the binary's output, never from a comment line.
 - The recovery recipient is added to **every** scope. Scopes this machine cannot read get it
   when a machine that can read them next re-encrypts; `verify` reports each scope still missing
@@ -317,19 +323,30 @@ enrollment the version gate: a machine still on an old release cannot be switche
 
 **Approve (coordinator, a machine that can push).**
 
-- `fastsecrets pq migrate start` lists every distinct classic recipient in `recipients/*.txt`
-  with its label and scopes.
+- `fastsecrets pq migrate start` creates a local draft in the state folder and lists every
+  distinct classic recipient in `recipients/*.txt` with its label, its fingerprint and its
+  scopes.
 - `fastsecrets pq migrate add FILE` takes one machine's enrollment. It finds the classic key in
   the store by its decoded bytes (so `age1tag1` and `age1se1` forms of one key match), shows the
   label, the scopes and the new fingerprint, and records the pair only after the person types
   `yes`. The person compares the fingerprint with the one the machine printed. Labels are shown,
   never trusted (A-1, G-7).
-- `fastsecrets recovery init` makes the PQ recovery key and records it for every scope.
-- `fastsecrets pq migrate plan [--retire LABEL...]` refuses while any classic recipient is
-  neither mapped nor retired, except that it may leave whole scopes blocked and say which. It
-  writes `migration/plan` (lines `map <classic> <pq>`, `retire <classic>`, `recovery <pq>`),
-  sets `posture` to `migrating`, adds `.gitattributes`, commits those paths and pushes. It
-  prints the plan hash (fingerprint format) and stores it in the pin folder.
+- `fastsecrets recovery init --pq` makes the PQ recovery key and records it in the draft (4.5).
+- `fastsecrets pq migrate plan [--retire FINGERPRINT...]` turns the draft into `migration/plan`
+  (lines `map <classic> <pq>`, `retire <classic>`, `recovery <pq>`), sets `posture` to
+  `migrating`, adds `.gitattributes`, commits those paths and pushes. It prints the plan hash
+  (fingerprint format) and stores it in the pin folder.
+  - `--retire` names a classic key by its fingerprint, never by its label, and asks for `yes`
+    for each key.
+  - The old classic recovery key cannot be mapped, and a scope that still lists it would block.
+    So when the draft holds a new recovery recipient, `plan` proposes to retire each classic key
+    labeled `# recovery`, shows its fingerprint, and asks for `yes` the same way.
+  - A classic key that is neither mapped nor retired does not stop `plan`. `plan` prints the
+    scopes that key blocks, `switch` skips those scopes, and `finalize` refuses while any scope
+    is still classic.
+- A machine that enrolls later is added with `migrate add` and a second `migrate plan`. A second
+  plan may only append lines; a changed or removed line stops it. The hash changes, so every
+  other switching machine confirms it again.
 
 **Switch (any machine that reads the scope and can push).** `fastsecrets pq migrate switch
 [SCOPE...]`; with no scope, every unswitched scope this machine can read. On a machine other
@@ -338,7 +355,7 @@ it matches the coordinator's. A plan whose hash differs from the confirmed one s
 command (A-1). For each scope, under the store's write lock:
 
 1. Pull.
-2. Stop with "blocked" if a line in `recipients/<scope>.txt` is neither a mapped or retired
+2. Skip the scope and report "blocked" if a line in `recipients/<scope>.txt` is neither a mapped or retired
    classic key nor an already mapped PQ key.
 3. Decrypt the env file and, if present, the logins file with the old identity, natively.
 4. Build the new recipients file: each classic key replaced by its PQ key under the same label,
@@ -365,7 +382,7 @@ removes `migration/`, commits and pushes. Every other machine pins `pq` at its n
 **Why no machine is locked out.** A machine reads a scope before the switch with its old key
 and after the switch with its new key, and it holds both the whole time. Git updating files one
 by one during a pull is harmless for the same reason. The only machines that can lose a scope
-are ones the owner retired by name.
+are ones the owner retired by fingerprint.
 
 **Rollback is fix-forward.** A switched scope never returns to classic. If a machine cannot
 read a switched scope, a machine that can read it adds the missing key with the normal
@@ -378,8 +395,9 @@ resort. `pq unpin` exists for a deliberate return to classic and is break-glass 
 - `set` and `login set` write `#@set NAME EPOCH` next to the existing `#@expires` and
   `#@runonly` lines. The helpers must carry unknown `#@` lines through unchanged (U6).
 - `fastsecrets pq status` prints: the store state and this machine's pin; per scope, classic or
-  PQ and whether it is blocked; how many env and logins files this machine can read out of how
-  many exist; and the names whose value has not been set since `#@migrated`. A name with no
+  PQ and whether it is blocked; three counts (env files this machine can read out of how many
+  exist, the same for logins files, and how many names those files hold); and the names whose
+  value has not been set since `#@migrated`. A name with no
   stamp in a migrated file counts as not set since. Names only, never values.
 - The README says in plain words that those names were stored under classic encryption, that
   rotating them at the provider is the only fix, and that a fresh repository removes old history
@@ -449,7 +467,7 @@ Acceptance tests:
 |---|---|---|
 | T7-1 | With no `age` on PATH: `init`, `set`, `get`, `run`, `list`, `edit --reencrypt`, `login set` and `login get`, `recovery init`, `recovery test` all pass; `posture` is `pq`; every store file inspects as PQ | A-8, G-10 |
 | T7-2 | Files written natively decrypt with Go age 1.3.2 and 1.4.0; files written by Go age to PQ recipients are read natively | F7 at scale, U1 |
-| T7-3 | In a pinned PQ store, each of these makes `get`, `run`, `list`, `login get`, `get --copy`, `export`, `load` and `verify` exit nonzero naming the file: a classic file; a hand-built header with one PQ and one X25519 stanza; an armored classic file; `posture` deleted with a classic file; `posture` set to `classic` with a classic file. Repeated with a warm index, and with `SECRETS_FAST_AGE` pointing at a stub that records being run: the stub never runs | A-3, A-5, G-1, G-3 |
+| T7-3 | In a pinned PQ store, each of these makes `get`, `run`, `list`, `login get`, `get --copy`, `export`, `load` and `verify` exit nonzero naming the file: a classic file; a hand-built header with one PQ and one X25519 stanza; an armored classic file; `posture` deleted with a classic file; `posture` set to `classic` with a classic file. Repeated with a warm index, and with `SECRETS_FAST_AGE` pointing at a stub that records being run: the stub never runs. A truncated file in the same store is skipped as today, and the stub still never runs | A-3, A-5, G-1, G-3 |
 | T7-4 | A PQ scope not addressed to this machine is skipped, and `pq status` reports "N of M readable" | lockout that exits 0 |
 | T7-5 | 41 recipients: 100 writes all succeed, every header is under 65,536 bytes, all read back. 42: the write is refused. A 43-recipient file made with Go age: the reader says "header over 64 KiB" | A-10, G-6 |
 | T7-6 | A classic, `age1tag1`, `ssh-ed25519` or garbage line in a PQ scope's recipients stops the write with nothing committed | G-8 |
@@ -473,15 +491,16 @@ Work, in order:
 3. Recovery inside a migration (4.5, 4.6).
 4. A rehearsal harness: four temp home folders as MAC-1, MAC-2, MAC-3 and SERVER, one bare
    remote, SERVER's clone with pushes rejected by a hook, scopes that no single machine reads
-   in full, env and logins files, classic software keys standing in for chip keys.
+   in full, env and logins files, classic software keys standing in for chip keys, and a classic
+   recovery key already enrolled in some scopes only (what today's `recovery init` leaves).
 5. Docs: the migration guide (the public form of section 7), README "Machines".
 
 Acceptance tests (all on the rehearsal harness unless marked):
 
 | ID | Test | Catches |
 |---|---|---|
-| T8-1 | Full migration. Before and after, on every machine: the count of readable env files, readable logins files and names is identical. At the end `posture` is `pq`, every store file inspects as PQ, every recipients line is `age1pq1` | A-2, G-2, lockout that exits 0 |
-| T8-2 | A loop on every machine runs `get` every 50 ms for the whole migration and records zero failures | A-4, G-7 |
+| T8-1 | Full migration. Before and after, on every machine: the count of readable env files, readable logins files and names is identical. At the end `posture` is `pq`, every store file inspects as PQ, every recipients line is `age1pq1`, the old recovery key is in no recipients file and the new one is in every scope | A-2, G-2, lockout that exits 0 |
+| T8-2 | A loop on every machine runs `get` every 50 ms for the whole migration: zero `Refused` results and zero "not addressed to this machine" results. Transient errors while git rewrites a file are counted and must be no more frequent than in a control run of ordinary writes to a classic store (U12) | A-4, G-7 |
 | T8-3 | One machine never enrolls: its scopes report "blocked", the others switch, finalize refuses. With `--retire`, finalize passes and that machine's `verify` exits 1 saying how many scopes it lost | D8 |
 | T8-4 | An extra `map` line added to the committed plan, and an extra recipient line added to a recipients file: the switch stops in both cases with nothing committed | A-1 |
 | T8-5 | The switch is killed after the temp write, after the replace, and after the commit before the push; and the push is rejected. A rerun completes each time; no pushed commit ever holds a recipients file and ciphertext that disagree | A-4 |
@@ -558,9 +577,10 @@ Rollback: delete the new key files. The store is untouched.
 1. `fastsecrets pq migrate start`
 2. `fastsecrets pq migrate add <name>.enroll` for each machine, comparing each fingerprint with
    the one that machine printed.
-3. `fastsecrets recovery init`. Write the generated passphrase down and keep it apart from the
-   file. Put the new recovery file in two places off these machines.
-4. `fastsecrets pq migrate plan`. Note the plan hash.
+3. `fastsecrets recovery init --pq`. Write the generated passphrase down and keep it apart from
+   the file. Put the new recovery file in two places off these machines.
+4. `fastsecrets pq migrate plan`. When it asks to retire the old recovery key, compare the
+   fingerprint with the list from step 2.1 and confirm. Note the plan hash.
 
 The store is now `migrating`. Every scope is still classic and every machine reads as before.
 
@@ -603,7 +623,7 @@ file: it still opens history. Delete the `.enroll` files.
 
 If a machine cannot take part (off for weeks, or cannot be upgraded): leave it out of step 2.
 Its scopes stay classic and readable to everyone until it enrolls, and step 7 waits. Or pass
-`--retire <its label>` in step 2.4 and enroll it again later as a new machine.
+`--retire <its fingerprint>` in step 2.4 and enroll it again later as a new machine.
 
 ## 8. Windows follow-up (1.1.0)
 
@@ -684,6 +704,7 @@ Disclaimers, in the security model:
 | U9 | Whether an `age` crate newer than 0.13.0 exists | The builder checks crates.io; an upgrade needs the known-answer and differential suites green | nothing |
 | U10 | The "about 6 ms" eager unseal and the "1 to 2 ms" prelink figures | Moot for sealing; 0.9.0 item 2 for prelink | nothing |
 | U11 | Homebrew's syntax for an optional dependency | The builder checks current Homebrew docs | 0.9.0 |
+| U12 | Whether git replaces a work-tree file atomically during a pull. If it does not, a read can hit a half-written file today as well | The control run in T8-2 | nothing; the behavior predates this plan |
 
 ## 11. Questions only the owner can answer
 
