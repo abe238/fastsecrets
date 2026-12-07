@@ -1,0 +1,15 @@
+# GitHub's web address releases/latest on a public repository that has a newer pre-release
+# taken 2026-12-07T09:29:03Z with the 0.6.0 updater's own curl call
+
+neovim/neovim, newest five releases (API):
+  nightly prerelease=true published=2026-12-07T05:25:29Z
+  v0.12.7 prerelease=false published=2026-12-01T13:29:30Z
+  stable prerelease=false published=2026-12-01T13:29:25Z
+  v0.12.6 prerelease=false published=2026-10-09T15:43:25Z
+  v0.12.5 prerelease=false published=2026-08-23T18:27:13Z
+
+releases/latest redirects to:
+  https://github.com/neovim/neovim/releases/tag/v0.12.7
+
+abe238/fastsecrets (the real repository, read only), releases/latest redirects to:
+  https://github.com/abe238/fastsecrets/releases/tag/v0.6.0

@@ -1,0 +1,57 @@
+# Scratch only (W0): can the release machines build the chip helper, and does a helper
+# built there start on an older macOS and on a machine with no chip?
+name: probe
+on:
+  push:
+    tags: ["v*-*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Tools on this image
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --show-sdk-version
+          swiftc --version
+      - name: Build for both chips, macOS 14 and later
+        run: |
+          swiftc -O -swift-version 5 -target arm64-apple-macos14.0 ci-probe/probe.swift -o probe-arm64
+          swiftc -O -swift-version 5 -target x86_64-apple-macos14.0 ci-probe/probe.swift -o probe-x86_64
+          lipo -create probe-arm64 probe-x86_64 -output probe
+          lipo -info probe
+          otool -l probe | grep -A4 LC_BUILD_VERSION
+          otool -L probe
+      - name: Run here
+        run: ./probe --try-make
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: probe-${{ matrix.os }}
+          path: probe
+          if-no-files-found: error
+  run-older:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+        built-on: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: probe-${{ matrix.built-on }}
+      - name: Run the helper-shaped binary built on the release image
+        run: |
+          sw_vers
+          uname -m
+          chmod +x probe
+          ./probe --try-make

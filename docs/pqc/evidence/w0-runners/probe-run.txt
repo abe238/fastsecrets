@@ -1,0 +1,88 @@
+build (macos-26-intel)	Set up job	Version: 20260819.586
+build (macos-26-intel)	Set up job	26.6.1
+build (macos-26-intel)	Set up job	Version: 20260824.0517.1
+build (macos-26-intel)	Set up job	Image Release: https://github.com/actions/runner-images/releases/tag/macos-26%2F20260824.0517
+build (macos-26-intel)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	git version 2.55.0
+build (macos-26-intel)	Tools on this image	^[[36;1mxcrun --show-sdk-version^[[0m
+build (macos-26-intel)	Tools on this image	ProductVersion:		26.6.1
+build (macos-26-intel)	Tools on this image	BuildVersion:		25G76
+build (macos-26-intel)	Tools on this image	Xcode 26.6
+build (macos-26-intel)	Tools on this image	26.5
+build (macos-26-intel)	Tools on this image	Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)
+build (macos-26-intel)	Tools on this image	Target: x86_64-apple-macosx26.0
+build (macos-26-intel)	Tools on this image	swift-driver version: 1.148.6 
+build (macos-26-intel)	Build for both chips, macOS 14 and later	Architectures in the fat file: probe are: x86_64 arm64 
+build (macos-26-intel)	Build for both chips, macOS 14 and later	    minos 14.0
+build (macos-26-intel)	Build for both chips, macOS 14 and later	      sdk 26.5
+build (macos-26-intel)	Run here	^[[36;1m./probe --try-make^[[0m
+build (macos-26-intel)	Run here	os: Version 26.6.1 (Build 25G76)
+build (macos-26-intel)	Run here	arch: x86_64
+build (macos-26-intel)	Run here	chip available: false
+build (macos-26-intel)	Run here	answer: no, no Secure Enclave
+build (macos-26-intel)	Run here	try-make: refused: CryptoKit.CryptoTokenKitError 1
+build (macos-26-intel)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	git version 2.55.0
+build (macos-26)	Set up job	Version: 20261111.635
+build (macos-26)	Set up job	26.7.2
+build (macos-26)	Set up job	Version: 20261130.0538.1
+build (macos-26)	Set up job	Image Release: https://github.com/actions/runner-images/releases/tag/macos-26-arm64%2F20261130.0538
+build (macos-26)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	git version 2.56.1
+build (macos-26)	Tools on this image	^[[36;1mxcrun --show-sdk-version^[[0m
+build (macos-26)	Tools on this image	ProductVersion:		26.7.2
+build (macos-26)	Tools on this image	BuildVersion:		25G332
+build (macos-26)	Tools on this image	Xcode 26.6
+build (macos-26)	Tools on this image	26.5
+build (macos-26)	Tools on this image	Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)
+build (macos-26)	Tools on this image	Target: arm64-apple-macosx26.0
+build (macos-26)	Tools on this image	swift-driver version: 1.148.6 
+build (macos-26)	Build for both chips, macOS 14 and later	Architectures in the fat file: probe are: x86_64 arm64 
+build (macos-26)	Build for both chips, macOS 14 and later	    minos 14.0
+build (macos-26)	Build for both chips, macOS 14 and later	      sdk 26.5
+build (macos-26)	Build for both chips, macOS 14 and later	    minos 14.0
+build (macos-26)	Build for both chips, macOS 14 and later	      sdk 26.5
+build (macos-26)	Run here	^[[36;1m./probe --try-make^[[0m
+build (macos-26)	Run here	os: Version 26.7.2 (Build 25G332)
+build (macos-26)	Run here	arch: arm64
+build (macos-26)	Run here	chip available: true
+build (macos-26)	Run here	answer: yes
+build (macos-26)	Run here	try-make: made a key
+build (macos-26)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	git version 2.56.1
+run-older (macos-15, macos-26-intel)	Set up job	Version: 20261111.635
+run-older (macos-15, macos-26-intel)	Set up job	15.8.2
+run-older (macos-15, macos-26-intel)	Set up job	Version: 20261130.0572.1
+run-older (macos-15, macos-26-intel)	Set up job	Image Release: https://github.com/actions/runner-images/releases/tag/macos-15-arm64%2F20261130.0572
+run-older (macos-15, macos-26-intel)	Run the helper-shaped binary built on the release image	^[[36;1m./probe --try-make^[[0m
+run-older (macos-15, macos-26-intel)	Run the helper-shaped binary built on the release image	ProductVersion:		15.8.2
+run-older (macos-15, macos-26-intel)	Run the helper-shaped binary built on the release image	BuildVersion:		24H232
+run-older (macos-15, macos-26-intel)	Run the helper-shaped binary built on the release image	os: Version 15.8.2 (Build 24H232)
+run-older (macos-15, macos-26-intel)	Run the helper-shaped binary built on the release image	arch: arm64
+run-older (macos-15, macos-26-intel)	Run the helper-shaped binary built on the release image	answer: no, macOS older than 26
+run-older (macos-15-intel, macos-26-intel)	Set up job	Version: 20260819.586
+run-older (macos-15-intel, macos-26-intel)	Set up job	15.7.9
+run-older (macos-15-intel, macos-26-intel)	Set up job	Version: 20260824.0482.1
+run-older (macos-15-intel, macos-26-intel)	Set up job	Image Release: https://github.com/actions/runner-images/releases/tag/macos-15%2F20260824.0482
+run-older (macos-15-intel, macos-26-intel)	Run the helper-shaped binary built on the release image	^[[36;1m./probe --try-make^[[0m
+run-older (macos-15-intel, macos-26-intel)	Run the helper-shaped binary built on the release image	ProductVersion:		15.7.9
+run-older (macos-15-intel, macos-26-intel)	Run the helper-shaped binary built on the release image	BuildVersion:		24G830
+run-older (macos-15-intel, macos-26-intel)	Run the helper-shaped binary built on the release image	os: Version 15.7.9 (Build 24G830)
+run-older (macos-15-intel, macos-26-intel)	Run the helper-shaped binary built on the release image	arch: x86_64
+run-older (macos-15-intel, macos-26-intel)	Run the helper-shaped binary built on the release image	answer: no, macOS older than 26
+run-older (macos-15, macos-26)	Set up job	Version: 20261111.635
+run-older (macos-15, macos-26)	Set up job	15.8.2
+run-older (macos-15, macos-26)	Set up job	Version: 20261130.0572.1
+run-older (macos-15, macos-26)	Set up job	Image Release: https://github.com/actions/runner-images/releases/tag/macos-15-arm64%2F20261130.0572
+run-older (macos-15, macos-26)	Run the helper-shaped binary built on the release image	^[[36;1m./probe --try-make^[[0m
+run-older (macos-15, macos-26)	Run the helper-shaped binary built on the release image	ProductVersion:		15.8.2
+run-older (macos-15, macos-26)	Run the helper-shaped binary built on the release image	BuildVersion:		24H232
+run-older (macos-15, macos-26)	Run the helper-shaped binary built on the release image	os: Version 15.8.2 (Build 24H232)
+run-older (macos-15, macos-26)	Run the helper-shaped binary built on the release image	arch: arm64
+run-older (macos-15, macos-26)	Run the helper-shaped binary built on the release image	answer: no, macOS older than 26
+run-older (macos-15-intel, macos-26)	Set up job	Version: 20260819.586
+run-older (macos-15-intel, macos-26)	Set up job	15.7.9
+run-older (macos-15-intel, macos-26)	Set up job	Version: 20260824.0482.1
+run-older (macos-15-intel, macos-26)	Set up job	Image Release: https://github.com/actions/runner-images/releases/tag/macos-15%2F20260824.0482
+run-older (macos-15-intel, macos-26)	Run the helper-shaped binary built on the release image	^[[36;1m./probe --try-make^[[0m
+run-older (macos-15-intel, macos-26)	Run the helper-shaped binary built on the release image	ProductVersion:		15.7.9
+run-older (macos-15-intel, macos-26)	Run the helper-shaped binary built on the release image	BuildVersion:		24G830
+run-older (macos-15-intel, macos-26)	Run the helper-shaped binary built on the release image	os: Version 15.7.9 (Build 24G830)
+run-older (macos-15-intel, macos-26)	Run the helper-shaped binary built on the release image	arch: x86_64
+run-older (macos-15-intel, macos-26)	Run the helper-shaped binary built on the release image	answer: no, macOS older than 26

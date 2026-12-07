@@ -1,0 +1,33 @@
+updater under test: version 0.6.0
+
+1. latest is 0.6.0 itself
+  GitHub answers: https://github.com/abe238/fastsecrets/releases/tag/v0.6.0
+  exit 0
+  fastsecrets update: fastsecrets 0.6.0 is the latest release
+
+2. latest is the full release 1.0.0
+  GitHub answers: https://github.com/abe238/fastsecrets/releases/tag/v1.0.0
+  exit 3
+  fastsecrets update: a newer release is available: 0.6.0 -> 1.0.0 (installed with tarball)|fastsecrets update: run: fastsecrets update
+
+3. latest is a candidate (if GitHub ever served one)
+  GitHub answers: https://github.com/abe238/fastsecrets/releases/tag/v1.0.0-rc.1
+  exit 3
+  fastsecrets update: a newer release is available: 0.6.0 -> 1.0.0-rc.1 (installed with tarball)|fastsecrets update: run: fastsecrets update
+
+4. latest is an older release
+  GitHub answers: https://github.com/abe238/fastsecrets/releases/tag/v0.5.0
+  exit 0
+  fastsecrets update: fastsecrets 0.6.0 is newer than the latest release (0.5.0); nothing to do
+
+5. no redirect at all
+  GitHub answers: nothing
+  exit 1
+  fastsecrets update: could not read the latest release from GitHub (got 'nothing'); nothing changed
+
+calls the stand-in saw:
+  curl -fsSI -o /dev/null -w %{redirect_url} --proto =https --tlsv1.2 https://github.com/abe238/fastsecrets/releases/latest
+  curl -fsSI -o /dev/null -w %{redirect_url} --proto =https --tlsv1.2 https://github.com/abe238/fastsecrets/releases/latest
+  curl -fsSI -o /dev/null -w %{redirect_url} --proto =https --tlsv1.2 https://github.com/abe238/fastsecrets/releases/latest
+  curl -fsSI -o /dev/null -w %{redirect_url} --proto =https --tlsv1.2 https://github.com/abe238/fastsecrets/releases/latest
+  curl -fsSI -o /dev/null -w %{redirect_url} --proto =https --tlsv1.2 https://github.com/abe238/fastsecrets/releases/latest
