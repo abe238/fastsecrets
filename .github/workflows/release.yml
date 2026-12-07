@@ -1,16 +1,25 @@
-# Release: on a tag v*, build the four targets, package them (scripts/package.sh), write
-# SHA256SUMS, create the GitHub Release, and publish the Homebrew formula with its sha256
-# values filled in (scripts/render-formula.sh). The release needs no secret: fastsecrets.rb is
-# always attached to the release, and the owner pushes it to abe238/homebrew-tap. The tap
-# step runs only if the optional HOMEBREW_TAP_TOKEN secret is set, and is skipped otherwise.
-# The crates-io job then publishes the crate with crates.io trusted publishing (OIDC, no
-# stored token; crates.io lists abe238/fastsecrets and release.yml as the trusted publisher).
-# It skips a version that is already on crates.io, so a hand `cargo publish` never collides.
+# Release: on a tag v*, build the four targets, package them (scripts/package.sh, with the
+# chip helper in the two Mac tarballs), check each tarball (scripts/check-package.sh, the
+# same check CI runs on every push), write SHA256SUMS, create the GitHub Release, and
+# publish the Homebrew formula with its sha256 values filled in (scripts/render-formula.sh).
+# The release needs no secret: fastsecrets.rb is always attached to the release, and the
+# owner pushes it to abe238/homebrew-tap. The tap step runs only if the optional
+# HOMEBREW_TAP_TOKEN secret is set, and is skipped otherwise. The crates-io job then
+# publishes the crate with crates.io trusted publishing (OIDC, no stored token; crates.io
+# lists abe238/fastsecrets and release.yml as the trusted publisher). It skips a version
+# that is already on crates.io, so a hand `cargo publish` never collides.
+#
+# For a plain tag, the preflight job runs before the GitHub release is created: crates.io
+# must hand out a publish token, and the tap token (when set) must reach the tap. A run of
+# the release test (plan T1, run C) showed why: the release was public and "latest" before
+# the tap step ran and failed. The release job does not run when preflight fails.
 #
 # A tag with a "-" in it (v1.0.0-rc.1) is a release candidate. It becomes a GitHub
 # pre-release, which releases/latest never points at, so `fastsecrets update` and install.sh
-# on machines in use do not pick it up. It also skips the Homebrew tap and crates.io. The one
-# test for "candidate" is contains(github.ref_name, '-'), used in three places below.
+# on machines in use do not pick it up. It also skips preflight, the Homebrew tap and
+# crates.io, so a candidate exercises neither the tap nor crates.io: the first real use of
+# both is the first plain tag. The one test for "candidate" is
+# contains(github.ref_name, '-'), used in five places below.
 name: release
 
 on:
@@ -33,10 +42,15 @@ jobs:
         include:
           # macOS 26 images: the chip helper needs the macOS 26 SDK to build. The binaries
           # still run on macOS 14 and later (MACOSX_DEPLOYMENT_TARGET below).
-          - { target: aarch64-apple-darwin, os: macos-26 }
-          - { target: x86_64-apple-darwin, os: macos-26-intel }
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          # chip: what `fastsecrets _chip` must answer on that machine. GitHub's Apple
+          # silicon macOS 26 machine had a working chip each time it was asked (W0, W4b):
+          # one image version, so if it ever answers "no" the build fails, on purpose. A
+          # release binary refuses a test-keys helper, so "yes" also shows the packaged
+          # helper is the real build. The Intel machine has no Secure Enclave.
+          - { target: aarch64-apple-darwin, os: macos-26, chip: "yes" }
+          - { target: x86_64-apple-darwin, os: macos-26-intel, chip: "no: no Secure Enclave" }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, chip: "" }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, chip: "" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -56,21 +70,135 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: "14.0"
         run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: Smoke test (targets this runner can execute)
-        if: matrix.target != 'x86_64-apple-darwin'
+      - name: The chip helper (Mac targets)
+        if: contains(matrix.target, 'apple-darwin')
         run: |
-          b="target/${{ matrix.target }}/release/fastsecrets"
-          test "$("$b" version)" = "fastsecrets $(cat libexec/fastsecrets/VERSION)"
+          xcrun --show-sdk-version
+          scripts/build-chip-helper.sh "$RUNNER_TEMP/chip/_fastsecrets-chip"
+      # The Mac tarballs carry the helper; the Linux ones never do (package.sh refuses one).
       - name: Package
-        run: scripts/package.sh "${{ matrix.target }}" "target/${{ matrix.target }}/release/fastsecrets" dist
+        env:
+          HELPER: ${{ contains(matrix.target, 'apple-darwin') && format('{0}/chip/_fastsecrets-chip', runner.temp) || '' }}
+        run: |
+          set -- "${{ matrix.target }}" "target/${{ matrix.target }}/release/fastsecrets" dist
+          if [ -n "$HELPER" ]; then set -- "$@" "$HELPER"; fi
+          scripts/package.sh "$@"
+      # Replaces the old smoke step: every runner here runs its own target (the old step
+      # skipped x86_64-apple-darwin, which macos-26-intel can run), and the check runs
+      # `version` on the unpacked tarball, plus the helper checks and `_chip` on the Macs.
+      - name: Check the tarball
+        env:
+          EXPECT: ${{ matrix.chip }}
+        run: |
+          set -- "dist/fastsecrets-${{ matrix.target }}.tar.gz" "${{ matrix.target }}"
+          if [ -n "$EXPECT" ]; then set -- "$@" "$EXPECT"; fi
+          scripts/check-package.sh "$@"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-${{ matrix.target }}
           path: dist/fastsecrets-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
+  # Plain tags only, before the GitHub release exists: can this run publish to crates.io,
+  # and can the tap token reach the tap? Writes nothing anywhere. Runs next to the build
+  # (it needs nothing from it); the release job waits for both. A scratch repository with
+  # no crates.io publishing rights fails here, which fails safe: nothing is published.
+  preflight:
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # the OIDC token that crates.io exchanges for a short-lived publish token
+    env:
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      # The same skip as the crates-io job: a version already there is not published again,
+      # so a publish token is not needed for it and its absence is no failure.
+      - name: Is this version already on crates.io (published by hand)?
+        id: check
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          code="$(curl -s -o /dev/null -w '%{http_code}' -A 'fastsecrets-release (github.com/abe238/fastsecrets)' \
+            "https://crates.io/api/v1/crates/fastsecrets/$v")"
+          if [ "$code" = 200 ]; then echo "fastsecrets $v is already on crates.io: the publish job will skip, no token needed"; echo skip=true >> "$GITHUB_OUTPUT"; fi
+      # The publish job's own action at the same commit, and nothing after it uses the token.
+      # Read at that commit (src/main.ts, src/post.ts, dist/): the main step exchanges the
+      # job's OIDC token for a crates.io publish token, masks it in the log (setSecret) and
+      # keeps it in the action's state; its post step, at the end of this job, sends DELETE
+      # to crates.io's trusted_publishing/tokens endpoint with that token, so it is revoked
+      # here, unused. The action fails the step when crates.io refuses the exchange.
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.check.outputs.skip != 'true'
+        id: auth
+      # Only whether a token came back, never the token: the expression is true or false.
+      - name: crates.io handed out a publish token
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GOT_TOKEN: ${{ steps.auth.outputs.token != '' }}
+        run: |
+          [ "$GOT_TOKEN" = true ] || { echo "crates.io handed out no publish token"; exit 1; }
+          echo "crates.io handed out a publish token (not used; revoked when this job ends)"
+      - name: No tap token
+        if: env.TAP_TOKEN == ''
+        run: echo "HOMEBREW_TAP_TOKEN is not set; the tap step will skip and the owner pushes fastsecrets.rb by hand"
+      # Reads only. What it shows: the token is accepted (run C's failure was a 401 here),
+      # the tap is visible to it, the formula path answers 200 or 404 as the tap step's
+      # first call needs, and the owner of the token has push rights on the tap
+      # (`permissions.push`). For a classic token (prefix ghp_) it also shows a scope that
+      # allows writing (repo or public_repo, from the X-OAuth-Scopes header). What it does
+      # NOT show, for a fine-grained token: that "Contents: write" was granted for the tap,
+      # or that the tap is among the token's chosen repositories. GitHub has no
+      # read-only call that reports a fine-grained token's grants, and `permissions` in the
+      # repository answer may describe the user's role rather than the token's grant. So a
+      # fine-grained token with read access only passes here and fails at the tap step,
+      # after the release exists. Only a write could show that, and this check writes nothing.
+      - name: The tap token reaches the tap (reads only)
+        if: env.TAP_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          repo=repos/abe238/homebrew-tap
+          out="$RUNNER_TEMP/tap-repo.txt"
+          rc=0
+          gh api -i "$repo" > "$out" 2> "$RUNNER_TEMP/tap-repo.err" || rc=$?
+          echo "GET $repo: $(head -n 1 "$out" | tr -d '\r')"
+          [ "$rc" -eq 0 ] || { cat "$RUNNER_TEMP/tap-repo.err"; echo "the tap token cannot read the tap"; exit 1; }
+          exp="$(grep -i '^github-authentication-token-expiration:' "$out" | cut -d: -f2- | tr -d '\r' || true)"
+          echo "token expires:${exp:- (no expiration header)}"
+          push="$(gh api "$repo" --jq .permissions.push)"
+          [ "$push" = true ] || { echo "permissions.push is '$push': the token's owner cannot push to the tap"; exit 1; }
+          echo "permissions.push: true"
+          # The kind from the token's documented prefix; only the kind is printed.
+          case "$GH_TOKEN" in
+            ghp_*)
+              scopes="$(grep -i '^x-oauth-scopes:' "$out" | cut -d: -f2- | tr -d '\r ' || true)"
+              echo "classic token, scopes: ${scopes:-none}"
+              case ",$scopes," in
+                *,repo,*|*,public_repo,*) ;;
+                *) echo "the classic token has neither repo nor public_repo: it cannot write the formula"; exit 1 ;;
+              esac ;;
+            github_pat_*)
+              echo "fine-grained token: whether it was granted Contents write on the tap is NOT shown (no read-only call reports it)" ;;
+            *)
+              echo "a token of another kind: what it was granted is NOT shown" ;;
+          esac
+          rc=0
+          gh api -i "$repo/contents/Formula/fastsecrets.rb" > "$out" 2>/dev/null || rc=$?
+          status="$(head -n 1 "$out" | tr -d '\r')"
+          echo "GET $repo/contents/Formula/fastsecrets.rb: $status"
+          case "$status" in
+            *" 200"*|*" 404"*) ;;
+            *) echo "the formula path answered neither 200 nor 404 (exit $rc)"; exit 1 ;;
+          esac
+
+  # Runs when the build succeeded and preflight passed (a plain tag), or preflight was
+  # skipped because the tag is a candidate. Written out, because a job whose `needs` holds
+  # a skipped job is skipped by default (the implicit success()). !cancelled() in place of
+  # always(): a cancelled run creates no release. Any other preflight result (failure,
+  # cancelled, or skipped for a plain tag, which cannot happen) means no release.
   release:
-    needs: build
+    needs: [build, preflight]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.result == 'success' || (needs.preflight.result == 'skipped' && contains(github.ref_name, '-'))) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -110,9 +238,13 @@ jobs:
           if [ -n "$sha" ]; then set -- "$@" -f sha="$sha"; fi
           gh api "$@" --jq .commit.sha
 
+  # Plain tags only, after the release job succeeded. Written out for the same reason as
+  # the release job's condition: with only `!contains(...)` the implicit success() would
+  # also look at the jobs before release, and preflight is skipped for a candidate. A
+  # candidate never reaches here anyway; the explicit result keeps the rule readable.
   crates-io:
     needs: release
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
