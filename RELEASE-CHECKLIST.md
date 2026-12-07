@@ -70,7 +70,10 @@ Nothing here is done yet. The repository is local and private until every box is
       use do not pick it up; install one on purpose with `install.sh --version vX.Y.Z-rc.N`.
       After a candidate's run, check: `gh release view vX.Y.Z-rc.N --json isPrerelease` says
       true, and `gh api repos/abe238/fastsecrets/releases/latest --jq .tag_name` still names
-      the last full release.
+      the last full release. Never turn a candidate's GitHub release into a full release by
+      hand, and never tick "Set as the latest release" on one: the 0.6.0 updater compares
+      versions without the `-rc.N` part, so the pre-release mark is the only thing that
+      keeps a candidate away from machines in use.
 - [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
       machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
       fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.
