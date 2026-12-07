@@ -105,7 +105,58 @@ Seventh update, same day. Five things, the bad one first:
    the whole command at the first file. With a chip key, every scope passes the policy
    check before the first chip call.
 
-W2d and W3 are being built at the same time, each in its own worktree, from `ff82c8f`.
+Eighth update, same day. Six things, the bad ones first:
+
+0. **On Linux the timing mode's switch has run on no real processor.** GitHub's arm64 Linux
+   machine (an Arm Neoverse-N2 under a hypervisor) does not offer the mode: its kernel's
+   feature list has no `dit`. The first CI run of W2d failed there for that reason, because
+   its check demanded the real switch. The check now compares what the tests report with
+   the kernel's own list, so a detection fault fails in either direction. A second step
+   runs the same tests on QEMU's "max" processor, which has the mode, and that run passed
+   (QEMU 8.2.2: the five timing tests and the probe inside the unwrap). It is an emulator:
+   it shows that the Linux detection and the two instructions work together, and it is no
+   evidence about timing or about real hardware. On Apple silicon the real switch is tested
+   on every CI run. What this leaves: an arm64 Linux user whose processor has the mode
+   would be the first to run the switch on real hardware (U21).
+1. **A rule I gave the W3 builder was wrong, and the review caught it.** I had asked that a
+   folder of ours never be reached through a link. Built that way, a state folder that is a
+   link was skipped without a word: no access log, no index, and with the keychain option
+   `edit` left `get` answering the old value with exit code 0. The refusal protected
+   nothing, because only the owner can put a link inside a folder that only the owner can
+   write. The rule is reversed (5.1, rule 1), with a test that failed on the old behavior.
+2. **W2d is built, reviewed and merged** (commits `0be8aaf`, `c55d015`, `7cf743a`,
+   `69c746c`; merge `af64a7d`). On arm64 the core switches the processor's
+   data-independent-timing mode on around encrypting, decrypting, key generation and key
+   file parsing, and around the four HPKE functions of the chip path, and puts the earlier
+   state back when the operation returns. The switch is one module of about 280 lines of
+   our own, tests included, and no new dependency (decision, mine: a small module we can
+   read whole, against a crate we would have to pin and review). One review, no blocker,
+   five fixes, among them: CI shows which path ran, a compiler rule on every guarded
+   function refuses a guard that is dropped at once, and a test counts the guard of each
+   guarded function. Arm's page for the register was read: a user program may read and set
+   it. Not read from a source: that Linux keeps the mode per thread across a task switch
+   (U21).
+3. **W3 is built, reviewed and merged** (commits `549f26c`, `468aaa3`, `2e05a84`; merge
+   `69876ad`). Every name in 5.1 is in place, in Rust and bash together. `run` removes this
+   tool's own variables from the command's environment on both paths. Every old name is a
+   trap in the tests (T9). One review, 11 findings, none of which lets anyone get a secret:
+   the link rule above, a variable with a name no shell can unset (5.1, rule 2), two of
+   the other tool's keychain switches that the agent test no longer cleared, and two tests
+   that looked at less than they claimed. Two findings wait for a later step: the README's
+   enrollment order (W4 and W8, see 5.2 item 1) and a line for the 0.x notice (W6: keychain
+   items that 0.x stored under bare names are never removed by 1.0.0).
+4. **A follow-up on the merged tree** (`86555d3`): the key file reader and the index header
+   also run under the timing mode (the first reads the key lines again when it refuses a
+   file, the second hashes the key file), each with a test that fails without it. And on a
+   machine with no perl an unmasked `run` on the bash side works as before.
+5. **State.** The integration branch holds W0 to W3 (`86555d3`). The full test set ran on
+   it once on the M5 and passed: 128 tests of the main crate, 28 of the core, 14 of the
+   assurance crate, 183 comparisons of the reader against the bash side, 16 bash test
+   files (the keychain and clipboard files are skipped without the owner's yes), the
+   install test and the agent test's self-check. CI passed on the same commit: 12 jobs on
+   Linux, Windows and macOS, and the advisory check. Next is the T22 series with the mode on,
+   by the rule in `crates/assurance/results/RERUN.md` on the assurance branch, committed
+   (`6c96f19`) before the first run.
 
 ## 0. Read this first
 
@@ -495,9 +546,12 @@ argument and T22 is a measurement.
 difference only with the processor's data-independent-timing mode off (6.3, T22). Apple
 documents that mode for constant-time cryptographic code. From W2d on, the core switches
 it on around every secret-key operation where the processor has it: Apple silicon, and
-arm64 Linux if a primary source confirms that a user program may set it. Intel and AMD
-processors have no such switch a program can set. The README states that limit (W8), and
-the Linux run of T22 is what measures those machines (U21).
+arm64 Linux where the kernel reports the mode (Arm's page for the register was read: a user
+program may read and set it). W2d built this. On Apple silicon the real switch is tested on
+every CI run. On Linux it has run only on an emulated processor, because GitHub's arm64
+Linux machine does not offer the mode (U21). Intel and AMD processors have no such switch a
+program can set. The README states both limits (W8), and the Linux run of T22 is what
+measures those machines (U21).
 
 **What an outside audit would still add.** A person paid to read the pinned ML-KEM, X-Wing
 and HPKE code for what tests do not find: subtle timing leaks, misuse of randomness, and how
@@ -846,10 +900,37 @@ Limits of this evidence:
 | Keychain item | service `<NAME>` | service `fastsecrets:<NAME>` |
 | Unchanged | | LaunchAgent label `com.fastsecrets.sync`, `FASTSECRETS_BASE_URL` |
 
+Rules that came out of building and reviewing W3:
+
+1. **Folders.** The store, the key's folder and the state folder come from one function on
+   each side (`ensure_dir` in Rust, `_private_dir` in bash), with one contract. A folder
+   that exists is used as it is, and that includes a link that leads to a folder. A
+   missing folder is created with mode 700, missing parents too. Creation never goes
+   through a link: a link that leads nowhere fails, and nothing is created where it
+   points. W4, W6a and W6 call the same function. (My first rule refused any link. It was
+   reversed after the review: see the eighth update.)
+2. **The command's environment.** The native `run` strips this tool's variables by prefix.
+   The bash `run` (used for website logins until W5) removes them with `unset`, then asks
+   perl what the command would really get, and stops with exit code 1 if anything of ours
+   is left. The two differ on purpose for a variable whose name no shell can unset, which
+   no real program exports: the native path strips it, the bash path stops. On a machine
+   with no perl the bash path sees only a failed `unset`.
+3. **Old names in tests.** Every old name points at a trap, and the trap check also fails
+   if an access log holds the value given to the old internal name. A plain read of an old
+   name that changes nothing leaves no trace in a trap: for that case the control is the
+   search of the source (T11).
+4. **The agent test script** (`scripts/agent-eval.sh`) still sets the old names, pointed at
+   an empty folder, so that the other tool or a 0.x fastsecrets found on the PATH never
+   reaches the real store. Those lines are on T11's allowed list.
+
 ### 5.2 Keys
 
 1. `fastsecrets key new` is native. It writes a PQ key in the standard age identity format,
-   folder mode 700, file mode 600, and never overwrites.
+   folder mode 700, file mode 600, and never overwrites. Added by the W3 review: when the
+   key's folder is the default `~/.fastsecrets`, already exists, belongs to the user and
+   is open to group or others (a `git clone` of the store made it first), `key new`
+   tightens it to 700 and says so. Any other existing folder is left as it is. The README
+   runs `key new` before the clone (W8).
 2. It refuses a path inside the store. If the path is inside some other git repository and
    not ignored there, it stops and says so. (v3's rule would have refused the default path
    for anyone whose home folder is a dotfiles repository.)
@@ -1193,8 +1274,8 @@ version in its socket name.
 | W1 | Release workflow: a tag with a `-` is a pre-release and skips the Homebrew tap and crates.io. The Mac build moves to a macOS 26 image so the helper can be built. **Done** on branch `claude/pqc-w1-release`, and T1 passed (`evidence/w1-t1/`) |
 | W1b | After W4b: the helper is built, signed ad hoc and packaged in both workflows (release and CI), with a smoke step that runs the helper's "can this Mac hold a key" question on both Mac targets. A check before the release is created, for plain tags only: the tap token can reach the tap and crates.io hands out a publish token. T1's run C showed why: the GitHub release was public and "latest" before the tap step ran and failed, and a candidate tag exercises neither |
 | W2 | Crypto core crate: feature set, D3, D4, D14, the four operations, test files, the assurance gates (T20 to T22) and the one-day swap check (2.8). **Built** on branches `claude/pqc-w2-core` and `claude/pqc-w2-assurance`. The swap check's answer is no: `aws-lc-rs` takes only the expanded key form, and an age key holds the seed. Then CI jobs: the assurance tests, the core on Windows (T18), the advisory check (T17). Then W2c, the part of W2 that changes the reader: the core's files move into `src/` (D22), the reader opens files only through the core and its classic code is deleted (D2, D3, 5.2 item 5), the four hidden operations are in the binary (5.4), and the test stores are made with post-quantum keys. **W2c is built and merged** into `claude/pqc-1.0-integration` (`ff82c8f`), after one review with six findings, all fixed. Until W5 the bash side still reads with stock age and makes no policy check |
-| W2d | Added after the T22 diagnosis: the data-independent-timing mode around every secret-key operation of the core, on Apple silicon, and on arm64 Linux if a primary source confirms that a user program may set it. The earlier state of the thread is put back when the operation returns. The timing harness measures with the mode on and says so, and has an option to measure without it. Then T22 again, by a rule committed before the first run |
-| W3 | Names and the home folder (5.1), Rust and bash together, by one builder |
+| W2d | Added after the T22 diagnosis: the data-independent-timing mode around every secret-key operation of the core, on Apple silicon, and on arm64 Linux if a primary source confirms that a user program may set it. The earlier state of the thread is put back when the operation returns. The timing harness measures with the mode on and says so, and has an option to measure without it. Then T22 again, by a rule committed before the first run. **Built, reviewed and merged** (`af64a7d`). The switch is our own code, with no new dependency. CI tests the real switch on Apple silicon; on Linux only on an emulated processor (eighth update, U21) |
+| W3 | Names and the home folder (5.1), Rust and bash together, by one builder. **Built, reviewed and merged** (`69876ad`), with the rules listed under 5.1 |
 | W6a | The per-version helper folder (D12), pulled forward from W6: W4b's packaging and W4c's socket name need it |
 | W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19). After W4b and W1b, because `key new` asks the helper |
 | W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code), with the failure rules of 5.4. What CI tests against (plan review, finding 6): the real helper and the real chip of GitHub's Apple silicon macOS 26 machine, which W0 showed can make a chip key. The job prints whether a chip is there and fails when it is not, so the chip tests can never be skipped without anyone seeing it. Where no chip exists (the Intel machine), the stand-in is the same Swift source built with a test-only compile flag that swaps the chip keys for software keys. That build exists only in CI, is never packaged, and a release smoke step shows the packaged helper refuses a software key. Added while writing the brief: the binary does the P-256 step itself against a chip blob, so on a machine with no chip the binary needs a stand-in too. It is a cargo feature of the main crate, off by default; a build without it refuses a helper that says "test keys" and refuses a software key, and the packaging script refuses to pack a binary built with the feature or a helper built with the flag. Packaging for the tarball and Homebrew. The binary hands the helper the variable `__CF_USER_TEXT_ENCODING` when its own environment lacks it (the helper started 1.9 ms faster with it in the spike: 3.7 ms against 5.5 ms). The spike is a working reference. Its code is not for merging |
@@ -1241,9 +1322,9 @@ code. Tests write only to temporary folders, never to a real store, key or keych
 | T6 | The shared age vectors pass, the good ones and the bad ones |
 | T7 | Stores written by fastsecrets open with stock age 1.3.2 and 1.4.0, and files written by them open in fastsecrets |
 | T8 | Recovery: `init`, `recovery init`, `recovery test` on an empty store; a scope this machine cannot read (named, `verify` fails, and a second machine completes it); a scope added later; the cap; an interrupted run; and the exact one-step stock command on env and logins files |
-| T9 | With every old name pointing at trap folders, and a 0.x store, key and state in place, the suite passes and the traps and the 0.x files are byte-for-byte unchanged. A nested `fastsecrets` inside `run` still sees agent mode. With no other marker set, `SECRETS_AGENT=1` alone turns agent mode on, and so does `FASTSECRETS_AGENT=1` alone (D6) |
+| T9 | With every old name pointing at trap folders, and a 0.x store, key and state in place, the suite passes and the traps and the 0.x files are byte-for-byte unchanged. A nested `fastsecrets` inside `run` still sees agent mode. With no other marker set, `SECRETS_AGENT=1` alone turns agent mode on, and so does `FASTSECRETS_AGENT=1` alone (D6). **In place since W3.** What the traps cannot see is a plain read of an old name that changes nothing; T11's search covers that |
 | T10 | The upgrade page's commands, run exactly as printed against a 0.6.0 test store, bring every name across |
-| T11 | No old name and no call to an `age` program is left in the source, helpers, packaging or docs, apart from a short allowed list |
+| T11 | No old name and no call to an `age` program is left in the source, helpers, packaging or docs, apart from a short allowed list. On that list: `SECRETS_AGENT` as a marker (D6), the traps in the tests, and the lines of `scripts/agent-eval.sh` that point the old names at an empty folder |
 | T12 | Keychain names: only in the opt-in system test, on a throwaway keychain. Cleanup removes only `fastsecrets:` items |
 | T13 | 41 file keys write and read. One more stops on write. Mixed chip and file keys are tested on both sides of the byte limit |
 | T14 | An install stopped at any point leaves a working old copy or a working new copy. The binary never runs another version's helpers. `fastsecrets update` run from 0.6.0 completes for the tarball, Homebrew and cargo installs. The 0.6.0 hourly job keeps running without errors after the upgrade, and `sync install` replaces it |
@@ -1454,7 +1535,7 @@ run.
 | U17 | Read time after the Mac sat idle. Only a 2-second rest was measured (3.1, finding 6). It made every chip read 9 to 10 ms slower, 0.6.0's included. Why was not traced, and a longer idle was not measured | T16, which now records reads after a rest |
 | U18 | What a chip key handle that stays loaded does while the screen is locked or the Mac sleeps. The spike's running helper was timed only while hot, on an unlocked Mac | T24, the locked case on the M5. W0 tries it first with the spike's programs, because a bad answer changes 5.9 |
 | U19 | Whether a post-quantum chip read works with nobody at the Mac: from a background job, over SSH, with the screen locked, after sleep and wake. The hourly job reads every scope, so with a chip key as the default this must work. 0.6.0's classic chip read is gated that way; the ML-KEM step through the Swift helper was only ever run from a shell on an unlocked Mac | W0 (the fifth question), then T19 and T24. Needs the owner's yes for a temporary background job, and the owner at the Mac for the lock and the sleep |
-| U21 | The timing of the software ML-KEM unwrap on any processor but the M5: Intel and AMD, which have no data-independent-timing switch a program can set, and arm64 Linux, where W2d sets the mode only if a primary source confirms a user program may. Nothing was measured there. On the M5 the cause of the difference is not pinned either (T22) | T22 on a Linux machine, which needs a machine and the owner's yes. W2d for the mode itself. Until the Linux run exists, the README claims no timing result for those processors |
+| U21 | The timing of the software ML-KEM unwrap on any processor but the M5: Intel and AMD, which have no data-independent-timing switch a program can set, and arm64 Linux. Nothing was measured there. On the M5 the cause of the difference is not pinned either (T22). On arm64 Linux W2d sets the mode where the kernel reports it, and two things about that are not verified: the switch has run on no real Linux processor (GitHub's arm64 Linux machine does not offer the mode; the tests passed on QEMU's emulated one), and that Linux keeps the mode per thread across a task switch was not read from a source | T22 on a Linux machine, which needs a machine and the owner's yes. A run of the core's tests on real arm64 Linux hardware that has the mode, if the owner has such a machine. Until then the README claims no timing result for those processors and says the Linux switch was tested on an emulator only |
 
 ### 10.4 Open (1)
 
