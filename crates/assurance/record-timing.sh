@@ -24,13 +24,21 @@ case "$(uname -s)" in
 esac
 load() { uptime | sed 's/.*load average[s]*: *//'; }
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+# A machine that got only the program and this script has no compiler and no checkout to
+# ask. There the two build facts come from whoever built the program: T22_RUSTC and
+# T22_COMMIT, and T22_BUILT says where and for which target it was built. An empty value
+# stops the script before it writes anything: a header with a blank line reads as complete.
+rustc_v="${T22_RUSTC:-$(rustc --version 2>/dev/null)}"
+commit="${T22_COMMIT:-$(git -C "$here" rev-parse --short HEAD 2>/dev/null)}"
+[ -n "$rustc_v" ] && [ -n "$commit" ] || { echo "record-timing: no compiler version or no commit here; set T22_RUSTC and T22_COMMIT" >&2; exit 2; }
 {
   echo "T22 timing run, fastsecrets-assurance"
   echo "date: $(date -u '+%Y-%m-%d %H:%M UTC')"
   echo "machine: $chip, $cores cores, $(uname -m)"
   echo "os: $os"
-  echo "rustc: $(rustc --version)"
-  echo "harness commit: $(git -C "$here" rev-parse --short HEAD)"
+  echo "rustc: $rustc_v"
+  echo "harness commit: $commit"
+  [ -z "${T22_BUILT:-}" ] || echo "built: $T22_BUILT"
   echo "timing program sha256: $(sha256 "$bin")"
   [ -z "$nomode" ] || echo "option: --no-timing-mode (a comparison run, measured without the timing mode)"
   echo "load average at start (1, 5, 15 min): $(load)"
