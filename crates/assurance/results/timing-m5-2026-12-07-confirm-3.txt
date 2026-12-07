@@ -1,0 +1,29 @@
+T22 timing run, fastsecrets-assurance
+date: 2026-12-07 09:24 UTC
+machine: Apple M5 Pro, 18 cores, arm64
+os: macOS 27.2.1 (26B131)
+rustc: rustc 1.97.1 (8bab26f4f 2026-07-14)
+harness commit: 72a7133
+load average at start (1, 5, 15 min): 5.27 5.77 6.42
+
+== positive control
+build profile: release
+measurements kept per comparison: 100000 (warm-up discarded: 10000, batch: 10000, crops: 100)
+threshold: max |t| < 4.5 (dudect reading, needs at least 1000000 measurements)
+mode: positive control (early-exit byte compare, must be detected)
+control: fixed vs random, leaky compare: class0 50154 class1 49846 | raw t = 1068.133 | max |t| = 3052.856 (crop 34) | AT OR ABOVE THRESHOLD
+elapsed: 1.5 s
+control verdict: leak seen, harness works
+control exit: 0
+
+== recorded run
+build profile: release
+measurements kept per comparison: 1000000 (warm-up discarded: 10000, batch: 10000, crops: 100)
+threshold: max |t| < 4.5 (dudect reading, needs at least 1000000 measurements)
+mode: ml-kem 0.3.4 ML-KEM-768 decapsulation
+(a) fixed valid vs random valid: class0 500184 class1 499816 | raw t = 0.663 | max |t| = 2.099 (crop 15) | below threshold
+(b) valid vs mutated (implicit rejection): class0 499851 class1 500149 | raw t = -0.075 | max |t| = 1.780 (crop 16) | below threshold
+elapsed: 134.5 s
+verdict: PASS
+exit: 0
+load average at end (1, 5, 15 min): 10.07 7.37 6.94

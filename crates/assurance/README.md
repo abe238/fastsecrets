@@ -1,0 +1,47 @@
+# fastsecrets-assurance
+
+Release gates for the post-quantum code fastsecrets 1.0.0 reads with: the `ml-kem` crate
+0.3.4 that `age` 0.13.0 uses for ML-KEM-768. That crate has had no outside audit, so these
+tests check it from the outside (plan section 2.8, decision D18, tests T20 to T22).
+
+This folder is a workspace of its own with its own `Cargo.lock`, so the C build of
+`aws-lc-rs` never enters the main build. It is not published.
+
+## Commands
+
+Run from the repository root. `aws-lc-rs` builds C code, so a C compiler must be present.
+
+```sh
+# Pin check, known answers, cross-check, swap-check evidence
+cargo test --locked --manifest-path crates/assurance/Cargo.toml -- --nocapture
+
+# Timing (T22): build in release, run the positive control, then the real run
+cargo build --locked --release --manifest-path crates/assurance/Cargo.toml --bin timing
+crates/assurance/target/release/timing --control
+crates/assurance/target/release/timing
+```
+
+The timing run takes a few minutes on an Apple M5 Pro. It exits 0 below the threshold, 1 at
+or above it, 2 on bad usage and 3 if its deadline (`--deadline-secs`, default 3600) passes
+first. Run nothing else heavy at the same time. Record a run with
+`crates/assurance/record-timing.sh results/timing-<machine>-<date>.txt`, which writes the
+date, chip, OS version, rustc version and commit at the top and runs the control first.
+`results/PROTOCOL.md` holds the rule for reading a series of runs. It was written after the
+first recorded run did not pass, and before any other run.
+
+## What each test proves, and what it does not
+
+| Test | Proves | Does not prove |
+|---|---|---|
+| `tests/pin.rs` | This crate's lock and the root `Cargo.lock` name the same `ml-kem` 0.3.4 (same checksum) and the same versions and checksums of the crates its math runs through (`module-lattice`, `hybrid-array`, `sha3`, `keccak`, `ctutils` and the rest of `PINNED_CRATES` in `src/lib.rs`). If the reader's pin moves and this one does not, it goes red. The features match the reader's build (`zeroize`, `hazmat`) by hand, not by test | That the root build compiles those crates with the same flags or profile |
+| `tests/known_answers.rs` (T20) | The pinned `ml-kem` gives the exact NIST ACVP and Wycheproof answers for ML-KEM-768: key generation from a seed, encapsulation with fixed randomness, decapsulation (including implicit rejection), and the FIPS 203 input checks on both key forms. Every case runs or is skipped with a printed reason, and each file must run the stated number of cases. Each vector file's SHA-256 is checked first | Anything about ML-KEM-512 or 1024, X-Wing, HPKE or the age stanza format. Fixed vectors cannot cover every input |
+| `tests/cross_check.rs` (T21, ML-KEM half) | On 1,000 random keys each way, `ml-kem` and `aws-lc-rs` (AWS-LC's C code) agree: one makes the key, the other wraps, the first unwraps. With the same key on both sides, a ciphertext with one bit flipped gives the same implicit-rejection secret on both, and it is not the real secret | That the two share no common mistake in the standard itself. The round trip with stock Go age (the other half of T21) is not here |
+| `aws_lc_refuses_the_seed_form` | The evidence for `SWAP-CHECK.md`: `aws-lc-rs` takes the 2400-byte expanded key, not the 64-byte seed | - |
+| `src/bin/timing.rs` (T22) | A passing run (max \|t\| < 4.5 over 1,000,000 measurements per comparison, dudect style) means that, with one fixed key, decapsulation time shows no detectable dependence on (a) which valid ciphertext it gets and (b) whether the ciphertext is valid or takes implicit rejection. `--control` shows the harness does see a leak in a deliberately early-exit compare. The recorded run of 2026-12-07 did not pass: (a) max \|t\| = 4.618, (b) 2.840. The confirmation series of the same day failed too: at 10,000,000 measurements (a) reached 6.359 while (b) stayed at 1.961. T22 on the M5 is a failure until the diagnosis in `results/SUMMARY-m5-2026-12-07.md` is done | Constant time in general. It is a statistical test on one machine, one build and one compiler; a leak smaller than the timer's noise, or one in another code path (key generation, encapsulation) or on other hardware, can pass. The dudect second-order test is not run |
+
+## Files
+
+- `vectors/`: the upstream vector files, unchanged, and `SOURCES.md` (URL, commit, size,
+  SHA-256 of each).
+- `SWAP-CHECK.md`: whether `aws-lc-rs` could be a second backend for age post-quantum keys.
+- `results/`: recorded timing runs.
