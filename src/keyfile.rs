@@ -36,16 +36,12 @@ pub fn parse(bytes: &[u8]) -> Result<pq::FileKey, String> {
 
 /// A clearer reason than the core's for a key file that holds something other than one
 /// post-quantum file key. None when the core's own reason is the best one (a damaged
-/// post-quantum key, a line that is no key at all, no key). Lines are read as the core
-/// reads them: split on newlines, trimmed, `#` comments and blank lines skipped.
+/// post-quantum key, a line that is no key at all, no key). Lines are read by the core's
+/// own line reader (`pq::key_file_lines`), so the two can never count lines differently.
 fn clearer(bytes: &[u8]) -> Option<String> {
     let mut first: Option<(usize, &str)> = None;
-    for (i, raw) in bytes.split(|&b| b == b'\n').enumerate() {
-        let n = i + 1;
-        let line = std::str::from_utf8(raw).ok()?.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
+    for (n, raw) in pq::key_file_lines(bytes) {
+        let line = std::str::from_utf8(raw).ok()?;
         let is_key = ["AGE-SECRET-KEY-", "AGE-PLUGIN-SE-1"].iter().any(|p| line.starts_with(p));
         if !is_key {
             return None;
@@ -111,6 +107,12 @@ mod tests {
             assert!(e.contains(want), "{what}: {e}");
             assert!(!e.contains("SECRET-KEY") && !e.contains("PLUGIN") && !e.contains("MADEUP"), "{what}: file text in the reason");
         }
+        // Lines are read as the core reads them: a comment may hold any bytes, and a space
+        // before a key makes the line no key at all.
+        let e = parse(&[&b"# Jos\xe9\n"[..], classic.as_bytes(), &b"\n"[..]].concat()).unwrap_err();
+        assert!(e.contains("line 2: a classic key"), "{e}");
+        let e = parse(format!(" {classic}\n").as_bytes()).unwrap_err();
+        assert!(e.contains("line 1: not a post-quantum file key"), "{e}");
         // Over 16 MiB: refused before parsing, even when it holds a good key.
         let mut big = format!("{key}\n").into_bytes();
         big.resize(MAX_KEY_FILE + 1, b'\n');

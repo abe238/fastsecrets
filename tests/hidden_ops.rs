@@ -195,6 +195,15 @@ fn decrypt_result_codes() {
         assert_eq!((code(&o), o.stdout.len(), err.lines().count()), (want, 0, 1), "{}: {err}", f.display());
         assert!(err.contains(why), "{err}");
     }
+    // A 1 MB file cut inside its payload: nothing is written before the whole file has
+    // checked out (plan 5.4), so standard output stays empty.
+    let big: Vec<u8> = (0..1_000_000u32).map(|i| b'a' + (i % 26) as u8).collect();
+    let whole = common::encrypt(&s.recipient, &big);
+    let cut = dir.join("cut.age");
+    std::fs::write(&cut, &whole[..whole.len() - 100_000]).unwrap();
+    let o = dec(&cut);
+    assert_eq!((code(&o), o.stdout.len()), (1, 0), "a file cut inside its payload");
+    assert!(String::from_utf8_lossy(&o.stderr).contains("the payload does not check out"));
     // A key file the reader refuses: 1, before the file is looked at.
     std::fs::write(s.key(), fixture("x25519-test.identity")).unwrap();
     let o = dec(&mine);

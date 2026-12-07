@@ -359,6 +359,9 @@ fn recipients_file() {
     }
     // Not UTF-8: named, nothing shown.
     assert_eq!(parse_recipients(b"\xff\xfe\n").unwrap_err(), "line 1: not text");
+    // A comment may hold any bytes, as with stock age: it is skipped before the text check.
+    let r = parse_recipients(&[&b"# Jos\xe9\n \t# \xff\n"[..], a.as_bytes(), &b"\n"[..]].concat()).unwrap();
+    assert_eq!(r.len(), 1);
 }
 
 /// Keys: a new key is in the standard format and reads back; key text never appears in
@@ -396,6 +399,30 @@ fn keys() {
         let e = parse_key_file(file.as_bytes()).unwrap_err();
         assert!(e.contains(want), "{what}: {e}");
         assert!(!e.contains("SECRET-KEY") && !e.contains("PLUGIN-SE"), "{what}: key text in the error");
+    }
+
+    // The line rules, row for row what stock age 1.3.2 and 1.4.0 do with the same key file
+    // (what comes before the key, what comes after it, whether the file reads).
+    let rows: [(&str, &[u8], &[u8], bool); 12] = [
+        ("the key and a newline", b"", b"\n", true),
+        ("CRLF line ends", b"# c\r\n\r\n", b"\r\n", true),
+        ("no newline at the end", b"", b"", true),
+        ("a comment that is not UTF-8", b"# Jos\xe9\n", b"\n", true),
+        ("a NUL byte in a comment", b"# a\x00b\n", b"\n", true),
+        ("a space after the key", b"", b" \n", false),
+        ("a tab after the key", b"", b"\t\n", false),
+        ("a space before the key", b" ", b"\n", false),
+        ("a line of spaces", b"", b"\n   \n", false),
+        ("a space before a comment", b" # c\n", b"\n", false),
+        ("a byte-order mark", b"\xef\xbb\xbf", b"\n", false),
+        ("two carriage returns", b"", b"\r\r\n", false),
+    ];
+    for (what, before, after, reads) in rows {
+        let got = parse_key_file(&[before, secret.as_bytes(), after].concat());
+        assert_eq!(got.is_ok(), reads, "{what}");
+        if let Err(e) = got {
+            assert!(!e.contains("SECRET-KEY"), "{what}: key text in the error");
+        }
     }
 }
 

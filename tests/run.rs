@@ -203,9 +203,10 @@ fn nothing_runs_with_half_of_what_it_asked_for() {
 }
 
 /// T3 at reader level: a store file the policy refuses, next to the good scopes, stops
-/// `run` before the command starts (a command that would leave a marker file), cold and
-/// (macOS) warm from a valid index; every requested name is reported, nothing is logged
-/// as an access and no index is written.
+/// `run` before the command starts (a command that would leave a marker file): with the
+/// index of the clean store still in place (macOS), which the new file makes stale, and
+/// with no index. Every requested name is reported, nothing is logged as an access and
+/// no index is written.
 #[test]
 fn a_file_the_policy_refuses_stops_run_before_the_command_starts() {
     for (what, bad, why) in common::bad_files() {
@@ -219,9 +220,10 @@ fn a_file_the_policy_refuses_stops_run_before_the_command_starts() {
         assert!(ran.exists(), "{what}: control");
         std::fs::remove_file(&ran).unwrap();
         let index_before = read(&idx);
+        assert_eq!(!index_before.is_empty(), cfg!(target_os = "macos"), "{what}: the control wrote an index");
         std::fs::write(s.store().join("bad.env.age"), &bad).unwrap();
-        for pass in ["warm", "cold"] {
-            if pass == "cold" {
+        for pass in ["stale index", "no index"] {
+            if pass == "no index" {
                 let _ = std::fs::remove_file(&idx);
             }
             for names in [&["ALPHA"][..], &["ALPHA", "--mask", "G=GAMMA"], &["--fd", "3", "BETA"]] {
@@ -233,7 +235,7 @@ fn a_file_the_policy_refuses_stops_run_before_the_command_starts() {
                 assert_eq!(err.lines().count(), reported, "{what} {pass}: {}", show(&o.stderr));
                 assert!(err.lines().all(|l| l.contains("not read: scope bad: ") && l.contains(why)), "{what}: {}", show(&o.stderr));
             }
-            if pass == "warm" {
+            if pass == "stale index" {
                 assert!(read(&idx) == index_before, "{what}: the index changed");
             } else {
                 assert!(!idx.exists(), "{what}: an index was written");

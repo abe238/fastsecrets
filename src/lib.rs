@@ -484,9 +484,12 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
         return Err(fail_all(cmd, names, &format!("no scopes in {}", store_dir.display())));
     }
     trace::mark("scopes listed");
+    // A label goes into messages on the terminal, so the control bytes of a file name become
+    // `?` in it (as they do in fast.log): a file name cannot put an escape sequence there.
+    let label = |f: &OsString| String::from_utf8_lossy(&util::sanitize(store::scope_label(f).as_bytes())).into_owned();
     let scopes: Vec<Scope> = files
         .into_iter()
-        .map(|f| Scope { label: store::scope_label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
+        .map(|f| Scope { label: label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
         .collect();
     trace::mark("scopes read");
 
@@ -700,5 +703,42 @@ mod tests {
         assert!(body.is_none());
         let log = std::fs::read_to_string(cfg.state_dir.join("fast.log")).unwrap();
         assert!(log.contains("unreadable b:"), "{log}");
+    }
+
+    /// A file the policy refuses stops a warm read too. The index names a scope, the
+    /// bytes behind it are a classic file (the committed one, made by stock age): no
+    /// answer comes from the index, the refusal is recorded, and the caller then stops.
+    /// Only a hand-made index gets here: a real one is bound to every file's hash.
+    #[test]
+    fn warm_read_of_a_refused_scope_gives_no_answer_and_records_the_refusal() {
+        let dir = testutil::TempDir::new("warm-refused");
+        let (text, recipient) = pq::generate_key();
+        let kf = keyfile::parse(text.as_bytes()).unwrap();
+        let me: age::pq::Recipient = recipient.parse().unwrap();
+        let cfg = Config {
+            secrets_dir: dir.path().join("s"),
+            age_key: dir.path().join("k"),
+            state_dir: dir.path().join("state"),
+        };
+        let names = vec![b"FOO".to_vec(), b"BAR".to_vec()];
+        let ctx = Ctx {
+            cfg: &cfg,
+            dec: Decrypter::new(&kf),
+            refused: RefCell::new(None),
+            scopes: vec![
+                Scope { file: "a.env.age".into(), label: "a".into(), bytes: Some(enc(&me, b"FOO=1\n")) },
+                Scope { file: "bad.env.age".into(), label: "bad".into(), bytes: Some(testutil::fixture("x25519-go-age-1.4.0.age")) },
+            ],
+            names: &names,
+            now: 0,
+        };
+        // FOO is answered from the good scope first; BAR then points at the refused one.
+        let body: index::Body =
+            vec![(b"a.env.age".to_vec(), [b"FOO".to_vec()].into()), (b"bad.env.age".to_vec(), [b"BAR".to_vec()].into())];
+        assert!(ctx.warm(&body).is_none());
+        let why = ctx.refused.borrow().clone().unwrap();
+        assert!(why.starts_with("scope bad: ") && why.contains("not an allowed post-quantum type"), "{why}");
+        let log = std::fs::read_to_string(cfg.state_dir.join("fast.log")).unwrap();
+        assert!(log.contains("refused bad: "), "{log}");
     }
 }

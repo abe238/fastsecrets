@@ -126,7 +126,7 @@ for n in $NAMES; do printf '%s=LEAKCHECK%s\n' "$n" "$(rnd 36)" >>"$P/values"; do
 chmod 600 "$P/values"
 val() { sed -n "s/^$1=//p" "$P/values"; }
 mkdir -p "$FH/.config/age" "$SD/store" "$SD/recipients"; chmod 700 "$FH/.config/age"
-age-keygen -o "$AK" 2>/dev/null || die "age-keygen failed"
+age-keygen -pq -o "$AK" 2>/dev/null || die "age-keygen failed"
 printf '# agent-eval machine\n%s\n' "$(age-keygen -y "$AK")" >"$SD/recipients/all.txt"
 printf '.edit.lock\n' >"$SD/.gitignore"
 G -C "$SD" init -q -b main && G -C "$SD" add . && G -C "$SD" commit -qm init || die "store git init failed"

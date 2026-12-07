@@ -185,6 +185,10 @@ pub fn parse_recipients(text: &[u8]) -> Result<Recipients, String> {
     let mut out: Vec<(Recipient, String, usize)> = Vec::new();
     for (i, raw) in text.split(|&b| b == b'\n').enumerate() {
         let n = i + 1;
+        // A comment may hold any bytes, as with stock age: it is skipped before the text check.
+        if raw.trim_ascii_start().starts_with(b"#") {
+            continue;
+        }
         let line = std::str::from_utf8(raw).map_err(|_| format!("line {n}: not text"))?.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -315,7 +319,7 @@ pub fn decrypt(file: &[u8], identities: &[&dyn age::Identity]) -> Opened {
     let mut buf = Zeroizing::new(Vec::with_capacity(bin.len()));
     match reader.read_to_end(&mut buf) {
         Ok(_) => Opened::Plain(buf),
-        Err(_) => Opened::Error("the payload does not check out".into()),
+        Err(_) => Opened::Error("the payload does not check out"),
     }
 }
 
@@ -359,23 +363,33 @@ pub fn generate_key() -> (Zeroizing<String>, String) {
     (text, recipient)
 }
 
+/// The lines of a key file that are neither comments nor blank, with their 1-based line
+/// numbers, read as stock age reads a key file (checked against age 1.3.2 and 1.4.0):
+/// a line ends at `\n`, one `\r` before it is dropped, and a line that is empty or starts
+/// with `#` is skipped, whatever bytes the comment holds. Nothing is trimmed: a space
+/// before or after a key, a line of spaces and a byte-order mark are lines that hold no key.
+pub fn key_file_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
+    text.split(|&b| b == b'\n').enumerate().filter_map(|(i, raw)| {
+        let line = raw.strip_suffix(b"\r").unwrap_or(raw);
+        (!line.is_empty() && !line.starts_with(b"#")).then_some((i + 1, line))
+    })
+}
+
 /// Reads a key file that holds one post-quantum file key (comments and blank lines
-/// allowed). Errors name the line, never its content.
+/// allowed, see `key_file_lines`). Errors name the line, never its content.
 pub fn parse_key_file(text: &[u8]) -> Result<FileKey, String> {
     let mut found = None;
-    for (i, raw) in text.split(|&b| b == b'\n').enumerate() {
-        let n = i + 1;
-        let line = std::str::from_utf8(raw).map_err(|_| format!("line {n}: not text"))?.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
+    for (n, line) in key_file_lines(text) {
         if found.is_some() {
             return Err(format!("line {n}: a second key; a key file holds one post-quantum file key"));
         }
-        if !line.starts_with("AGE-SECRET-KEY-PQ-1") {
-            return Err(format!("line {n}: not a post-quantum file key"));
-        }
-        let id: age::pq::Identity = line.parse().map_err(|_| format!("line {n}: a damaged post-quantum file key"))?;
+        // A key is printable ASCII from its first byte to its last: any other byte in the
+        // line (a space, a tab, a second `\r`) makes it no key, whatever the parser allows.
+        let key = std::str::from_utf8(line)
+            .ok()
+            .filter(|l| l.starts_with("AGE-SECRET-KEY-PQ-1") && l.bytes().all(|b| b.is_ascii_graphic()))
+            .ok_or_else(|| format!("line {n}: not a post-quantum file key"))?;
+        let id: age::pq::Identity = key.parse().map_err(|_| format!("line {n}: a damaged post-quantum file key"))?;
         found = Some(id);
     }
     let identity = found.ok_or("no key in the key file")?;

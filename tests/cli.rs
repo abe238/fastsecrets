@@ -482,11 +482,12 @@ fn the_key_is_checked_before_the_store() {
 
 /// T3 at reader level: each file the policy refuses, next to a good post-quantum scope,
 /// stops `get` of a name in the good scope: exit 1, nothing printed, every requested name
-/// reported with the scope and the reason, no index written. Cold, and (macOS) warm:
-/// with a valid index from the clean store already in place, adding the bad file still
-/// refuses and the index is left as it was.
+/// reported with the scope and the reason, no index written. Twice: with the index of the
+/// clean store still in place (macOS), which the new file makes stale, so it is not
+/// trusted, every file is checked again and the index is left as it was; and with no
+/// index. (A warm read that meets a refused file: the unit test in src/lib.rs.)
 #[test]
-fn a_file_the_policy_refuses_stops_get_cold_and_warm() {
+fn a_file_the_policy_refuses_stops_get_with_a_stale_index_and_with_none() {
     for (what, bad, why) in common::bad_files() {
         let s = Sandbox::new("refuse");
         s.scope("good.env.age", b"GOOD=g-dummy-1\n");
@@ -495,8 +496,8 @@ fn a_file_the_policy_refuses_stops_get_cold_and_warm() {
         let index_before = read(&idx);
         assert_eq!(!index_before.is_empty(), cfg!(target_os = "macos"), "{what}");
         std::fs::write(s.store().join("bad.env.age"), &bad).unwrap();
-        for pass in ["warm", "cold"] {
-            if pass == "cold" {
+        for pass in ["stale index", "no index"] {
+            if pass == "no index" {
                 let _ = std::fs::remove_file(&idx);
             }
             for names in [&["GOOD"][..], &["GOOD", "NOPE"]] {
@@ -512,7 +513,7 @@ fn a_file_the_policy_refuses_stops_get_cold_and_warm() {
                 }
                 assert!(!err.contains("g-dummy"), "{what}: a value in the message");
             }
-            if pass == "warm" {
+            if pass == "stale index" {
                 assert!(read(&idx) == index_before, "{what}: the index changed");
             } else {
                 assert!(!idx.exists(), "{what}: an index was written");
@@ -531,6 +532,20 @@ fn a_file_the_policy_refuses_stops_get_cold_and_warm() {
         std::fs::remove_file(s.store().join("bad.env.age")).unwrap();
         assert_eq!(s.get(&["GOOD"]).stdout, b"g-dummy-1", "{what}: after removing it");
     }
+}
+
+/// The name of a refused file goes into the message with its control bytes replaced: a
+/// file name cannot put an escape sequence on the terminal.
+#[test]
+fn a_refused_file_name_is_shown_without_its_control_bytes() {
+    let s = Sandbox::new("esc");
+    s.scope("good.env.age", b"GOOD=g-dummy-1\n");
+    std::fs::write(s.store().join("b\x1b[31m.env.age"), fixture("x25519-go-age-1.4.0.age")).unwrap();
+    let o = s.get(&["GOOD"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!((code(&o), o.stdout.len()), (1, 0), "{err}");
+    assert!(!o.stderr.contains(&0x1b), "an escape byte on stderr");
+    assert!(err.contains("'GOOD': not read: scope b?[31m: entry type \"X25519\""), "{err}");
 }
 
 /// an armored scope with a blank line before the BEGIN line
@@ -612,7 +627,7 @@ fn corrupt_or_truncated_scope_prints_nothing() {
 
 /// A large file that is not an age file next to a good scope: skipped like any
 /// unreadable scope, and the good scope still answers. (An age header past the size
-/// limit is a policy refusal now: `a_file_the_policy_refuses_stops_get_cold_and_warm`.)
+/// limit is a policy refusal now: `a_file_the_policy_refuses_stops_get_with_a_stale_index_and_with_none`.)
 #[test]
 fn a_large_junk_scope_is_skipped() {
     let s = Sandbox::new("bigjunk");
