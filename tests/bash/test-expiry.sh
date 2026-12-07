@@ -14,10 +14,11 @@ rc "a zero duration is a usage error" 2 bash -c "printf 'x' | '$FS' set T2 --sco
 printf 'temp-2' | S set TEMP --scope mac >/dev/null 2>&1
 hasnt "setting again without --ttl removes the limit" "$(plain mac)" "#@expires TEMP"
 
-# A limit that has already passed (2 seconds).
-printf 'gone-soon' | S set SHORT --scope mac --ttl 2s >/dev/null 2>&1
+# A limit that passes during the test. 8 seconds, not 2: on a slow CI machine the set and
+# the first get together took longer than 2 seconds, and the value had already expired.
+printf 'gone-soon' | S set SHORT --scope mac --ttl 8s >/dev/null 2>&1
 eq "served inside the limit" "$(S get SHORT)" "gone-soon"
-sleep 3
+sleep 9
 no "refused after the limit" S get SHORT
 has "and it says it expired" "$(S get SHORT 2>&1)" "expired at"
 eq "an expired get prints nothing" "$(S get SHORT 2>/dev/null)" ""
@@ -45,9 +46,10 @@ hasnt "no orphan limit line" "$(plain all)" "#@expires KEEPME"
 
 # The other machine honors the limit too.
 mk_server
-printf 'shared-temp' | S set STEMP --scope all --ttl 2s >/dev/null 2>&1
+# 12 seconds: a set, a load on the other machine and a get must all fit inside the limit.
+printf 'shared-temp' | S set STEMP --scope all --ttl 12s >/dev/null 2>&1
 as_server "$FS" load >/dev/null 2>&1
 eq "the server serves it inside the limit" "$(as_server "$FS" get STEMP)" "shared-temp"
-sleep 3
+sleep 13
 no "and refuses it after, with no further sync" as_server "$FS" get STEMP
 finish
