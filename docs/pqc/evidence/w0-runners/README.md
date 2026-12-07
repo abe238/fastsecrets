@@ -26,7 +26,10 @@ images. Output: `probe-run.txt`.
 | `macos-15` (Apple silicon) | macOS 15.8.2 | both builds start and answer "no, macOS older than 26" |
 | `macos-15-intel` | macOS 15.7.9 | both builds start and answer "no, macOS older than 26" |
 
-Both builds report `minos 14.0` and `sdk 26.5` for both halves of the file.
+The build on Apple silicon reports `minos 14.0` and `sdk 26.5` for both halves of the file.
+The Intel build's log shows those values for the Intel half only, because `otool` printed
+one half there. Its Apple silicon half was compiled with the same macOS 14 target and did
+start on the macOS 15 Apple silicon machine.
 
 What this settles:
 

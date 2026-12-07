@@ -51,9 +51,10 @@ proof that it will not offer a candidate, and they were shown by different means
    (`public-latest.txt`). The scratch repository is private, so its own web address could
    not be read without signing in, and that one link is shown on another project's
    repository.
-2. **What the updater does with each answer.** The released 0.6.0 `fastsecrets-update
-   --check`, unchanged, was run with a stand-in for curl that plays GitHub's answer
-   (`updater-leg.sh`, `curl-stand-in.sh`, results in `updater-leg.txt`):
+2. **What the updater does with each answer.** The `fastsecrets-update` script as it is in
+   this repository at tag `v0.6.0`, unchanged, was run with `--check` and a stand-in for
+   curl that plays GitHub's answer (`updater-leg.sh`, `curl-stand-in.sh`, results in
+   `updater-leg.txt`). An installed 0.6.0 was not used:
 
 | GitHub's answer | Updater | Exit |
 |---|---|---|
@@ -76,6 +77,10 @@ keeps a candidate away from 0.6.0 users.
 - When the tap step fails, the crates.io job does not run (run C). That order was already in
   the workflow. A failed tap update at 1.0.0 therefore also holds back crates.io until the
   job is run again.
+- In run C the GitHub release was public and "latest" before the tap step ran and failed. A
+  candidate tag exercises neither the tap nor crates.io, so the first real use of both is
+  the 1.0.0 tag itself. The tap token must be checked before the release is created (a
+  step in the workflow or in the checklist). This is open and belongs to the release step.
 
 ## Not shown
 
