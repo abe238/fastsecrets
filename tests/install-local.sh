@@ -243,6 +243,38 @@ grep -q "another install or update ran in this prefix at the same time; run the 
 [ "$(folders "$W/both")" = "0.0.2 0.0.3 $VER " ] && ok || bad "race: folders: $(folders "$W/both")"
 echo "install-local: ran two installs at once ($VER, then 0.0.3 right after our switch): exit nonzero, folders now $(folders "$W/both")"
 
+# A temp folder where no program may run (/tmp mounted noexec, which needs root to make): a
+# stand-in tar does the real unpack, then takes the execute bits off the unpacked binary, so
+# it cannot be asked its version there. install.sh asks a copy next to <prefix>/bin instead.
+REAL_TAR="$(command -v tar)"; mkdir -p "$W/noexec"
+cat >"$W/noexec/tar" <<X
+#!/bin/sh
+"$REAL_TAR" "\$@" || exit \$?
+d=""; prev=""
+for a in "\$@"; do [ "\$prev" = -C ] && d="\$a"; prev="\$a"; done
+if [ -n "\$d" ]; then for b in "\$d"/fastsecrets-*/bin/fastsecrets; do [ -f "\$b" ] && chmod a-x "\$b" && : >"$W/noexec.ran"; done; fi
+X
+chmod 755 "$W/noexec/tar"
+ninst() { "${E[@]}" PATH="$W/noexec:$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$1" "$SH" "$R/install.sh" --prefix "$2"; }
+asks() { find "$1/bin" -name 'fastsecrets.ask.*' 2>/dev/null; }
+X1="$W/nx"; X2="$W/nx-ref"
+inst "$W/rel-0.0.2" "$X1" 2>/dev/null && inst "$W/rel-0.0.2" "$X2" 2>/dev/null || bad "noexec: test setup"
+ninst "$W/rel" "$X1" 2>"$W/nx.err" && ok || bad "noexec: a matching release was refused: $(tail -1 "$W/nx.err")"
+inst "$W/rel" "$X2" 2>/dev/null || bad "noexec: test setup: the same install without the stand-in"
+[ -e "$W/noexec.ran" ] && ok || bad "noexec: the stand-in tar did not run"
+[ "$("${E[@]}" "$X1/bin/fastsecrets" version 2>/dev/null)" = "fastsecrets $VER" ] && ok || bad "noexec: the installed binary does not answer"
+[ "$(folders "$X1")" = "$(folders "$X2")" ] && ok || bad "noexec: folders $(folders "$X1"), without the stand-in $(folders "$X2")"
+[ -z "$(asks "$X1")" ] && ok || bad "noexec: a copy was left: $(asks "$X1")"
+# The mismatched release through the same stand-in: still refused before anything is written.
+rm -f "$W/noexec.ran"; before="$(snap "$X1")"
+if ninst "$W/rel-mismatch" "$X1" 2>"$W/nx.err"; then bad "noexec: a binary of another version than its folder was installed"; else ok; fi
+[ -e "$W/noexec.ran" ] && ok || bad "noexec: the stand-in tar did not run for the mismatch"
+grep -q "reports version '9.9.9' but its helper folder is 0.0.4; nothing installed" "$W/nx.err" && ok || bad "noexec: mismatch: another reason: $(tail -1 "$W/nx.err")"
+[ ! -e "$X1/libexec/fastsecrets/0.0.4" ] && ok || bad "noexec: mismatch: folder 0.0.4 was written"
+[ "$before" = "$(snap "$X1")" ] && ok || bad "noexec: mismatch: the prefix changed"
+[ -z "$(asks "$X1")" ] && ok || bad "noexec: mismatch: a copy was left: $(asks "$X1")"
+echo "install-local: ran a temp folder with no execute (stand-in tar): $VER installed, folders $(folders "$X1"); 9.9.9 in 0.0.4 refused, prefix unchanged"
+
 # An old-layout tarball (up to 0.6.x) installs flat, exactly as the installer of 0.6.0 does.
 mkrel "$W/rel-flat" flat
 inst "$W/rel-flat" "$W/flat" 2>"$W/flat.err" && ok || bad "an old-layout install failed: $(tail -1 "$W/flat.err")"

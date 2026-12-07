@@ -79,7 +79,8 @@ command -v tar >/dev/null 2>&1 || die "needs tar"
 
 # ---- download and check ----
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/fastsecrets-install.XXXXXX")" || die "cannot make a temp folder"
-trap 'rm -rf "$tmp"' EXIT
+askf=""
+trap 'rm -rf "$tmp"; [ -z "$askf" ] || rm -f "$askf"' EXIT
 trap 'exit 130' INT TERM HUP
 say "downloading $asset ($version)"
 fetch "$base/$asset" "$tmp/$asset" || die "download failed: $base/$asset"
@@ -138,6 +139,16 @@ ask_version() {
 # other version would leave every helper command broken. Checked before anything is written.
 if [ -n "$v" ]; then
   got="$(ask_version "$src/bin/fastsecrets")"
+  if [ -z "$got" ]; then
+    # A temp folder that allows no programs to run (/tmp mounted noexec): ask a copy placed
+    # next to where the binary goes. The copy never has the binary's final name, so nothing
+    # running is touched; it is removed on every path (and by the EXIT trap). On a refusal
+    # the only thing this can leave behind is an empty bin folder in a fresh prefix.
+    mkdir -p "$prefix/bin" || die "cannot create $prefix/bin and $prefix/libexec/fastsecrets/$v (pick a --prefix you can write to)"
+    askf="$prefix/bin/fastsecrets.ask.$$"
+    if cp "$src/bin/fastsecrets" "$askf" && chmod 755 "$askf"; then got="$(ask_version "$askf")"; fi
+    rm -f "$askf"; askf=""
+  fi
   [ "$got" = "$v" ] || die "the binary in $asset reports version '${got:-none, it did not run}' but its helper folder is $v; nothing installed"
 fi
 
