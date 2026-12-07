@@ -158,6 +158,63 @@ Eighth update, same day. Six things, the bad ones first:
    by the rule in `crates/assurance/results/RERUN.md` on the assurance branch, committed
    (`6c96f19`) before the first run.
 
+Ninth update, same day. Seven things, the bad ones first:
+
+0. **This update states no T22 result, on purpose.** The series with the timing mode on
+   ran on the M5, and a Linux series ran on the owner's Linux server (a hosted virtual
+   machine, with the owner's yes: one core for at most two hours, made-up keys, one
+   temporary folder, nothing installed). Both are written up, each read by a rule committed
+   before its first run, on the assurance branch. That branch's new commits are held on
+   the owner's Mac and are not pushed: the owner decided (answer 1A below) that new timing
+   results stay local until the Linux files are in, and then decides whether they are
+   published. The owner has the results. T22 stays a release blocker in this plan until
+   the owner's decision lets the result be stated here.
+1. **A regression I caused in W6a, caught before the merge.** In the second fix round I
+   asked the installer to run the unpacked binary and compare its version with its helper
+   folder before anything is written. The binary was run from the temporary folder, and on
+   a Linux machine whose `/tmp` allows no programs to run (a common hardening) the install
+   would have stopped. It worked before that round. Fixed in a third round: when the
+   temporary folder gives no answer, a copy next to the target is asked and removed.
+2. **A test that failed about once in 32 runs** had been in the merged tree since W2c: it
+   damaged a random key by setting its last character to `x`, and about one key in 32 ends
+   in `x` already. Seen once, fixed (`4245d25`), and the W4b brief carries the rule that a
+   damaged case built from random data must make a change that cannot be a no-op.
+3. **A review of my own commits on the merged tree** (the follow-up `86555d3` and the
+   timing record scripts; one reviewer). One finding lets something through that should
+   not pass: on a machine with no perl, the bash side of `run` let a variable of this tool
+   whose name no shell can unset reach the command under bash 5 (bash 3.2 refused). Shown
+   under bash 5.3 with the old code, fixed with a second look through `env` and `awk`
+   (`4245d25`, merged as `0952dad`). The price, stated in the code: with no perl, another
+   program's variable whose value holds a line that starts with this tool's prefix also
+   stops the run. Two findings about the record scripts are fixed on the assurance branch.
+   One is dropped with its reason: a marker that the emulator ran is not needed, because
+   the step's own checks can pass only on a processor that has the mode, and GitHub's
+   machine has none. One waits for W8: which other code runs under the timing mode.
+4. **W6a is built, reviewed and merged** (commits `eafde84`, `d50d4b2`, `ca10f00`,
+   `a09957d`; merge `9b4241c`; CI green on 12 jobs, the install test 83 of 83 on all six
+   test machines with nothing skipped). One independent review, 11 findings, none
+   blocking. The rules, all mine (6.1, row W6a): which old folder the installer keeps; the
+   binary must be the version of its folder; two installs at once; what the installer
+   does as root; the updater refuses to run from a source checkout.
+5. **The owner answered five questions** ("1A 2Y 3Y 4Y 5N", their own words, 2026-12-07).
+   1A: the branches stay as they are and new timing results stay local (item 0). 2Y: the
+   Linux series on the owner's server, on the terms in item 0. 3Y: the chip read with
+   nobody at the Mac may be tested when the chip code exists: a throwaway chip key whose
+   handle sits in a temporary file for a few seconds, one read from a temporary background
+   job that removes itself, and one over SSH if Remote Login is already on; the file is
+   deleted afterwards. The locked-screen and after-sleep tests still need the owner at the
+   Mac (U19). 4Y: on GitHub's test machine the `key new` test may write a throwaway chip
+   key file into the job's temporary folder. 5N: the keychain and clipboard system tests
+   are not run on the owner's Mac; that code is listed as "changed, not run" at the
+   release step.
+6. **State.** The integration branch holds W0 to W3 and W6a (`0952dad`). The full test set
+   ran on it once on the M5 and passed: 131 tests of the main crate, 28 of the core, 14 of
+   the assurance crate, 183 comparisons of the reader against the bash side, 16 bash test
+   files (the keychain and clipboard files skipped, see 5N), the install test (83 checks)
+   and the agent test's self-check. CI passed on the same commit: 12 jobs on Linux,
+   Windows and macOS, and the advisory check; the new no-perl test ran there under bash 5.2
+   for the first time. W4b, the chip read, is being built.
+
 ## 0. Read this first
 
 **What v3 got wrong (bad news first)**
@@ -1276,12 +1333,12 @@ version in its socket name.
 | W2 | Crypto core crate: feature set, D3, D4, D14, the four operations, test files, the assurance gates (T20 to T22) and the one-day swap check (2.8). **Built** on branches `claude/pqc-w2-core` and `claude/pqc-w2-assurance`. The swap check's answer is no: `aws-lc-rs` takes only the expanded key form, and an age key holds the seed. Then CI jobs: the assurance tests, the core on Windows (T18), the advisory check (T17). Then W2c, the part of W2 that changes the reader: the core's files move into `src/` (D22), the reader opens files only through the core and its classic code is deleted (D2, D3, 5.2 item 5), the four hidden operations are in the binary (5.4), and the test stores are made with post-quantum keys. **W2c is built and merged** into `claude/pqc-1.0-integration` (`ff82c8f`), after one review with six findings, all fixed. Until W5 the bash side still reads with stock age and makes no policy check |
 | W2d | Added after the T22 diagnosis: the data-independent-timing mode around every secret-key operation of the core, on Apple silicon, and on arm64 Linux if a primary source confirms that a user program may set it. The earlier state of the thread is put back when the operation returns. The timing harness measures with the mode on and says so, and has an option to measure without it. Then T22 again, by a rule committed before the first run. **Built, reviewed and merged** (`af64a7d`). The switch is our own code, with no new dependency. CI tests the real switch on Apple silicon; on Linux only on an emulated processor (eighth update, U21) |
 | W3 | Names and the home folder (5.1), Rust and bash together, by one builder. **Built, reviewed and merged** (`69876ad`), with the rules listed under 5.1 |
-| W6a | The per-version helper folder (D12), pulled forward from W6: W4b's packaging and W4c's socket name need it |
+| W6a | The per-version helper folder (D12), pulled forward from W6: W4b's packaging and W4c's socket name need it. **Built, reviewed and merged** (`9b4241c`). The helper scripts sit in `<prefix>/libexec/fastsecrets/<version>/`, and the binary runs only the folder of its own version, with no fallback. The installer writes the new folder first and switches the binary last, so a stopped install leaves the old version working; it still installs a 0.x release in the old layout, exactly as the installer of 0.6.0 did. Rules decided while building (mine): (1) After the switch the installer keeps the new folder and the folder of the version that was in use, so a command of that version that is still running, an open `edit` for example, finishes with its own helpers; every other version folder goes. Which version was in use is what the installed binary answers to `version` before the switch, not the newest file time: a folder left by an install that stopped before its switch can be the newest without ever having been in use. `setup-libexec` (after `cargo install`) cannot ask, because the old binary is gone by then; it keeps the folder written last and says so. (2) The binary must be the version of its helper folder. The installer checks it before any helper is written and before the switch (where the temporary folder allows no programs to run, it asks a copy placed next to the target and removes it), and the packaging script refuses a binary that runs and names another version. (3) Two installs in one prefix at the same time can remove each other's folder: the installer never removes the folder of the version the binary reports now, and ends with an error, not with success, when its own version is not what is in place at the end. (4) As root the installer does not run the file that is already at `bin/fastsecrets` (in a prefix another user can write to it is that user's file); it then keeps only the new folder. (5) `update` stops before any download when no binary sits three folders above its script, so it cannot install next to a source checkout. (6) The hourly job runs `<prefix>/bin/fastsecrets sync run`, a path that stays the same across versions; with Homebrew it is the `opt` path. Left for W6: a 0.6.0 hourly job made with Homebrew points at the old flat script and fails after `brew upgrade` until `sync install` is run again; the path in the cron line and in the job file is not escaped (as before); the call of the old binary's `version` has no time limit |
 | W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19). After W4b and W1b, because `key new` asks the helper |
 | W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code), with the failure rules of 5.4. What CI tests against (plan review, finding 6): the real helper and the real chip of GitHub's Apple silicon macOS 26 machine, which W0 showed can make a chip key. The job prints whether a chip is there and fails when it is not, so the chip tests can never be skipped without anyone seeing it. Where no chip exists (the Intel machine), the stand-in is the same Swift source built with a test-only compile flag that swaps the chip keys for software keys. That build exists only in CI, is never packaged, and a release smoke step shows the packaged helper refuses a software key. Added while writing the brief: the binary does the P-256 step itself against a chip blob, so on a machine with no chip the binary needs a stand-in too. It is a cargo feature of the main crate, off by default; a build without it refuses a helper that says "test keys" and refuses a software key, and the packaging script refuses to pack a binary built with the feature or a helper built with the flag. Packaging for the tarball and Homebrew. The binary hands the helper the variable `__CF_USER_TEXT_ENCODING` when its own environment lacks it (the helper started 1.9 ms faster with it in the spike: 3.7 ms against 5.5 ms). The spike is a working reference. Its code is not for merging |
 | W4c | The helper that stays running (5.9): the socket loop in the same Swift program, the client and the fallback in the binary, the `chip-helper` command and its text. After W4b |
 | W5 | Move the bash helpers onto the core. Carry a refusal through every command (5.3) |
-| W6 | `format`, `init`, per-version helper folders, the hourly job through the binary, the 0.x notice |
+| W6 | `format`, `init`, the 0.x notice, and what W6a left open: a way for a 0.6.0 hourly job made with Homebrew to keep working after the upgrade (or a line in the notice that says to run `sync install` again), and escaping of the path in the cron line and the job file |
 | W7 | `verify` and `rekey` (5.8) |
 | W8 | README, the upgrade page, packaging, measured numbers, the notice that 0.x ends |
 | W8b | Final review, before the release candidate: the council (two outside models, then one consolidation that checks every claim against the files) on the full diff against main, the evidence and this plan. A scan for personal data and secrets runs before anything is sent. Confirmed problems are fixed and the council runs again at the end of that round, at most three rounds in all. After the third round the work stops, even if problems remain, and exactly what is left is reported. Each round's raw reviews, the verdict on every finding and the fixes are kept under `evidence/council/`. The owner's instruction, in their own words (2026-12-07): the council skill on the M5, one consolidation that confirms the review, and if problems remain another round of fixes with a council at its end, three rounds at most |
@@ -1290,7 +1347,7 @@ version in its socket name.
 The order the steps are built in (changed by the plan review, finding 7: four steps needed
 a later one): W0, W1, W2 with W2c, W2d and W3 at the same time (they share no file), the
 T22 series with the mode on, W6a, W4b, W1b, W4, W4c, the chip run of T16 with the choice
-of build, W5, W6, W7, W8, W8b, W9.
+of build, W5, W6, W7, W8, W8b, W9. Done so far: W0 to W3, W2c, W2d and W6a. In progress: W4b.
 
 Each step runs only its own tests while in progress. The full suite runs once on the final
 code. Tests write only to temporary folders, never to a real store, key or keychain.
