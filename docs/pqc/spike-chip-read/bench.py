@@ -17,6 +17,7 @@ Values are never printed.
 """
 import base64
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -218,17 +219,26 @@ def measure(keymaker_out, ids, sock):
                 "file key PQ | 0.6.0 | on demand", "classic chip | 0.6.0 | on demand", "classic chip | 0.6.0 | default",
                 "PQ chip | helper-kem | on demand", "PQ chip | dylib-par | on demand", "PQ chip | daemon-both | on demand",
                 "PQ chip | helper-both | on demand"]
+        if "--idle-focus" in sys.argv:
+            want = ["file key PQ | 0.6.0 | default", "classic chip | 0.6.0 | default", "classic chip | 0.6.0 | on demand",
+                    "PQ chip | helper-kem | default", "PQ chip | helper-kem | on demand", "PQ chip | daemon-both | on demand"]
         rows = [(i, c) for i, c in enumerate(configs) if c[0] in want]
+        shuffle = "--shuffle" in sys.argv
+        rng = random.Random(20261207)
         ms = {c[0]: [] for _, c in rows}
         fails = 0
         for _ in range(N):
+            if shuffle:
+                # A new order each round, so no row always follows the same neighbor.
+                rng.shuffle(rows)
             for i, (label, exe, store, backend, lib) in rows:
                 time.sleep(2.0)
                 t, st, _ = spawn([exe, "get", "DEMO_TOKEN"], env_for(i, store, backend, lib), ids[store])
                 ms[label].append(t)
                 fails += st != 0
         print(f"\nfull read after 2 s of rest (ms), load average {os.getloadavg()[0]:.2f}, failed calls: {fails}")
-        for _, c in rows:
+        print("row order:", "shuffled each round" if shuffle else "fixed")
+        for _, c in sorted(rows):
             print(line(c[0], ms[c[0]]))
         return 1 if fails else 0
 

@@ -13,6 +13,8 @@ the machine owner's say-so (`AGENTS.md`).
 
 - Each run of `bench.py` starts the key maker once. That makes one P-256 chip key, one
   ML-KEM-768 chip key and one software P-256 key.
+- The runs behind these results made 14 chip keys and 6 software keys in seven runs. The
+  parts timing the day before made 4 more chip keys (plan-v4.md, 3.1).
 - The keys have no user-presence flag, so no prompt appears.
 - Their wrapped forms exist only in the memory of the harness and in pipes between its
   child programs. Nothing is written to disk and no keychain item is made.
@@ -23,7 +25,7 @@ the machine owner's say-so (`AGENTS.md`).
 
 ## What the spike is
 
-A copy of the product at the commit under test, patched by `patch.py` so that its reader can
+A copy of the product at commit `93f77bb` (the reader is 0.6.0), patched by `patch.py` so that its reader can
 open a store file encrypted to a post-quantum chip recipient (`age1tagpq1`, entry type
 `mlkem768p256tagv2`). The read path is the product's own: key file parse, index, header
 parse, payload, value printed. Only the step that opens the chip entry is new
@@ -65,8 +67,8 @@ Needs Xcode with the macOS 26 SDK or later and the Rust toolchain the product us
 an empty scratch folder outside the repository.
 
 ```bash
-git archive HEAD | tar -x -C $S/fs-head            # the product, unpatched (baselines)
-git archive HEAD | tar -x -C $S/fs                 # the product, to be patched
+git archive 93f77bb | tar -x -C $S/fs-head         # the product, unpatched (baselines)
+git archive 93f77bb | tar -x -C $S/fs              # the product, to be patched
 cp rust/pqtag.rs $S/fs/src/pqtag.rs
 mkdir -p $S/fs/src/bin && cp rust/mkstore.rs $S/fs/src/bin/mkstore.rs
 python3 patch.py $S/fs
@@ -90,6 +92,11 @@ CARGO_TARGET_DIR=$S/target cargo rustc --release --bin fastsecrets -- \
 
 Each binary is copied to `$S/bin` under the name in the comment after its build.
 
+Checked before the scratch folder was deleted: these steps, run on the files in this folder,
+give the source tree that was measured. `diff -r` showed one difference, `Cargo.lock`, which
+the build changes when it adds `sha3` as a direct dependency (the lock file already had it,
+at 0.12.0, for the pinned crates).
+
 ## Run
 
 ```bash
@@ -102,11 +109,14 @@ python3 bench.py $S <repo>/tests/fixtures 20 --idle --shell-env    # reads 2 sec
 - Designs are interleaved in six rounds, so a busy minute hits every row alike.
 - "Warm" keeps the reader's scope index between reads. "Cold" deletes it before every read.
   Neither is a first read after the machine sat idle: `--idle` is the closest to that.
-- `--shell-env` gives each read the variable `__CF_USER_TEXT_ENCODING`, which every login
-  shell on macOS carries. Without it CoreFoundation starts more slowly, and every program
-  that loads CoreFoundation at launch looks 1 to 2 ms slower than it is in a real shell. The
-  first runs were made without it and are kept as the `-minimal-env` files for the record.
-  Use the `-shellenv` files.
+- `--shell-env` gives each read the variable `__CF_USER_TEXT_ENCODING`. The shell this work
+  ran in carries it. Without it CoreFoundation starts more slowly, and every program that
+  loads CoreFoundation at launch is 1 to 2 ms slower. The first runs were made without it
+  and are kept as the `-minimal-env` files. Whether SSH sessions and background jobs carry
+  the variable was not checked. Where it is missing, the `-minimal-env` numbers are the real
+  ones.
+- `--idle --idle-focus --shuffle` times six rows with 2 seconds of rest before every read
+  and a new row order each round.
 
 ## Results
 
@@ -149,17 +159,22 @@ over loading it on demand.
 | Both, in turn | 7.24 | 6.61 |
 | Both, at once | 6.90 | 6.52 |
 
-| Read after 2 seconds of rest, 20 reads per row | Median |
+| Read after 2 seconds of rest, 40 reads per row, row order shuffled | Median (5th to 95th) |
 |---|---|
-| File key, post-quantum (0.6.0), default / on-demand | 9.33 / 6.59 |
-| Chip key of today (0.6.0), default / on-demand | 17.34 / 23.55 |
-| PQ chip, `helper-kem`, default / on-demand | 25.78 / 25.81 |
-| PQ chip, `dylib-par`, on-demand | 25.73 |
-| PQ chip, `helper-both`, on-demand | 27.44 |
-| PQ chip, `daemon-both`, on-demand | 19.52 |
+| File key, post-quantum (0.6.0), default build | 7.91 (4.84 to 9.24) |
+| Chip key of today (0.6.0), default build | 21.28 (17.37 to 23.43) |
+| Chip key of today (0.6.0), on-demand build | 22.54 (19.88 to 24.62) |
+| PQ chip, `helper-kem`, default build | 24.31 (20.97 to 26.63) |
+| PQ chip, `helper-kem`, on-demand build | 25.34 (21.17 to 28.41) |
+| PQ chip, `daemon-both`, on-demand build | 19.05 (16.64 to 20.40) |
 
-The after-rest rows are rough: 20 reads each, wide spreads, and the first run of the same
-rows (minimal environment) put both 0.6.0 chip rows at 23 ms.
+That run is `results-idle-shuffled-shellenv.txt`. The load average was 17 during it. The
+rest costs every chip read 9 to 10 ms. The gap between `helper-kem` and today's chip read
+is 3.0 ms (default build) and 2.8 ms (on-demand build), about the same as back to back.
+
+Two earlier after-rest runs, 20 reads per row in a fixed order, are kept as
+`results-idle-shellenv.txt` and `results-idle-minimal-env.txt`. They scatter more: the same
+gap comes out between 2.3 and 8.4 ms there.
 
 Cross-check (`results-crosscheck.txt`): the repo's own `tests/harness/bench.sh` on the
 post-quantum file key gives 6.41 ms for the installed 0.6.0, 6.21 ms for the fresh default
