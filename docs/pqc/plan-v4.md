@@ -33,8 +33,9 @@ not-verified list is sorted into settled, owned by a test, and open (section 10)
    macOS 26 SDK), a clean answer on Macs that cannot hold such a key, and a read time you
    accept. If one fails, 1.0.0 waits until it is fixed, or you change C1.
 2. **The chip read time is not measured.** W0 owns it. With the chip key as the Mac default,
-   every Mac read pays the helper's start plus the chip's time. The 10 ms speed gate was set
-   for file keys and cannot be assumed for chip reads (T16).
+   every Mac read pays the helper's start plus the chip's time. One part is measured now:
+   starting a helper program costs about 5 ms on the M5 (3.1). That alone is half of the
+   10 ms speed gate, which was set for file keys and cannot be assumed for chip reads (T16).
 3. **The Rust post-quantum code still has no outside audit.** That fact did not change. What
    changed: the plan now says where that code runs, what 1.0.0 does about it, and what only
    an audit would add (2.8).
@@ -42,8 +43,8 @@ not-verified list is sorted into settled, owned by a test, and open (section 10)
    algorithm (2.7). The plan takes the cautious assumption and labels it (2.5).
 5. v4's changes, this update included, have had no outside review.
 
-**The not-verified list, sorted (section 10).** 16 items: 6 settled today by reading the
-source or running a test, 1 closed by a decision, 7 owned by a named test or work step, and
+**The not-verified list, sorted (section 10).** 16 items: 7 settled today by reading the
+source or running a test, 1 closed by a decision, 6 owned by a named test or work step, and
 2 open.
 
 **What this update changed**
@@ -194,8 +195,8 @@ lock uses no public-key math. Options and trade-offs are in 3.2.
 
 ### 2.6 The hybrid and the cap
 
-Nothing is asked of you. Each key adds about 1.5 KB to the top of each file (a chip key a
-little more). fastsecrets limits that area to 64 KB. The limit is now checked in bytes at the
+Nothing is asked of you. Each key adds about 1.5 KB to the top of each file: 1,557 bytes
+for a file key and 1,611 bytes for a chip key, both measured with the pinned crate. fastsecrets limits that area to 64 KB. The limit is now checked in bytes at the
 moment of writing, so a file that cannot be read can never be written. In practice: 41 file
 keys, or 40 chip keys, per scope, counting the recovery key. The limit is our own number and
 can be raised.
@@ -372,7 +373,10 @@ What B costs, first:
 
 1. The launch date now depends on the chip work (W0, W4b, T19).
 2. Speed. By default every read on a Mac pays the helper's start plus the chip's time.
-   Neither is measured yet.
+   The start is measured: a small Swift program that loads the same Apple libraries the
+   helper needs took a median of 4.5 to 5.0 ms to start and exit on the M5 Pro (macOS
+   27.2.1; two rounds of 300 starts, timed from a parent process; an empty program took 2.1
+   to 2.3 ms the same way). No chip call was made. The chip's own time is not measured.
 3. The release workflow has to build the helper on a macOS 26 image. GitHub lists such an
    image (section 10, U3a). Our workflow has never run on it.
 4. A second code path, in Swift, to keep correct and to package three ways.
@@ -763,7 +767,7 @@ I will not do any of this. It touches your real store and keys.
 Sixteen items (v4's U3 is split in two). Relabeling is not checking: an item is "settled"
 only where a source was read or a test was run on 2026-12-06.
 
-### 10.1 Settled today (6)
+### 10.1 Settled today (7)
 
 | # | Item | How it was settled |
 |---|---|---|
@@ -772,6 +776,7 @@ only where a source was read or a test was run on 2026-12-06.
 | U6 | Audited Rust ML-KEM code | A targeted search of the candidates in 2.8 found none with a clean outside audit. A search cannot prove there is none anywhere |
 | U8 | The Time Machine exclusion method, and the FileVault check without admin rights | Tested on this Mac (macOS 27.2.1) with a scratch file: `tmutil addexclusion` works without admin rights and sets the exclusion mark on the file, and `fdesetup status` answers without admin rights. Not shown: a real backup run skipping the file |
 | U9 | Stock age's default and maximum scrypt work factor | Read in the source at tags v1.3.2 and v1.4.0: the default is 18 and the largest value accepted on decrypt is 22. D15's pin of 18 equals the stock default |
+| U11 | The chip entry size | Measured with the pinned `age` crate and a public example recipient from stock age's own test files, with no key made: one chip entry is 1,611 bytes, as computed. 40 chip entries fit under the 64 KB limit (64,530 to 64,676 bytes of header in three runs) and 41 do not (66,152 to 66,224). T13 still tests it in the product |
 | U14 | The notes on `libcrux-ml-kem` and `fips203` | libcrux was read at the source (2.8). `fips203` was not read, and nothing in this plan relies on it |
 
 ### 10.2 Closed by a decision (1)
@@ -780,17 +785,16 @@ only where a source was read or a test was run on 2026-12-06.
 |---|---|---|
 | U13 | Stock age 1.3.0, the first version with PQ keys, was not run | The README names only versions the tests ran against, 1.3.2 and 1.4.0. It does not name 1.3.0 |
 
-### 10.3 Owned by a named test or work step (7)
+### 10.3 Owned by a named test or work step (6)
 
 | # | Item | Owner |
 |---|---|---|
-| U2 | Chip read time and the cost of starting the helper program | W0, then the chip gate in T16. It can be measured today if the owner says yes |
+| U2 | Chip read time and the cost of starting the helper program | The start cost is measured: about 5 ms on the M5 (3.1). The chip's own time is not: W0, then the chip gate in T16. It can be measured today if the owner says yes |
 | U3b | Which Macs can hold a PQ chip key | Apple documents the feature from macOS 26.0. No list of hardware was found. W0 answers it for the M5, and in the product the helper answers it on each Mac (D19) |
 | U4 | Shared test vectors for `mlkem768p256tagv2` | The spec is in the age specification at c2sp.org, under the tagged recipient types (the age 1.4.0 release notes point there). No shared vectors were found in the crate's test data. T19 requires independent vectors |
 | U5 | That GitHub's "latest release" skips a pre-release | GitHub's documentation says the latest release is the newest one that is neither a pre-release nor a draft. T1 still has to show it for our own workflow |
 | U7 | PQ read time in fastsecrets | T16 |
 | U10 | The core has never been built on Windows | T18 |
-| U11 | The chip entry size (1,611 bytes) is computed, not measured | T13 |
 
 ### 10.4 Open (2)
 
