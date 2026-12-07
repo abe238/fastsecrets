@@ -383,7 +383,7 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(s(&fs(&["get", "AGENT_MADE"], None).stdout), "dummy-agent-value");
     // With a machine dropped from the list but still in the ciphertext, an agent's set
     // would cut it off: refused like the rest. The person re-encrypts back afterwards.
-    let k = Command::new("age-keygen").env("PATH", &path).output().unwrap();
+    let k = Command::new("age-keygen").arg("-pq").env("PATH", &path).output().unwrap();
     let other = s(&k.stdout).lines().find(|l| l.starts_with("# public key: ")).unwrap()["# public key: ".len()..].to_string();
     std::fs::write(store.join("recipients/all.txt"), format!("{rcpt}{other}\n")).unwrap();
     let o = fs(&["edit", "--reencrypt", "all"], None);
@@ -473,7 +473,7 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     let p = Prefix::new("resume");
     assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
     let key = p.root.join("key.txt");
-    let st = Command::new(age.join("age-keygen")).arg("-o").arg(&key).env_clear().stderr(Stdio::null()).status().unwrap();
+    let st = Command::new(age.join("age-keygen")).arg("-pq").arg("-o").arg(&key).env_clear().stderr(Stdio::null()).status().unwrap();
     assert!(st.success());
     let pubkey = Command::new(age.join("age-keygen")).arg("-y").arg(&key).env_clear().output().unwrap().stdout;
     let pubkey = s(&pubkey).trim().to_string();

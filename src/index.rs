@@ -2,9 +2,11 @@
 //! exact store directory, identity bytes and every scope's ciphertext. No values, no expiry.
 //!
 //! Format (text, every free-form field hex-encoded):
-//!   fastsecrets-index 2        (1 was written by 0.1.x, which recorded a file with only
+//!   fastsecrets-index 3        (1 was written by 0.1.x, which recorded a file with only
 //!                                `p256tagv2` or `piv-p256` stanzas for us as "not ours";
-//!                                a version 1 index is never trusted)
+//!                                2 by the later 0.x readers, which recorded classic files for other
+//!                                keys as "not ours", where 1.0.0 refuses them. An index
+//!                                of either older version is never trusted)
 //!   dir <hex canonical SECRETS_DIR>
 //!   key <hex sha256 of AGE_KEY bytes>
 //!   scope <hex filename> <hex sha256 of ciphertext>     (byte-sorted, one per scope)
@@ -24,7 +26,7 @@ use crate::util::{hex, random_bytes, unhex};
 pub const FILE: &str = "fast-index";
 
 pub fn header(canon_dir: &[u8], key_hash: &[u8; 32], scopes: &[(Vec<u8>, [u8; 32])]) -> Vec<u8> {
-    let mut h = format!("fastsecrets-index 2\ndir {}\nkey {}\n", hex(canon_dir), hex(key_hash));
+    let mut h = format!("fastsecrets-index 3\ndir {}\nkey {}\n", hex(canon_dir), hex(key_hash));
     for (name, sum) in scopes {
         h.push_str(&format!("scope {} {}\n", hex(name), hex(sum)));
     }

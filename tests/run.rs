@@ -1,4 +1,4 @@
-//! `fastsecrets run` (DESIGN section 8) with X25519 keys, in a sandbox. Mirrors
+//! `fastsecrets run` (DESIGN section 8) with post-quantum keys, in a sandbox. Mirrors
 //! `tests/test-run.sh` for the bash tool, plus what only the native command has: exec
 //! with no parent left, a scrubbed environment, streaming masking, `--fd`.
 //!
@@ -200,6 +200,49 @@ fn nothing_runs_with_half_of_what_it_asked_for() {
     assert!(String::from_utf8_lossy(&o.stderr).contains("helper scripts, which are not installed"), "{}", show(&o.stderr));
     assert_eq!(code(&run(&s, &["--help"])), 0);
     assert_eq!(code(&run(&s, &["-V"])), 0);
+}
+
+/// T3 at reader level: a store file the policy refuses, next to the good scopes, stops
+/// `run` before the command starts (a command that would leave a marker file): with the
+/// index of the clean store still in place (macOS), which the new file makes stale, and
+/// with no index. Every requested name is reported, nothing is logged as an access and
+/// no index is written.
+#[test]
+fn a_file_the_policy_refuses_stops_run_before_the_command_starts() {
+    for (what, bad, why) in common::bad_files() {
+        let s = sandbox("run-refuse");
+        let idx = s.state().join("fast-index");
+        let ran = s.root.join("ran");
+        let cmd = |names: &[&str]| -> Output {
+            s.cmd().arg("run").args(names).args(["--", "/usr/bin/touch"]).arg(&ran).output().unwrap()
+        };
+        assert_eq!(code(&cmd(&["ALPHA"])), 0, "{what}: control");
+        assert!(ran.exists(), "{what}: control");
+        std::fs::remove_file(&ran).unwrap();
+        let index_before = read(&idx);
+        assert_eq!(!index_before.is_empty(), cfg!(target_os = "macos"), "{what}: the control wrote an index");
+        std::fs::write(s.store().join("bad.env.age"), &bad).unwrap();
+        for pass in ["stale index", "no index"] {
+            if pass == "no index" {
+                let _ = std::fs::remove_file(&idx);
+            }
+            for names in [&["ALPHA"][..], &["ALPHA", "--mask", "G=GAMMA"], &["--fd", "3", "BETA"]] {
+                let o = cmd(names);
+                let err = String::from_utf8_lossy(&o.stderr);
+                assert_eq!(code(&o), 1, "{what} {pass} {names:?}: {}", show(&o.stderr));
+                assert!(o.stdout.is_empty() && !ran.exists(), "{what} {pass} {names:?}: the command ran");
+                let reported = names.iter().filter(|n| !n.starts_with('-') && **n != "3").count();
+                assert_eq!(err.lines().count(), reported, "{what} {pass}: {}", show(&o.stderr));
+                assert!(err.lines().all(|l| l.contains("not read: scope bad: ") && l.contains(why)), "{what}: {}", show(&o.stderr));
+            }
+            if pass == "stale index" {
+                assert!(read(&idx) == index_before, "{what}: the index changed");
+            } else {
+                assert!(!idx.exists(), "{what}: an index was written");
+            }
+        }
+        assert_eq!(log(&s).lines().count(), 1, "{what}: only the control was logged");
+    }
 }
 
 #[test]

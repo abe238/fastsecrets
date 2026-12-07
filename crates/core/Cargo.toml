@@ -13,7 +13,7 @@ publish = false
 # compiled in. `armor` only, as in the plan (D2); the tree test in tests/features.rs holds it.
 age = { version = "=0.13.0", default-features = false, features = ["armor"] }
 zeroize = "1"
-# Go-rules armor decoding (src/armor.rs).
+# Go-rules armor decoding (src/pq/armor.rs).
 base64 = "0.23"
 
 [dev-dependencies]

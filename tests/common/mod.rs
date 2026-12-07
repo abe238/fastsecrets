@@ -1,6 +1,4 @@
 #![allow(dead_code)]
-// X25519 test keys: age 0.13 marks them deprecated for new keys.
-#![allow(deprecated)]
 //! Shared helpers for the integration tests. Everything lives in a temp dir under
 //! std::env::temp_dir() ($TMPDIR): HOME, store, key and state dir. Every spawn
 //! clears the environment, so the real store, key and state dir are never touched.
@@ -9,11 +7,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use age::secrecy::ExposeSecret;
-
 pub struct Sandbox {
     pub root: PathBuf,
-    pub recipient: age::x25519::Recipient,
+    pub recipient: age::pq::Recipient,
 }
 
 impl Sandbox {
@@ -24,10 +20,10 @@ impl Sandbox {
         let root = base.join(format!("fastsecrets-it.{tag}.{}", fastsecrets::util::hex(&rnd)));
         std::fs::create_dir_all(root.join("home/.config/fastsecrets/store")).unwrap();
         std::fs::create_dir_all(root.join("home/.config/age")).unwrap();
-        let id = age::x25519::Identity::generate();
-        std::fs::write(root.join("home/.config/age/key.txt"), format!("# test key\n{}\n", id.to_string().expose_secret()))
-            .unwrap();
-        Sandbox { root, recipient: id.to_public() }
+        // A post-quantum key generated for this test only.
+        let (text, recipient) = fastsecrets::pq::generate_key();
+        std::fs::write(root.join("home/.config/age/key.txt"), format!("# test key\n{}", &*text)).unwrap();
+        Sandbox { root, recipient: recipient.parse().unwrap() }
     }
 
     pub fn home(&self) -> PathBuf {
@@ -48,7 +44,7 @@ impl Sandbox {
     }
 
     pub fn scope_for_other(&self, name: &str, plain: &[u8]) {
-        let other = age::x25519::Identity::generate().to_public();
+        let other = age::pq::Identity::generate().to_public();
         std::fs::write(self.store().join(name), encrypt(&other, plain)).unwrap();
     }
 
@@ -77,7 +73,7 @@ impl Drop for Sandbox {
     }
 }
 
-pub fn encrypt(to: &age::x25519::Recipient, plain: &[u8]) -> Vec<u8> {
+pub fn encrypt(to: &age::pq::Recipient, plain: &[u8]) -> Vec<u8> {
     let enc = age::Encryptor::with_recipients(std::iter::once(to as _)).unwrap();
     let mut out = Vec::new();
     let mut w = enc.wrap_output(&mut out).unwrap();
@@ -111,4 +107,71 @@ pub fn code(o: &Output) -> i32 {
 
 pub fn read(p: &Path) -> Vec<u8> {
     std::fs::read(p).unwrap_or_default()
+}
+
+/// A committed file under tests/fixtures (written by stock Go age; test keys only).
+pub fn fixture(name: &str) -> Vec<u8> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+    std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// The committed Go age 1.4.0 post-quantum file with its entries rebuilt by `f`. The MAC
+/// no longer verifies, which does not matter: the policy is checked before any key is
+/// tried. Each entry is its stanza line, then its body lines.
+fn pq_with(f: impl Fn(&mut Vec<Vec<Vec<u8>>>)) -> Vec<u8> {
+    let ct = fixture("pq-go-age-1.4.0.age");
+    let end = ct.windows(5).position(|w| w == b"\n--- ").unwrap() + 1;
+    let lines: Vec<&[u8]> = ct[..end - 1].split(|&b| b == b'\n').collect();
+    let mut entries: Vec<Vec<Vec<u8>>> = Vec::new();
+    for l in &lines[1..] {
+        if l.starts_with(b"-> ") {
+            entries.push(vec![l.to_vec()]);
+        } else {
+            entries.last_mut().unwrap().push(l.to_vec());
+        }
+    }
+    f(&mut entries);
+    let mut out = lines[0].to_vec();
+    out.push(b'\n');
+    for line in entries.concat() {
+        out.extend_from_slice(&line);
+        out.push(b'\n');
+    }
+    out.extend_from_slice(&ct[end..]);
+    out
+}
+
+/// Every kind of store file the policy refuses (T3), with a piece of the reason the
+/// reader must give: the committed classic files as they are, and the rest made by
+/// editing the header lines of a valid post-quantum file.
+pub fn bad_files() -> Vec<(&'static str, Vec<u8>, &'static str)> {
+    let x25519_entry = {
+        let ct = fixture("x25519-go-age-1.4.0.age");
+        let lines: Vec<Vec<u8>> = ct.split(|&b| b == b'\n').map(|l| l.to_vec()).collect();
+        vec![lines[1].clone(), lines[2].clone()]
+    };
+    let filler = |tag: &str| vec![format!("-> {tag}-grease").into_bytes(), Vec::new()];
+    vec![
+        ("classic X25519", fixture("x25519-go-age-1.4.0.age"), "entry type \"X25519\" is not an allowed post-quantum type"),
+        ("classic chip", fixture("p256tagv2-go-age-1.4.0.age"), "entry type \"p256tagv2\" is not an allowed"),
+        ("mixed classic and post-quantum", pq_with(|e| e.push(x25519_entry.clone())), "\"X25519\" is not an allowed"),
+        (
+            "unknown entry type",
+            pq_with(|e| {
+                let l = &mut e[0][0];
+                *l = [&b"-> mlkem1024x448"[..], &l[b"-> mlkem768x25519".len()..]].concat();
+            }),
+            "\"mlkem1024x448\" is not an allowed",
+        ),
+        ("filler only", pq_with(|e| *e = vec![filler("a")]), "no post-quantum entry"),
+        ("two fillers", pq_with(|e| e.extend([filler("a"), filler("b")])), "2 filler entries"),
+        ("header over the limit", pq_with(|e| *e = vec![e[0].clone(); 43]), "over the limit of 65536"),
+        (
+            "passphrase file",
+            // The stanza line of an scrypt entry with a made-up salt; the body is the old one.
+            pq_with(|e| e[0][0] = b"-> scrypt AAAAAAAAAAAAAAAAAAAAAA 10".to_vec()),
+            "a passphrase file is not a store file",
+        ),
+        ("armored classic chip", fixture("p256tagv2-armored-go-age-1.4.0.age"), "\"p256tagv2\" is not an allowed"),
+    ]
 }

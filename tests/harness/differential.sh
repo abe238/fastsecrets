@@ -7,9 +7,9 @@
 # case the exit code and the sha256 of stdout are compared separately; one PASS/FAIL line
 # per case, then a total. Exit 0 only if nothing failed.
 #
-# Runs the matrix with an X25519 key, and on macOS again with a temporary Secure Enclave
-# key when age-plugin-se is installed and FASTSECRETS_TEST_SYSTEM=1. Values are dummy and are never printed: only exit
-# codes and hash prefixes. stderr of both tools goes to files in the temp dir.
+# Runs the matrix with a post-quantum file key (the only kind the reader reads). Values are
+# dummy and are never printed: only exit codes and hash prefixes. stderr of both tools goes
+# to files in the temp dir.
 #
 # Safety: sandbox only. Every tool call runs under env -i with a temp HOME and explicit
 # paths; nothing outside the temp dir is read, listed or snapshotted.
@@ -166,11 +166,7 @@ run_matrix() {
   echo "== matrix: $MX"
   fx_keygen "$MX" "$M/key.txt" && fx_keygen "$MX" "$M/other.txt" || { fail "[$MX] key generation"; return; }
   ours="$(fx_recipient "$M/key.txt")" && other="$(fx_recipient "$M/other.txt")" || { fail "[$MX] recipients"; return; }
-  extra=""
-  if [ "$MX" = se ]; then  # b gets mixed stanza types: X25519 + other SE + ours
-    age-keygen -o "$M/x.txt" >/dev/null 2>&1 && extra="$(fx_recipient "$M/x.txt")" || { fail "[$MX] extra key"; return; }
-  fi
-  fx_main_store "$M/main" "$ours" "$other" "$extra" || { fail "[$MX] building the main store"; return; }
+  fx_main_store "$M/main" "$ours" "$other" || { fail "[$MX] building the main store"; return; }
 
   O_HOME="$M/home"; B_HOME="$M/home"
   O_STATE="$M/ostate"; B_STATE="$M/bstate"
@@ -249,26 +245,18 @@ run_matrix() {
   CTX_DIR="$M/nostore"; check_cw missing-store 1 SFT_FOUND_A
   CTX_DIR="$M/does-not-exist"; check_cw missing-secrets-dir 1 SFT_FOUND_A
   CTX_DIR="$M/main"; CTX_KEY="$M/no-key.txt"; check_cw missing-key-file 1 SFT_FOUND_A
-  # Extra (not in the 7.2 list): key file holding the other identity first, then ours.
+  # Extra (not in the 7.2 list): a key file holding the other key first, then ours. The
+  # oracle (stock age) reads with both; the reader reads a key file of one key only, so
+  # here the two differ by design: BIN must refuse, exit 1 with nothing printed.
   cat "$M/other.txt" "$M/key.txt" >"$M/key2.txt"
   CTX_KEY="$M/key2.txt"
-  if [ "$MX" = se ]; then
-    # Two Secure Enclave identities are not read natively (DESIGN.md section 4). Without
-    # SECRETS_FAST_AGE the read fails closed: exit 1, nothing printed, the variable named on
-    # stderr. With it, BIN hands the files to exactly that age binary and must match the oracle.
-    rm -f "$B_STATE/fast-index"
-    bin_run SFT_FOUND_A
-    if [ "$B_RC" = 1 ] && [ ! -s "$TMP/b.out" ] && grep -q SECRETS_FAST_AGE "$TMP/b.err"; then
-      pass "[$MX] extra: two-identities fail closed without SECRETS_FAST_AGE"
-    else
-      fail "[$MX] extra: two-identities fail closed without SECRETS_FAST_AGE: exit $B_RC, stdout $(wc -c <"$TMP/b.out" | tr -d ' ') bytes"
-    fi
-    EXTRA_ENV=("SECRETS_FAST_AGE=$(command -v age)")
+  rm -f "$B_STATE/fast-index"
+  bin_run SFT_FOUND_A
+  if [ "$B_RC" = 1 ] && [ ! -s "$TMP/b.out" ] && grep -q 'a key file holds one key' "$TMP/b.err"; then
+    pass "[$MX] extra: a key file with two keys is refused"
+  else
+    fail "[$MX] extra: a key file with two keys is refused: exit $B_RC, stdout $(wc -c <"$TMP/b.out" | tr -d ' ') bytes"
   fi
-  check_cw "extra: two-identities found" 0 SFT_FOUND_A
-  check_cw "extra: two-identities now-duplicate" 1 SFT_DUP_OTHER
-  check_cw "extra: two-identities other-scope" 0 SFT_OTHER_ONLY
-  EXTRA_ENV=()
   CTX_KEY="$M/key.txt"
 
   # Empty env vars = unset: each tool gets its own temp HOME holding the default layout,
@@ -388,11 +376,7 @@ run_access_log_cases() {
 }
 
 # ---- main ------------------------------------------------------------------------------
-run_matrix x25519
-if [ "$OS" = Darwin ]; then
-  if command -v age-plugin-se >/dev/null 2>&1 && [ "${FASTSECRETS_TEST_SYSTEM:-}" = 1 ]; then run_matrix se
-  else skip "[se] matrix (needs age-plugin-se and FASTSECRETS_TEST_SYSTEM=1)"; fi
-fi
+run_matrix pq
 
 echo "TOTAL: $PASSN passed, $FAILN failed, $SKIPN skipped"
 [ "$FAILN" = 0 ]

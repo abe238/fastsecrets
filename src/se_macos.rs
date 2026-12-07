@@ -2,6 +2,8 @@
 //! No plugin process, no wrapper crate. The frameworks are loaded on first use (`api`). Mirrors CryptoKit's
 //! `SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation:)`: the key blob is
 //! loaded with `SecKeyCreateWithData` and the token object id attribute ("toid").
+//! Nothing in the reader calls it in this version: it is kept, built and public, for the
+//! P-256 half of the post-quantum chip key of a later step.
 
 use std::ffi::c_void;
 use std::ptr;
@@ -318,7 +320,8 @@ impl Ecdh for SeKey {
             .ok_or("CFDictionaryCreate failed")?;
         let mut err: CFTypeRef = ptr::null();
         // SAFETY: as above. Importing checks that the share is a point on P-256, but it
-        // also accepts the hybrid (06/07) encoding; p256tag::prepass rejects non-04 shares.
+        // also accepts the hybrid (06/07) encoding: a caller must pass only a share that
+        // p256tag::share_point took (04 only).
         let peer = unsafe { (a.SecKeyCreateWithData)(pd.0, attrs.0, &mut err) };
         drop_err(err);
         let peer = Cf::new(peer).ok_or("invalid peer point")?;

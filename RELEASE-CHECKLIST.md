@@ -57,9 +57,8 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] Full test run on a Mac and on Linux: `cargo test`, `tests/bash/run-all.sh`,
       `tests/harness/differential.sh target/debug/fastsecrets`,
       `tests/install-local.sh target/release/fastsecrets`. With the machine owner's say-so,
-      also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` and
-      `cargo test --test secure_enclave -- --ignored` on a Mac (real keychain search list,
-      clipboard and Secure Enclave).
+      also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` on a Mac (real keychain search
+      list, clipboard and Secure Enclave).
 - [ ] gitleaks on tree and history, as above.
 - [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
       four targets, writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.

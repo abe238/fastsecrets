@@ -2,7 +2,7 @@
 # linux-fixture.sh OUTDIR - a self-contained dummy store for a Linux box that has
 # neither age nor the bash side of fastsecrets.
 #
-# Made here, on a machine with age and the repo: an X25519 key, a dummy store (the same
+# Made here, on a machine with age and the repo: a post-quantum key, a dummy store (the same
 # scopes differential.sh uses), and expected.tsv holding, per case, the exit code and the
 # sha256 of stdout as given by the bash oracle (SECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get; one
 # call per name for multi-name cases). DUMMY VALUES ONLY; the key protects nothing real.
@@ -37,7 +37,7 @@ OUT="$(cd "$OUT" && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/sffix.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
-fx_keygen x25519 "$OUT/key.txt" && fx_keygen x25519 "$WORK/other.txt" || { echo "fixture: keygen failed" >&2; exit 1; }
+fx_keygen pq "$OUT/key.txt" && fx_keygen pq "$WORK/other.txt" || { echo "fixture: keygen failed" >&2; exit 1; }
 ours="$(fx_recipient "$OUT/key.txt")" && other="$(fx_recipient "$WORK/other.txt")" || exit 1
 fx_main_store "$OUT/secrets" "$ours" "$other" || { echo "fixture: store build failed" >&2; exit 1; }
 mkdir -p "$OUT/secrets-none/store"
