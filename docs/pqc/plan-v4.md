@@ -20,6 +20,16 @@ option, off by default (5.9, W4c, T24). The chip gate is accepted (T16). A secti
 may be said in public about speed is new (9.1). Both answers reached me through the
 project's assistant, not in the owner's own words.
 
+Fifth update, same day: the build started. The owner granted four things in their own words
+("A B C D", answering a list): the build, scratch copies of stock age 1.4.0 and its plugin,
+throwaway chip keys held in memory, and a private scratch repository for T1. Nothing is
+merged to main, tagged or released. Evidence for each step is under `evidence/`. W0's round
+trip with the stock tools is done and settles U16: the wrapped key layout was as assumed,
+the comment lines above it were not (5.2, `evidence/w0-roundtrip/`). A council review, at
+most three rounds, is the last step before the release candidate (W8b). That step reached me
+through the project's assistant as the owner's standing instruction. The owner's own message
+was not attached.
+
 ## 0. Read this first
 
 **What v3 got wrong (bad news first)**
@@ -71,8 +81,8 @@ project's assistant, not in the owner's own words.
    and 10.3 ms on (3.4). T16 measures both in the product and the release ships one.
 9. v4's changes, this update included, have had no outside review.
 
-**The not-verified list, sorted (section 10).** 19 items: 8 settled by reading the source or
-running a test, 1 closed by a decision, 8 owned by a named test or work step, and 2 open.
+**The not-verified list, sorted (section 10).** 19 items: 9 settled by reading the source or
+running a test, 1 closed by a decision, 7 owned by a named test or work step, and 2 open.
 
 **What this update changed**
 
@@ -528,7 +538,8 @@ What these numbers do not show:
 
 - No round trip with stock age 1.4.0 and plugin 0.3.0. Nothing was installed for the spike.
   The key file follows fastsecrets' own reading of the plugin's format, and no key file
-  made by the plugin was read (U16).
+  made by the plugin was read (U16). Done later the same day as W0, with scratch copies of
+  both tools: `evidence/w0-roundtrip/`. The reading was wrong in one place (5.2, item 4).
 - The spike does not compare the ML-KEM public half in the chip with the key file. The
   product must (T19).
 - A first read after a long idle. Only the 2-second rest was measured (U17).
@@ -732,6 +743,14 @@ Limits of this evidence:
    command tells you to run `recovery init` next. If it cannot, the key is a file key and
    one line says why (macOS older than 26, no Secure Enclave, or no helper installed).
    `--file` asks for a file key outright.
+   The format is the one `age-plugin-se` 0.3.0 writes, read from a key it made (W0): one
+   `AGE-PLUGIN-SE-1` line that holds a 2-byte length, the wrapped P-256 key, a 2-byte length
+   and the wrapped ML-KEM-768 key; the recipient in a `# public key (post-quantum):`
+   comment; and the classic `age1se1` form of the P-256 half in the plain `# public key:`
+   comment. 1.0.0 writes exactly that, takes the recipient only from the post-quantum
+   comment, checks the plain comment against it, and never shows the `age1se1` line as a
+   public key. A key made by either tool then works with the other, which W0 showed in both
+   directions.
 5. Deleted: the classic entry types in `src/p256tag.rs`. Kept: its HPKE functions, which
    the post-quantum chip entry reuses, and `src/se_macos.rs` (342 lines), which now does the
    P-256 step of a post-quantum chip read (3.1). An earlier version of this plan deleted
@@ -955,7 +974,7 @@ version in its socket name.
 
 | Step | Work |
 |---|---|
-| W0 | Chip key, step one: the spike. It answers the four questions in 3.1 with numbers. The read-time question was answered on 2026-12-07 (3.1, `spike-chip-read/`). Still to do: the round trip with stock age 1.4.0 and plugin 0.3.0, the build on the release machines, and a Mac that cannot hold such a key. It is required work, with no go or no-go at the end |
+| W0 | Chip key, step one: the spike. It answers the four questions in 3.1 with numbers. The read-time question was answered on 2026-12-07 (3.1, `spike-chip-read/`). The round trip with stock age 1.4.0 and plugin 0.3.0 passed the same day, 23 of 23 checks, after one fix to the key file reading (`evidence/w0-roundtrip/`). Still to do: the build on the release machines, and a Mac that cannot hold such a key. It is required work, with no go or no-go at the end |
 | W1 | Release workflow: a tag with a `-` is a pre-release and skips the Homebrew tap and crates.io. The Mac build moves to a macOS 26 image so the helper can be built. Done and tested before anything is tagged |
 | W2 | Crypto core crate: feature set, D3, D4, D14, the four operations, test files, the assurance gates (T20 to T22) and the one-day swap check (2.8) |
 | W3 | Names and the home folder (5.1), Rust and bash together, by one builder |
@@ -966,6 +985,7 @@ version in its socket name.
 | W6 | `format`, `init`, per-version helper folders, the hourly job through the binary, the 0.x notice |
 | W7 | `verify` and `rekey` (5.8) |
 | W8 | README, the upgrade page, packaging, measured numbers, the notice that 0.x ends |
+| W8b | Final review, before the release candidate: the council (two outside models, then one consolidation that checks every claim against the files) on the full diff against main, the evidence and this plan. A scan for personal data and secrets runs before anything is sent. Confirmed problems are fixed and the council runs again at the end of that round, at most three rounds in all. After the third round the work stops, even if problems remain, and exactly what is left is reported. Each round's raw reviews, the verdict on every finding and the fixes are kept under `evidence/council/`. Relayed by the project's assistant as the owner's standing instruction |
 | W9 | Release candidate on your machines (section 7), then 1.0.0 |
 
 Each step runs only its own tests while in progress. The full suite runs once on the final
@@ -1137,7 +1157,7 @@ Nineteen items (v4's U3 is split in two, and U16, U17 and U18 were added on 2026
 Relabeling is not checking: an item is "settled" only where a source was read or a test was
 run.
 
-### 10.1 Settled today (8)
+### 10.1 Settled (9)
 
 | # | Item | How it was settled |
 |---|---|---|
@@ -1149,6 +1169,7 @@ run.
 | U9 | Stock age's default and maximum scrypt work factor | Read in the source at tags v1.3.2 and v1.4.0: the default is 18 and the largest value accepted on decrypt is 22. D15's pin of 18 equals the stock default |
 | U11 | The chip entry size | Measured with the pinned `age` crate and a public example recipient from stock age's own test files, with no key made: one chip entry is 1,611 bytes, as computed. 40 chip entries fit under the 64 KB limit (64,530 to 64,676 bytes of header in three runs) and 41 do not (66,152 to 66,224). T13 still tests it in the product |
 | U14 | The notes on `libcrux-ml-kem` and `fips203` | libcrux was read at the source (2.8). `fips203` was not read, and nothing in this plan relies on it |
+| U16 | The key file format for a PQ chip key | Settled on 2026-12-07 by W0, with scratch copies of stock age 1.4.0 and plugin 0.3.0 and throwaway chip keys: a key made by the plugin and a key made by the spike each round-trip in both directions (`evidence/w0-roundtrip/`, 23 of 23 checks). The spike's reading of the wrapped key was right. Its reading of the comment lines was wrong, and 5.2 item 4 now gives the layout. Not shown: the product (T19 repeats it), keys with a user-presence flag, any other Mac |
 
 ### 10.2 Closed by a decision (1)
 
@@ -1156,7 +1177,7 @@ run.
 |---|---|---|
 | U13 | Stock age 1.3.0, the first version with PQ keys, was not run | The README names only versions the tests ran against, 1.3.2 and 1.4.0. It does not name 1.3.0 |
 
-### 10.3 Owned by a named test or work step (8)
+### 10.3 Owned by a named test or work step (7)
 
 | # | Item | Owner |
 |---|---|---|
@@ -1165,7 +1186,6 @@ run.
 | U5 | That GitHub's "latest release" skips a pre-release | GitHub's documentation says the latest release is the newest one that is neither a pre-release nor a draft. T1 still has to show it for our own workflow |
 | U7 | PQ read time in fastsecrets | T16. The spike measured a scratch copy of the reader, not the product (3.1) |
 | U10 | The core has never been built on Windows | T18 |
-| U16 | The key file format for a PQ chip key. The spike used fastsecrets' own reading of the plugin's format, and its store files were written by the pinned `age` crate. No key or file made by stock age 1.4.0 with plugin 0.3.0 was read | T19, the round trip in both directions |
 | U17 | Read time after the Mac sat idle. Only a 2-second rest was measured (3.1, finding 6). It made every chip read 9 to 10 ms slower, 0.6.0's included. Why was not traced, and a longer idle was not measured | T16, which now records reads after a rest |
 | U18 | What a chip key handle that stays loaded does while the screen is locked or the Mac sleeps. The spike's running helper was timed only while hot, on an unlocked Mac | T24, the locked case on the M5 |
 
