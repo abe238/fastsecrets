@@ -91,7 +91,9 @@ So this run does not show the difference that the earlier runs without the mode 
 Comparison (a) at 10,000,000 without the mode has now been measured four times on this
 Mac: three times at or above 4.5 (6.359 in the failed series; 5.567 and 15.035 in the two
 diagnosis runs, arm `FR`, measured by the diagnosis collector) and once below (2.101,
-here). The difference without the mode does not show in every run. Two consequences:
+here). With the recorded test's own collector that is one run at or above (the earlier
+build) and one below (this build). The difference without the mode does not show in every
+run. Two consequences:
 
 - The two clean runs with the mode on, taken alone, are weaker evidence than they would be
   if every run without the mode failed: a run without the mode can be clean too. With the
@@ -142,8 +144,11 @@ the mode on during its own unwrap is shown by a separate test in the core
 Why comparison (a) fails without the mode in most runs was not pinned down (see
 `DIAGNOSIS-READINGS-m5-2026-12-07.md`), and this series does not add to that. Nothing flat
 should be said from these files about the `ml-kem` crate or about 0.6.0 beyond this:
-comparison (a) of the recorded test failed on this chip without the timing mode in three
-of four runs at 10,000,000. No attack was tried and none is claimed.
+at 10,000,000 measurements without the timing mode, comparison (a) was at or above 4.5 on
+this chip in three of four measurements. Two of the four are runs of the recorded test,
+one at or above (the earlier build) and one below (this series' build); the other two are
+the same comparison in the two diagnosis runs, both at or above. No attack was tried and
+none is claimed.
 
 ## What follows
 
