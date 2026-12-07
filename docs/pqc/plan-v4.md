@@ -385,9 +385,11 @@ What B costs, first:
 
 **The chip, timed.** M5 Pro, macOS 27.2.1, with the owner's yes. A scratch Swift program
 made one throwaway ML-KEM-768 key and one throwaway P-256 key in the Secure Enclave, the two
-halves a chip read uses. Both lived only in that program's memory, with no user-presence
-flag. Nothing was saved, no keychain and no store was touched, and no prompt appeared. Two
-runs, 300 operations per step in each. The start cost was timed apart, with no chip call.
+halves a chip read uses. It ran twice, so four throwaway keys in all. Each lived only in
+that program's memory, with no user-presence flag. Nothing was saved, no keychain and no
+store was touched, and no prompt appeared. Each run did 300 operations per step. The start
+cost was timed apart, with no chip call: a Python script started the program and waited for
+it to exit, 300 times in each of two rounds.
 
 | Step | Median | 5th to 95th percentile |
 |---|---|---|
@@ -400,8 +402,14 @@ runs, 300 operations per step in each. The start cost was timed apart, with no c
 Making a key took 2.5 to 2.8 ms (ML-KEM-768) and about 4.1 ms (P-256), once each per run.
 
 What these numbers do not show: the "about 13 ms" is the medians added up, and no real
-helper exists yet. Loading the P-256 key and joining the two halves were not timed. The full
-read inside the product is T16's job. One idea, not a decision: keeping the helper running
+helper exists yet. Loading the P-256 key and joining the two halves were not timed. The chip
+medians are warm, inside one running program, and a helper started for each read pays the
+first call every time: the first ML-KEM unwrap in a fresh program took 2.5 to 2.7 ms, and
+the first P-256 call was not recorded apart. The full read inside the product is T16's job.
+
+The gate fails even at the floor. Both chip steps (7.2 ms), the key load (0.6 ms) and the
+start of an empty program (2.1 ms) already come to about 10 ms, before any of the work a
+file-key read does. One idea, not a decision: keeping the helper running
 between reads would remove the 5 ms start, at the price of a background process. It becomes
 a real choice when you sign off the chip gate.
 
