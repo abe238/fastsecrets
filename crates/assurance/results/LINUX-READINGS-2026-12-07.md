@@ -4,7 +4,8 @@ The rule was committed (`4cc4b79`) before the first recorded run started; every 
 file names that commit. This file only applies the rule. Its two possible result
 paragraphs were written while run 1 was measuring, before any result was seen, and a third
 (for a series that cannot be finished) while the 10,000,000 run was measuring, before any
-t value of any file was read. The one that applies is kept below.
+t value of any file was read. The one that applies is kept below; where I departed from
+the third, the section on the second repeat says so.
 
 **Result: the recorded runs passed; the arms run is still owed, so T22 on Linux is not
 yet called passed.** Each of the six recorded runs that count is below 4.5 in both
@@ -45,7 +46,8 @@ after the copy back). All file names start with `timing-linux-2026-12-07-`.
 | `4-repeat-1.txt` | 17:21 | 1,000,000 | 1.735 (crop 14) | 0.046 | 1.416 (crop 78) | -1.091 | 1.26 to 4.15 | 383.1 s | 4.9% | below, **does not count** (load at the end) |
 | `4-repeat-2.txt` | 17:31 | 1,000,000 | 2.301 (crop 99) | 2.164 | 2.395 (crop 57) | -0.194 | 1.70 to 3.85 | 397.5 s | 12.9% | below, counts (in place of run 4) |
 
-Every value is copied from its file by a script; the rows were not typed. "Time" is the
+A script took every value from its file and checked each file against the rule; the
+table above was then written from the script's output and compared with it. "Time" is the
 file's own `elapsed` line for the recorded part. "Steal" is the time the host gave to
 other machines during the run, as a share of all eight cores' time: the runner read the
 `steal` column of `/proc/stat` before and after each run (the counts are in the series
@@ -79,7 +81,11 @@ it", and an `exit: 0` line.
 - **If the two hours end first:** they did not. 6,761 of 7,200 s were used.
 - **No run is dropped.** All eight result files and the series log
   (`series-linux-2026-12-07.log`) are in this folder, with the three files of the smoke
-  run (`smoke-linux-2026-12-07-*.txt`), which are not readings.
+  run (`smoke-linux-2026-12-07-*.txt`). Those are short runs at 100,000 measurements, far
+  below the 1,000,000 a reading needs, and no clause of the rule reads them. Their values,
+  so that nothing in this folder is unread (the short recorded run's were first looked at
+  after this series was read): control 1194.561 (leak seen); (a) 2.485, (b) 1.506; arms
+  `FR` 1.764, `FF` 2.604, `RR` 3.162.
 
 ## The second repeat, and which load reading governs
 
@@ -97,9 +103,16 @@ back).
   `-repeat-1`; it says a run that does not count for load is "repeated if the two hours
   allow it", and the first repeat was such a run. The choice used the load and the time
   left, nothing else. It could not turn a failure into a pass: a run at or above 4.5 fails
-  at any load, and all three files of run 4 are here. A reader who does not accept a
-  second repeat reads the series as "five of six recorded runs count, one missing": not
-  finished, neither pass nor fail.
+  at any load, and all three files of run 4 are here.
+- **This departs from a note of my own, and the reader should know it.** At 16:42 UTC,
+  while the 10,000,000 run was measuring, I had written a third result paragraph for the
+  case that a run "did not count for load ... and its repeat did not fit into the two
+  hours or did not count either": the series would then be reported as not finished. At
+  17:31 the repeat did not count, and I repeated once more because the time allowed it. I
+  hold that `LINUX.md` is the rule and that it says to repeat while the two hours allow;
+  my 16:42 note was narrower than the rule. A reader who holds me to the note, or who does
+  not accept a second repeat, reads the series as "five of six recorded runs count, one
+  missing": not finished, neither pass nor fail.
 
 A run on this machine ended over the ceiling twice out of eight times with nothing of
 ours running but the run itself. The ceiling of 4 was chosen as half of the 8 cores
