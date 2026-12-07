@@ -5,6 +5,8 @@ Date: 2026-12-06. Replaces `plan-v3.md`. Built from a second council review of v
 owner's direction from `feedback-v2.md` is unchanged. Planning only: no product code, no keys,
 no store was touched.
 
+Updated later on 2026-12-06: Q2 is closed. See D6 in section 4.
+
 ## 0. Read this first
 
 **What v3 got wrong (bad news first)**
@@ -41,11 +43,14 @@ no store was touched.
 Everything else from the review became builder rules and tests (section 6). You do not need
 to read those.
 
-**What I need from you: two answers**
+**What I need from you: one answer**
 
 - **C1, the Mac chip key** (3.1): A, B or C. Same letters as v3. My pick is still C.
-- **Q2, one line** (4, D6): does any of your agent setups mark an agent's shell with only
-  `SECRETS_AGENT=1`? Yes, no, or not sure.
+
+Q2 is closed, so you do not have to answer it: fastsecrets keeps reading `SECRETS_AGENT=1`
+as an agent marker, next to its own `FASTSECRETS_AGENT`. The project's assistant made that
+call, not you. Section 4, D6 has the reason and what a search of your Mac found. Say "drop
+it" and it goes.
 
 ## 1. Your direction, unchanged
 
@@ -213,7 +218,7 @@ A is safe to pick because keys can be swapped: recipients are plain lines, and
 | D3 | A store file must hold at least one PQ entry, only allowed entry types (`mlkem768x25519`, plus `mlkem768p256tagv2` if chip keys ship), and at most one filler entry (type ending in `-grease`, which age adds on purpose) | Anything else could be readable by a classic attacker | None for honest stores |
 | D4 | Recipients are read by the binary, must be PQ, and must not repeat | Catches a pasted old key at once | None |
 | D5 | 1.0.0 lives in `~/.fastsecrets`: `store/`, `key.txt`, `state/`. It never opens the 0.x store, key or state | Design change 1 | 0.x settings do not carry over |
-| D6 | **Open, Q2.** v3 kept `SECRETS_AGENT=1` as one more sign that an agent is present. Both reviewers say drop it for clean isolation | If any setup of yours uses only that variable, dropping it would let fastsecrets print values into that agent's transcript, with no error | Yes or not sure: it stays. No: it goes |
+| D6 | **Closed 2026-12-06 (was Q2).** fastsecrets keeps reading `SECRETS_AGENT=1` as one more sign that an agent is present, next to its own `FASTSECRETS_AGENT`. It only reads that variable. It never sets it and never removes it | The other tool's README names it as the way to opt in an agent program that is not recognized by itself. Reading one more variable can only add masking. Both reviewers ruled the other way (drop it for clean isolation). The note under this table says who decided and what the search found | One name from the other tool stays in the code. A shell that sets it gets masked output from both tools |
 | D7 | `fastsecrets run` removes `FASTSECRETS_*` and `_FASTSECRETS_*` from the child's environment, except `FASTSECRETS_AGENT`. It leaves `AGE_KEY` and `SECRETS_*` alone | v3's wording would have turned agent mode off in nested calls. The reviewers split on the other tool's variables; they are not ours to remove | A child sees the other tool's settings, as in any shell |
 | D8 | Keychain items are named `fastsecrets:<NAME>`, and cleanup touches only that prefix | Both reviewers agree. Today one tool's cleanup can delete the other's items | A script that looked up a bare name must call `fastsecrets get` |
 | D9 | The store has a `format` file. Four cases: no store yet, a store without the file (refused), `1` (fine), anything else (refused as newer or damaged). Checked before the key, the lock or the cache | A missing file alone cannot tell these apart | One small file |
@@ -224,6 +229,40 @@ A is safe to pick because keys can be swapped: recipients are plain lines, and
 | D14 | The 64 KB header limit is checked in bytes on write | Design change 6 | About 40 keys per scope |
 | D15 | The recovery file's scrypt work factor is pinned at 18 | Stock `age` on any machine must open it. The crate has the setting (one reviewer said it does not; the source and a compile check say it does) | Unlock time not measured yet |
 | D16 | Dropped since v2: posture, pin, second key, migration, sealed keys, handing files to an outside `age` | Nothing left for them to do | None |
+
+**D6: who decided, and what the search found**
+
+The project's assistant made this call so the owner would not have to answer Q2. It is not
+the owner's own decision, and the owner can reverse it with one word.
+
+On 2026-12-06 a read-only search of the owner's Mac looked for the variable in the shell
+profiles, the settings folders of six agent programs (Claude Code, Codex, Gemini, agy,
+Hermes and Pi), one shared agents folder, the background job definitions, the personal
+scripts folder and the source tree. No secret store, key or keychain was opened. What it
+found:
+
+- Nothing sets it. No shell profile, agent setting, hook, background job or wrapper script
+  assigns `SECRETS_AGENT`. The shell this search ran in did not have it set either.
+- Every hit in the source tree (452 lines in 107 files) is inside a checkout of this project
+  or of its site and benchmark drafts: the tool's own code, tests and docs.
+- One saved terminal transcript in one agent's cache shows a one-off command that set it
+  for a single call. Nothing there sets it for later shells.
+- The other tool's README and helper library name it as the opt-in for an agent program
+  that is not recognized by itself.
+
+So the search found no setup that depends on this variable today. Nothing was found that
+needs it. It stays as a safety net, at the price of one extra name in the code. If the owner
+later wants the clean break both reviewers asked for, dropping it is a one-line change plus
+the T9 case.
+
+Limits of this evidence:
+
+- Only this one Mac was searched. The owner's other machines were not.
+- Only the places listed above were searched. Other agent programs, and the rest of the
+  settings area (where the secret stores live), were left alone.
+- The brief gave one more reason: that two of the owner's agent programs are not in the
+  recognized list. That was not confirmed. One of them runs through Codex, whose shells are
+  recognized. For the other, see U15 in section 10.
 
 ## 5. Design of 1.0.0
 
@@ -236,7 +275,7 @@ A is safe to pick because keys can be swapped: recipients are plain lines, and
 | State folder | `SECRETS_STATE_DIR`, `~/.local/state/fastsecrets` | `FASTSECRETS_STATE_DIR`, default `~/.fastsecrets/state` |
 | Settings | `SECRETS_BACKEND`, `SECRETS_KEYCHAIN`, `SECRETS_ALLOW_KEYCHAIN`, `SECRETS_PASTEBOARD`, `SECRETS_COPY_SECONDS`, `SECRETS_LOCK_WAIT` | `FASTSECRETS_BACKEND`, `FASTSECRETS_KEYCHAIN`, `FASTSECRETS_ALLOW_KEYCHAIN`, `FASTSECRETS_PASTEBOARD`, `FASTSECRETS_COPY_SECONDS`, `FASTSECRETS_LOCK_WAIT` |
 | Debug settings | `SECRETS_FAST_TRACE`, `SECRETS_FAST_FUZZ_ITERS` | `FASTSECRETS_TRACE`, `FASTSECRETS_FUZZ_ITERS` |
-| Agent flag | `SECRETS_AGENT` | `FASTSECRETS_AGENT` (and D6) |
+| Agent flag | `SECRETS_AGENT` | `FASTSECRETS_AGENT`. `SECRETS_AGENT` is still read as a marker, never set or removed (D6) |
 | Outside age program | `SECRETS_FAST_AGE` | Removed |
 | Internal variables, temp files | `_SECRETS_*`, `.secrets-render.*` | `_FASTSECRETS_*`, `.fastsecrets-render.*` |
 | Keychain item | service `<NAME>` | service `fastsecrets:<NAME>` |
@@ -387,7 +426,7 @@ code. Tests write only to temporary folders, never to a real store, key or keych
 | T6 | The shared age vectors pass, the good ones and the bad ones |
 | T7 | Stores written by fastsecrets open with stock age 1.3.2 and 1.4.0, and files written by them open in fastsecrets |
 | T8 | Recovery: `init`, `recovery init`, `recovery test` on an empty store; a scope this machine cannot read (named, `verify` fails, and a second machine completes it); a scope added later; the cap; an interrupted run; and the exact one-step stock command on env and logins files |
-| T9 | With every old name pointing at trap folders, and a 0.x store, key and state in place, the suite passes and the traps and the 0.x files are byte-for-byte unchanged. A nested `fastsecrets` inside `run` still sees agent mode |
+| T9 | With every old name pointing at trap folders, and a 0.x store, key and state in place, the suite passes and the traps and the 0.x files are byte-for-byte unchanged. A nested `fastsecrets` inside `run` still sees agent mode. With no other marker set, `SECRETS_AGENT=1` alone turns agent mode on, and so does `FASTSECRETS_AGENT=1` alone (D6) |
 | T10 | The upgrade page's commands, run exactly as printed against a 0.6.0 test store, bring every name across |
 | T11 | No old name and no call to an `age` program is left in the source, helpers, packaging or docs, apart from a short allowed list |
 | T12 | Keychain names: only in the opt-in system test, on a throwaway keychain. Cleanup removes only `fastsecrets:` items |
@@ -468,13 +507,15 @@ I will not do any of this. It touches your real store and keys.
 | U12 | The new home folder `~/.fastsecrets` and the per-version helper folders are new in v4. No reviewer has attacked them | A review of v4, or the builder's first pass |
 | U13 | Stock age 1.3.0, the first version with PQ keys, was not run. 1.3.2 and 1.4.0 were | T7 with 1.3.0 if the README wants to name it |
 | U14 | The `libcrux-ml-kem` and `fips203` notes in the council file come from a research pass | Read each project's page before quoting them |
+| U15 | Which marker variables the agy command-line agent sets in the shells it starts. Its program file mentions `GEMINI_CLI` and the text `AI_AGENT` (which may be part of a longer name), both on the recognized list, and a name of its own, which is not. Nothing was run to see which one a shell gets | Print the variable names (not the values) from inside one of its shells. If it sets a marker of its own, add that name to the recognized list |
 
 ## 11. Left to you, not asked now
 
 - **Drop the keychain option in 1.0.0?** One reviewer proposed it: the fast reader ignores
   it, and it keeps plain values in keychain items. It would remove a feature, so it stays
   unless you say otherwise.
-- **A third council pass on v4**, before a builder starts. I did not start one.
+- **A third council pass on v4**, before a builder starts. I did not start one, and none
+  is planned for now.
 
 ## 12. What changed from v3, by finding
 
