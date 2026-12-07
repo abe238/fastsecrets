@@ -334,6 +334,7 @@ dependencies = [
  "libc",
  "p256",
  "sha2",
+ "sha3",
  "zeroize",
 ]
 

@@ -67,8 +67,8 @@ pub fn decode(s: &str) -> Option<(String, Vec<u8>)> {
     Some((String::from_utf8(hrp.to_vec()).ok()?, out))
 }
 
-/// Encodes data with a lowercase HRP (tests only: the tool itself never encodes).
-#[cfg(test)]
+/// Encodes data with a lowercase HRP. The tool encodes only public halves and the chip
+/// key's wrapped blobs, when it renders a chip key file (`chipkey::render`).
 pub fn encode(hrp: &str, data: &[u8]) -> String {
     let hrp = hrp.to_ascii_lowercase();
     let mut data5 = Vec::with_capacity(data.len() * 8 / 5 + 1);

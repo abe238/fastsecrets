@@ -52,6 +52,8 @@ macro_rules! out {
 
 pub mod audit;
 pub mod bech32;
+pub mod chip;
+pub mod chipkey;
 pub mod decrypt;
 pub mod handoff;
 mod hidden;
@@ -468,7 +470,11 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     // The key is checked before any store file is read (plan 5.3 rule 1).
     let parsed = if over { Err("the key file is over 16 MiB".to_string()) } else { keyfile::parse(&key_bytes) };
     let key = match parsed {
-        Ok(k) => k,
+        Ok(keyfile::Key::File(k)) => k,
+        // Fail closed until the chip read path is in place.
+        Ok(keyfile::Key::Chip(_)) => {
+            return Err(fail_all(cmd, names, "not read: the key file holds a chip key, which this build does not read yet"))
+        }
         Err(why) => {
             audit::fast(&cfg.state_dir, &format!("refused: {why}"), 0.0, names);
             return Err(fail_all(cmd, names, &format!("not read: the key file {} is refused: {why}", cfg.age_key.display())));
@@ -665,7 +671,7 @@ mod tests {
     fn warm_read_decrypts_only_the_indexed_scope() {
         let dir = testutil::TempDir::new("warm");
         let (text, recipient) = pq::generate_key();
-        let kf = keyfile::parse(text.as_bytes()).unwrap();
+        let keyfile::Key::File(kf) = keyfile::parse(text.as_bytes()).unwrap() else { panic!("a file key") };
         let me: age::pq::Recipient = recipient.parse().unwrap();
         let cfg = Config {
             secrets_dir: dir.path().join("s"),
@@ -713,7 +719,7 @@ mod tests {
     fn warm_read_of_a_refused_scope_gives_no_answer_and_records_the_refusal() {
         let dir = testutil::TempDir::new("warm-refused");
         let (text, recipient) = pq::generate_key();
-        let kf = keyfile::parse(text.as_bytes()).unwrap();
+        let keyfile::Key::File(kf) = keyfile::parse(text.as_bytes()).unwrap() else { panic!("a file key") };
         let me: age::pq::Recipient = recipient.parse().unwrap();
         let cfg = Config {
             secrets_dir: dir.path().join("s"),

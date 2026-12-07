@@ -43,7 +43,7 @@ fn usage(line: &str) -> i32 {
 }
 
 /// The key file at `path`, as the reader reads it (same limit, same rules).
-fn load_key(op: &str, path: &Path) -> Result<pq::FileKey, i32> {
+fn load_key(op: &str, path: &Path) -> Result<keyfile::Key, i32> {
     let read = std::fs::File::open(path).and_then(|mut f| util::read_zeroized(&mut f, keyfile::MAX_KEY_FILE));
     let (bytes, over) = read.map_err(|_| fail(op, &format!("cannot read the key file {}", path.display())))?;
     let parsed = if over { Err("the key file is over 16 MiB".to_string()) } else { keyfile::parse(&bytes) };
@@ -88,7 +88,9 @@ fn decrypt(args: &[OsString]) -> i32 {
     let file = Path::new(file);
     // The key before the file (plan 5.3 rule 1).
     let key = match load_key(OP, &Config::from_env().age_key) {
-        Ok(k) => k,
+        Ok(keyfile::Key::File(k)) => k,
+        // Fail closed until the chip read path is in place.
+        Ok(keyfile::Key::Chip(_)) => return fail(OP, "the key file holds a chip key, which this build does not read yet"),
         Err(code) => return code,
     };
     let Ok(ct) = std::fs::read(file) else {

@@ -29,6 +29,10 @@ base64 = "0.23"
 # Point validation and decompression of stanza shares (same version age 0.13 uses); in the
 # tests also the software ECDH stand-in for the Secure Enclave.
 p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
+# The joining step of a post-quantum chip entry (SHA3-256 over the two shared secrets, as
+# age-plugin-se 0.3.0 and the age crate's hpke do it). Already in Cargo.lock through age;
+# `zeroize` so the hash state that held the secrets is wiped on drop.
+sha3 = { version = "0.12", default-features = false, features = ["zeroize"] }
 
 [workspace]
 # The post-quantum core. `crates/assurance` is a workspace of its own (C build for a
