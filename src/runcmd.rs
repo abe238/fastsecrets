@@ -50,13 +50,14 @@ process holding the values stays behind.
                 for a run-only secret (set with 'fastsecrets set NAME --run-only').
   --keep-env    do not remove this tool's own settings from COMMAND's environment.
 
-COMMAND gets the caller's environment plus the requested variables, minus AGE_KEY and
-every SECRETS_* and _SECRETS_* variable except SECRETS_AGENT (a command that calls
-'fastsecrets' itself then uses the default store; --keep-env passes them on).
+COMMAND gets the caller's environment plus the requested variables, minus every
+FASTSECRETS_* and _FASTSECRETS_* variable except FASTSECRETS_AGENT (a command that calls
+'fastsecrets' itself then uses the default store; --keep-env passes them on). Other
+tools' variables pass through as the caller set them.
 
-Masking is off unless --mask is given or one of the agent variables (SECRETS_AGENT,
-CLAUDECODE, ...) is set: a wrapper that starts this tool with a clean environment must
-pass --mask or SECRETS_AGENT=1.
+Masking is off unless --mask is given or one of the agent variables (FASTSECRETS_AGENT,
+SECRETS_AGENT, CLAUDECODE, ...) is set: a wrapper that starts this tool with a clean
+environment must pass --mask or FASTSECRETS_AGENT=1.
 
 Masking is a guard against an accidental echo, not a security boundary. It matches the
 exact bytes of a value of 6 bytes or more, also when the value arrives in several
@@ -257,11 +258,15 @@ fn parse(args: &[OsString]) -> Result<Args, i32> {
     Ok(a)
 }
 
-/// This tool's own settings: where the store, the key and the state live. The command
-/// does not need them. SECRETS_AGENT stays: it is the caller's policy flag ("an agent is
+/// This tool's own settings and internal variables (plan D7): where the store, the key
+/// and the state live, and any `_FASTSECRETS_*` hand-off value. The command does not need
+/// them. It goes by prefix, not by a list of known names, so a variable added later is
+/// removed too. FASTSECRETS_AGENT stays: it is the caller's policy flag ("an agent is
 /// reading this output"), and dropping it would switch masking off in a nested call.
+/// Other tools' variables (the `secrets` CLI's and age's) are left as the caller had them.
+/// The bash `fastsecrets-run` (used for logins) applies the same rule.
 fn scrubbed(key: &[u8]) -> bool {
-    key == b"AGE_KEY" || ((key.starts_with(b"SECRETS_") || key.starts_with(b"_SECRETS_")) && key != b"SECRETS_AGENT")
+    (key.starts_with(b"FASTSECRETS_") || key.starts_with(b"_FASTSECRETS_")) && key != b"FASTSECRETS_AGENT"
 }
 
 /// The command's environment, each entry `KEY=value\0`: the caller's, minus this tool's

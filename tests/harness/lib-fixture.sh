@@ -3,13 +3,13 @@
 # Sourced, never executed. Bash 3.2 compatible. DUMMY VALUES ONLY: nothing here is a
 # real secret, and every name starts with SFT_ so it cannot collide with a real store.
 #
-# Needs: age, age-keygen, perl; age-plugin-se for Secure Enclave keys (macOS).
+# Needs: age, age-keygen (1.3.2 or later, for -pq), perl.
 
-# fx_keygen KIND OUT: write a new identity file. KIND is x25519 or se.
+# fx_keygen KIND OUT: write a new identity file. KIND is pq (a post-quantum file key, the
+# only kind the reader reads).
 fx_keygen() {
   case "$1" in
-    x25519) age-keygen -o "$2" >/dev/null 2>&1 ;;
-    se) age-plugin-se keygen --access-control none --recipient-type tag -o "$2" >/dev/null 2>&1 ;;
+    pq) age-keygen -pq -o "$2" >/dev/null 2>&1 ;;
     *) return 2 ;;
   esac
 }

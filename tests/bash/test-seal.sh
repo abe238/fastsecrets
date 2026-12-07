@@ -13,11 +13,11 @@ S get ALPHA >/dev/null; S get BETA >/dev/null
 # ---- a set seals the log in the commit it pushes ----
 printf 'v1' | S set NEWONE --scope all >/dev/null 2>&1
 ID="$(cat "$T/state/machine-id")"
-SEALS="$SECRETS_DIR/audit-seals/$ID.txt"
+SEALS="$FASTSECRETS_DIR/audit-seals/$ID.txt"
 yes "the seal file exists" test -s "$SEALS"
-eq "the seal is in the set's own commit" "$(git -C "$SECRETS_DIR" show --name-only --format= HEAD | sort | tr '\n' ' ')" "audit-seals/$ID.txt store/all.env.age "
+eq "the seal is in the set's own commit" "$(git -C "$FASTSECRETS_DIR" show --name-only --format= HEAD | sort | tr '\n' ' ')" "audit-seals/$ID.txt store/all.env.age "
 yes "and it was pushed" test "$(git -C "$T/origin.git" show "main:audit-seals/$ID.txt")" = "$(cat "$SEALS")"
-yes "nothing left uncommitted" test -z "$(git -C "$SECRETS_DIR" status --porcelain)"
+yes "nothing left uncommitted" test -z "$(git -C "$FASTSECRETS_DIR" status --porcelain)"
 line1="$(head -1 "$SEALS")"
 eq "a seal is: time, offset, sha256 of the log up to it" "$(printf '%s' "$line1" | awk '{print NF}')" "3"
 want="$(head -c "$(printf '%s' "$line1" | cut -d' ' -f2)" "$L" | shasum -a 256 | cut -d' ' -f1)"
@@ -35,16 +35,16 @@ S get ALPHA >/dev/null
 out="$(S log verify 2>&1)"; r=$?
 eq "an unsealed read still verifies" "$r" "0"
 hasnt "and is not 0 bytes" "$out" "unsealed: 0 bytes"
-head_before="$(git -C "$SECRETS_DIR" rev-parse HEAD)"
+head_before="$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)"
 out="$(S log seal 2>&1)"; r=$?
 eq "log seal succeeds" "$r" "0"
 has "and pushes" "$out" "sealed, pushed"
-yes "as its own commit" test "$(git -C "$SECRETS_DIR" log -1 --format=%s)" = "fastsecrets log seal: $ID"
-yes "local and remote agree" test "$(git -C "$SECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
+yes "as its own commit" test "$(git -C "$FASTSECRETS_DIR" log -1 --format=%s)" = "fastsecrets log seal: $ID"
+yes "local and remote agree" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
 has "now nothing is unsealed" "$(S log verify 2>&1)" "unsealed: 0 bytes"
-head_before="$(git -C "$SECRETS_DIR" rev-parse HEAD)"
+head_before="$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)"
 has "nothing new: no seal" "$(S log seal 2>&1)" "nothing new to seal"
-eq "and no commit" "$(git -C "$SECRETS_DIR" rev-parse HEAD)" "$head_before"
+eq "and no commit" "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" "$head_before"
 
 # ---- a change to a sealed line is named; restoring it passes again ----
 cp "$L" "$T/log.bak"
@@ -104,18 +104,18 @@ rc "two rotations between seals fail verify" 1 S log verify
 out="$(S log seal 2>&1)"; r=$?
 eq "a seal still goes through" "$r" "0"
 has "and says an earlier seal no longer matches" "$out" "no longer matches"
-rc "an agent cannot restart the chain" 1 env SECRETS_AGENT=1 "$FS" log seal --restart
+rc "an agent cannot restart the chain" 1 env FASTSECRETS_AGENT=1 "$FS" log seal --restart
 yes "a person can" S log seal --restart
 out="$(S log verify 2>&1)"; r=$?
 eq "after a restart, verify passes" "$r" "0"
 has "and says what it no longer checks" "$out" "before the restart"
 
 # ---- an agent's set seals too; a refused push leaves no seal behind ----
-SECRETS_AGENT=1 S get ALPHA >/dev/null
+FASTSECRETS_AGENT=1 S get ALPHA >/dev/null
 n_before="$(wc -l <"$SEALS")"
-printf 'v2' | SECRETS_AGENT=1 "$FS" set NEWONE --scope all >/dev/null 2>&1
+printf 'v2' | FASTSECRETS_AGENT=1 "$FS" set NEWONE --scope all >/dev/null 2>&1
 yes "an agent's set adds a seal" test "$(wc -l <"$SEALS")" -gt "$n_before"
-state() { git -C "$SECRETS_DIR" rev-parse HEAD; git -C "$SECRETS_DIR" status --porcelain; shasum "$SECRETS_DIR"/store/* "$SEALS"; }
+state() { git -C "$FASTSECRETS_DIR" rev-parse HEAD; git -C "$FASTSECRETS_DIR" status --porcelain; shasum "$FASTSECRETS_DIR"/store/* "$SEALS"; }
 before="$(state)"
 S get ALPHA >/dev/null
 printf '#!/bin/sh\nexit 1\n' >"$T/origin.git/hooks/pre-receive"; chmod +x "$T/origin.git/hooks/pre-receive"
@@ -135,25 +135,25 @@ git clone -q "$T/origin.git" "$T/other" 2>/dev/null
 printf '# moved\n' >>"$T/other/recipients/mac.txt"
 git -C "$T/other" commit -qam "moved meanwhile"
 printf '#!/bin/sh\n[ -e "%s/move-once" ] || exit 0\nrm -f "%s/move-once"\nenv -i PATH="%s" git -C "%s/other" push -q origin main\n' \
-  "$T" "$T" "$PATH" "$T" >"$SECRETS_DIR/.git/hooks/pre-commit"
-chmod +x "$SECRETS_DIR/.git/hooks/pre-commit"; touch "$T/move-once"
-git -C "$SECRETS_DIR" pull -q --ff-only
-synced="$(git -C "$SECRETS_DIR" rev-parse HEAD)"
+  "$T" "$T" "$PATH" "$T" >"$FASTSECRETS_DIR/.git/hooks/pre-commit"
+chmod +x "$FASTSECRETS_DIR/.git/hooks/pre-commit"; touch "$T/move-once"
+git -C "$FASTSECRETS_DIR" pull -q --ff-only
+synced="$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)"
 out="$(S load 2>&1)"; r=$?
 eq "a load whose seal meets a moved remote still succeeds" "$r" "0"
 has "and says the seal was undone" "$out" "could not push the access-log seal"
-eq "it stays at the commit it loaded" "$(git -C "$SECRETS_DIR" rev-parse HEAD)" "$synced"
-yes "and leaves nothing uncommitted" test -z "$(git -C "$SECRETS_DIR" status --porcelain)"
+eq "it stays at the commit it loaded" "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" "$synced"
+yes "and leaves nothing uncommitted" test -z "$(git -C "$FASTSECRETS_DIR" status --porcelain)"
 no "the other machine's commit really landed" test "$(git -C "$T/origin.git" rev-parse main)" = "$synced"
-eq "last-sync names the commit it loaded" "$(cut -d' ' -f2 "$T/state/last-sync")" "$(git -C "$SECRETS_DIR" rev-parse --short HEAD)"
-rm -f "$SECRETS_DIR/.git/hooks/pre-commit"
+eq "last-sync names the commit it loaded" "$(cut -d' ' -f2 "$T/state/last-sync")" "$(git -C "$FASTSECRETS_DIR" rev-parse --short HEAD)"
+rm -f "$FASTSECRETS_DIR/.git/hooks/pre-commit"
 
 # ---- load (the hourly sync) seals only what grew, and each machine its own file ----
 yes "load seals after a pull" S load
-yes "pushed" test "$(git -C "$SECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
-head_before="$(git -C "$SECRETS_DIR" rev-parse HEAD)"
+yes "pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
+head_before="$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)"
 S load >/dev/null 2>&1
-eq "a load with nothing new commits nothing" "$(git -C "$SECRETS_DIR" rev-parse HEAD)" "$head_before"
+eq "a load with nothing new commits nothing" "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" "$head_before"
 eq "its last line is unchanged for the sync log" "$(S load 2>&1 | tail -1 | cut -c1-9)" "verified "
 S load --no-pull >/dev/null 2>&1
 mk_server
@@ -179,7 +179,7 @@ printf '2026-01-01T00:00:00Z restart\n' >>"$SEALS"
 out="$(S log verify 2>&1)"; r=$?
 eq "an appended local line fails verify" "$r" "1"
 has "and is named as not on the remote" "$out" "1 seal line(s) here are not in the copy last fetched"
-out="$(printf 'v5' | SECRETS_AGENT=1 "$FS" set NEWONE --scope all 2>&1)"; r=$?
+out="$(printf 'v5' | FASTSECRETS_AGENT=1 "$FS" set NEWONE --scope all 2>&1)"; r=$?
 eq "an agent's set still goes through" "$r" "0"
 has "without a seal, and says why" "$out" "is not as last pushed"
 eq "and the forged seals were not pushed" "$(pushed)" "$was"
@@ -190,14 +190,14 @@ eq "and pushes nothing" "$(pushed)" "$was"
 # A rewritten (not appended) line is not published either.
 cp "$T/seals.bak" "$SEALS"
 perl -pi -e 's/ [0-9a-f]{64}$/ 0000000000000000000000000000000000000000000000000000000000000000/ if eof' "$SEALS"
-printf 'v6' | SECRETS_AGENT=1 "$FS" set NEWONE --scope all >/dev/null 2>&1
+printf 'v6' | FASTSECRETS_AGENT=1 "$FS" set NEWONE --scope all >/dev/null 2>&1
 eq "a rewritten seal line is not pushed by a set" "$(pushed)" "$was"
 # A local commit of the seals file (not pushed) is not published by a seal either.
 cp "$T/seals.bak" "$SEALS"; printf '2026-01-01T00:00:00Z restart\n' >>"$SEALS"
-git -C "$SECRETS_DIR" commit -qm forged -- "audit-seals/$ID.txt"
+git -C "$FASTSECRETS_DIR" commit -qm forged -- "audit-seals/$ID.txt"
 rc "log seal refuses a local unpushed seals commit" 1 S log seal
 eq "and pushes nothing" "$(pushed)" "$was"
-git -C "$SECRETS_DIR" reset -q --hard '@{upstream}'
+git -C "$FASTSECRETS_DIR" reset -q --hard '@{upstream}'
 cp "$T/log.bak" "$L"
 yes "restored, it verifies" S log verify
 yes "and seals again" S log seal

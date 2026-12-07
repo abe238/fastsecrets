@@ -25,8 +25,14 @@ impl Drop for TempDir {
     }
 }
 
-/// Encrypts `plain` to one X25519 recipient.
-pub fn encrypt(to: &age::x25519::Recipient, plain: &[u8]) -> Vec<u8> {
+/// A committed file under tests/fixtures.
+pub fn fixture(name: &str) -> Vec<u8> {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+    std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// Encrypts `plain` to one post-quantum recipient.
+pub fn encrypt(to: &age::pq::Recipient, plain: &[u8]) -> Vec<u8> {
     use std::io::Write;
     let enc = age::Encryptor::with_recipients(std::iter::once(to as _)).unwrap();
     let mut out = Vec::new();

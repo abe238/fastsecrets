@@ -1,38 +1,15 @@
-//! Parses the `AGE_KEY` identity file the way the `age` CLI does (one identity per
-//! non-comment, non-empty line, in file order), keeping only what this tool can decrypt
-//! natively. Anything else marks the whole file `unsupported`: the read then fails closed
-//! (or, when SECRETS_FAST_AGE names an age binary, every scope is delegated to it), so an
-//! identity this parser does not understand can never turn into a different answer.
-
-use std::str::FromStr;
-
-use zeroize::Zeroizing;
+//! Reads the `FASTSECRETS_KEY` key file. What it accepts is exactly the core's `parse_key_file`:
+//! one post-quantum file key, comments and blank lines allowed. This file only adds a
+//! clearer reason for what the core refuses (a classic key, a chip key, two keys), so a
+//! person who points the reader at an old key learns why. No reason names any part of the
+//! file's content, only line numbers.
 
 use crate::bech32;
+use crate::pq;
 
-/// A Secure Enclave identity that is safe to use natively.
-pub struct SeKey {
-    /// The key's `dataRepresentation` blob (a handle only this Mac's SE can use).
-    pub handle: Zeroizing<Vec<u8>>,
-    /// Compressed public point from the `# public key:` comment.
-    pub pub33: [u8; 33],
-}
-
-pub enum Ident {
-    X25519(age::x25519::Identity),
-    /// `AGE-SECRET-KEY-PQ-1...`: the hybrid ML-KEM-768 + X25519 key age-keygen 1.4.0 makes
-    /// by default.
-    Pq(age::pq::Identity),
-    Se,
-}
-
-pub struct KeyFile {
-    /// Identities in file order. `Se` refers to `se`.
-    pub order: Vec<Ident>,
-    pub se: Option<SeKey>,
-    /// Set when some identity cannot be used natively; the reason is reported and logged.
-    pub unsupported: Option<&'static str>,
-}
+/// The largest key file read (Go age's limit for an identity file). A larger one is
+/// refused before it is parsed.
+pub const MAX_KEY_FILE: usize = 1 << 24;
 
 /// age-plugin-se identities can be length-prefixed (P-256 blob, then ML-KEM blob): the
 /// post-quantum form. Mirrors `Identity.parseData` in Plugin.swift.
@@ -49,211 +26,116 @@ pub fn is_pq_handle(d: &[u8]) -> bool {
     d.len() == o + 2 + n2
 }
 
-fn decode_pub33(s: &str) -> Option<[u8; 33]> {
-    let (hrp, data) = bech32::decode(s)?;
-    // age1tag (what --recipient-type tag writes) and age1se encode the same point.
-    if hrp != "age1tag" && hrp != "age1se" {
-        return None;
+/// The one post-quantum file key in `bytes`, or a one-line reason it is refused.
+// Under the data-independent-timing mode from start to end: the core's parser takes its
+// own guard, and `clearer` reads the key lines again after that guard is gone.
+#[deny(let_underscore_drop)]
+pub fn parse(bytes: &[u8]) -> Result<pq::FileKey, String> {
+    let _timing = pq::timing::Guard::enter();
+    if bytes.len() > MAX_KEY_FILE {
+        return Err("the key file is over 16 MiB".into());
     }
-    let a: [u8; 33] = data.try_into().ok()?;
-    (a[0] == 2 || a[0] == 3).then_some(a)
+    pq::parse_key_file(bytes).map_err(|core_reason| clearer(bytes).unwrap_or(core_reason))
 }
 
-pub fn parse(bytes: &[u8]) -> KeyFile {
-    let mut order = Vec::new();
-    let mut se_handles: Vec<Zeroizing<Vec<u8>>> = Vec::new();
-    let mut access: Vec<&[u8]> = Vec::new();
-    let mut pubs: Vec<&[u8]> = Vec::new();
-    // Go age's identity-file limits: 16 MiB in all, and a bufio.Scanner line (with any
-    // trailing \r, without the \n) shorter than 64 KiB. Past either, `age -d` fails.
-    let mut unsupported = (bytes.len() > 1 << 24).then_some("identity file over 16 MiB");
-
-    for raw in bytes.split(|&b| b == b'\n') {
-        if raw.len() >= 64 * 1024 {
-            unsupported = unsupported.or(Some("identity file line of 64 KiB or more"));
+/// A clearer reason than the core's for a key file that holds something other than one
+/// post-quantum file key. None when the core's own reason is the best one (a damaged
+/// post-quantum key, a line that is no key at all, no key). Lines are read by the core's
+/// own line reader (`pq::key_file_lines`), so the two can never count lines differently.
+fn clearer(bytes: &[u8]) -> Option<String> {
+    let mut first: Option<(usize, &str)> = None;
+    for (n, raw) in pq::key_file_lines(bytes) {
+        let line = std::str::from_utf8(raw).ok()?;
+        let is_key = ["AGE-SECRET-KEY-", "AGE-PLUGIN-SE-1"].iter().any(|p| line.starts_with(p));
+        if !is_key {
+            return None;
         }
-        // Go's line scanner drops one trailing \r.
-        let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-        if line.is_empty() {
-            continue;
+        if first.is_some() {
+            return Some(format!("line {n}: a second key; a key file holds one key"));
         }
-        if line.starts_with(b"#") {
-            if let Some(v) = line.strip_prefix(b"# access control: ") {
-                access.push(v);
-            } else if let Some(v) = line.strip_prefix(b"# public key: ") {
-                // Only a Secure Enclave public key counts. The comment age-keygen writes
-                // above an X25519 or post-quantum key in the same file is not about the SE key.
-                if v.starts_with(b"age1tag1") || v.starts_with(b"age1se1") {
-                    pubs.push(v);
-                }
-            }
-            continue;
-        }
-        if line.starts_with(b"AGE-SECRET-KEY-PQ-1") {
-            match std::str::from_utf8(line).ok().and_then(|s| age::pq::Identity::from_str(s).ok()) {
-                Some(id) => order.push(Ident::Pq(id)),
-                None => unsupported = unsupported.or(Some("unparsed post-quantum identity")),
-            }
-        } else if line.starts_with(b"AGE-SECRET-KEY-1") {
-            match std::str::from_utf8(line).ok().and_then(|s| age::x25519::Identity::from_str(s).ok()) {
-                Some(id) => order.push(Ident::X25519(id)),
-                None => unsupported = unsupported.or(Some("unparsed X25519 identity")),
-            }
-        } else if line.starts_with(b"AGE-PLUGIN-SE-1") {
-            match std::str::from_utf8(line).ok().and_then(bech32::decode) {
-                Some((hrp, data)) if hrp == "age-plugin-se-" => {
-                    se_handles.push(Zeroizing::new(data));
-                    order.push(Ident::Se);
-                }
-                _ => unsupported = unsupported.or(Some("unparsed SE identity")),
-            }
-        } else {
-            unsupported = unsupported.or(Some("identity type not supported natively"));
-        }
+        first = Some((n, line));
     }
-
-    let mut se = None;
-    if unsupported.is_none() && !se_handles.is_empty() {
-        if se_handles.len() > 1 {
-            unsupported = Some("more than one Secure Enclave identity");
-        } else if is_pq_handle(&se_handles[0]) {
-            unsupported = Some("post-quantum Secure Enclave identity");
-        } else if access.is_empty() || access.iter().any(|a| *a != b"none") {
-            unsupported = Some("Secure Enclave key whose access control is not none");
-        } else {
-            let decoded: Vec<Option<[u8; 33]>> = pubs
-                .iter()
-                .map(|p| std::str::from_utf8(p).ok().and_then(decode_pub33))
-                .collect();
-            match decoded.first() {
-                Some(Some(first)) if decoded.iter().all(|d| d.as_ref() == Some(first)) => {
-                    se = Some(SeKey { handle: se_handles.pop().unwrap(), pub33: *first });
-                }
-                _ => unsupported = Some("SE public key comment missing or ambiguous"),
+    let (n, line) = first?;
+    if line.starts_with("AGE-SECRET-KEY-PQ-1") {
+        None
+    } else if line.starts_with("AGE-SECRET-KEY-1") {
+        Some(format!("line {n}: a classic key; this version reads post-quantum keys only"))
+    } else if line.starts_with("AGE-PLUGIN-SE-1") {
+        match bech32::decode(line) {
+            Some((hrp, data)) if hrp == "age-plugin-se-" && is_pq_handle(&data) => {
+                Some(format!("line {n}: a post-quantum chip key, which this build does not read yet"))
             }
+            _ => Some(format!("line {n}: a classic chip key; this version reads post-quantum keys only")),
         }
+    } else {
+        None
     }
-    if !cfg!(target_os = "macos") && se.is_some() {
-        se = None;
-        unsupported = Some("Secure Enclave identity on a platform without the Secure Enclave");
-    }
-    KeyFile { order, se, unsupported }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use age::secrecy::ExposeSecret;
 
-    fn x25519_line() -> String {
-        age::x25519::Identity::generate().to_string().expose_secret().to_string()
+    /// A made-up chip line around a handle: no chip key inside.
+    fn chip_line(handle: &[u8]) -> String {
+        bech32::encode("AGE-PLUGIN-SE-", handle).to_ascii_uppercase()
     }
 
-    fn se_file(access: &str, pubc: &str, handle: &[u8]) -> String {
-        format!(
-            "# created: 2026-01-01T00:00:00Z\n# access control: {access}\n{pubc}\n{}\n",
-            bech32::encode("AGE-PLUGIN-SE-", handle).to_ascii_uppercase()
-        )
-    }
-
-    fn pub_comment() -> (String, [u8; 33]) {
-        let mut p = [7u8; 33];
-        p[0] = 2;
-        (format!("# public key: {}", bech32::encode("age1tag", &p)), p)
-    }
-
+    /// One case per row of the key file table: only one post-quantum file key reads, and
+    /// no refusal shows any part of the file.
     #[test]
-    fn x25519_lines_and_comments() {
-        let k = format!("# a comment\n\n{}\r\n{}\n", x25519_line(), x25519_line());
-        let kf = parse(k.as_bytes());
-        assert!(kf.unsupported.is_none());
-        assert_eq!(kf.order.len(), 2);
-        assert!(kf.se.is_none());
-    }
-
-    #[test]
-    fn post_quantum_identity_is_native() {
-        let pq = age::pq::Identity::generate();
-        let k = format!("{}\n{}\n", x25519_line(), pq.to_string().expose_secret());
-        let kf = parse(k.as_bytes());
-        assert!(kf.unsupported.is_none());
-        assert!(matches!(kf.order[..], [Ident::X25519(_), Ident::Pq(_)]));
-    }
-
-    #[test]
-    fn unknown_lines_are_unsupported() {
-        for bad in [
-            "AGE-PLUGIN-YUBIKEY-1QQQQQQ",
-            " AGE-SECRET-KEY-1ABC",
-            "AGE-SECRET-KEY-1NOTVALID",
-            "-----BEGIN OPENSSH PRIVATE KEY-----",
-            "AGE-SECRET-KEY-PQ-1QQQQ",
-            "age-secret-key-pq-1qqqq",
-        ] {
-            let kf = parse(format!("{}\n{bad}\n", x25519_line()).as_bytes());
-            assert!(kf.unsupported.is_some(), "{bad}");
+    fn the_key_file_table() {
+        let (text, recipient) = pq::generate_key();
+        let key = text.lines().last().unwrap().to_string();
+        let k = parse(format!("# a comment\n\n{key}\r\n").as_bytes()).unwrap();
+        assert!(k.recipient() == recipient);
+        // Made up: the classic key prefix and filler letters, no key inside.
+        let classic = "AGE-SECRET-KEY-1MADEUPLINEFORTHISTESTNOKEYINSIDE";
+        let pq_chip = chip_line(&[0u8, 2, 9, 9, 0, 1, 5]);
+        let classic_chip = chip_line(&[0x30u8, 0x82, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let cases: Vec<(&str, String, &str)> = vec![
+            ("classic key", format!("# c\n{classic}\n"), "line 2: a classic key"),
+            ("post-quantum chip key", format!("{pq_chip}\n"), "line 1: a post-quantum chip key"),
+            ("classic chip key", format!("{classic_chip}\n"), "line 1: a classic chip key"),
+            ("chip line that does not decode", "AGE-PLUGIN-SE-1QQQQ\n".into(), "a classic chip key"),
+            ("two post-quantum keys", format!("{key}\n{key}\n"), "line 2: a second key; a key file holds one key"),
+            ("post-quantum and classic", format!("{key}\n{classic}\n"), "line 2: a second key"),
+            ("classic and chip", format!("{classic}\n{classic_chip}\n"), "line 2: a second key"),
+            ("something else", "-----BEGIN OPENSSH PRIVATE KEY-----\n".into(), "line 1: not a post-quantum file key"),
+            ("another plugin", "AGE-PLUGIN-YUBIKEY-1QQQQQQ\n".into(), "line 1: not a post-quantum file key"),
+            ("lower case", key.to_ascii_lowercase(), "line 1: not a post-quantum file key"),
+            ("empty", "# nothing\n".into(), "no key in the key file"),
+        ];
+        for (what, file, want) in &cases {
+            let e = parse(file.as_bytes()).unwrap_err();
+            assert!(e.contains(want), "{what}: {e}");
+            assert!(!e.contains("SECRET-KEY") && !e.contains("PLUGIN") && !e.contains("MADEUP"), "{what}: file text in the reason");
         }
+        // Lines are read as the core reads them: a comment may hold any bytes, and a space
+        // before a key makes the line no key at all.
+        let e = parse(&[&b"# Jos\xe9\n"[..], classic.as_bytes(), &b"\n"[..]].concat()).unwrap_err();
+        assert!(e.contains("line 2: a classic key"), "{e}");
+        let e = parse(format!(" {classic}\n").as_bytes()).unwrap_err();
+        assert!(e.contains("line 1: not a post-quantum file key"), "{e}");
+        // Over 16 MiB: refused before parsing, even when it holds a good key.
+        let mut big = format!("{key}\n").into_bytes();
+        big.resize(MAX_KEY_FILE + 1, b'\n');
+        assert_eq!(parse(&big).unwrap_err(), "the key file is over 16 MiB");
+        big.truncate(MAX_KEY_FILE);
+        assert!(parse(&big).is_ok());
+        assert!(is_pq_handle(&[0u8, 2, 9, 9, 0, 1, 5]) && !is_pq_handle(&[0x30u8, 0x82, 1, 2]));
     }
 
-    /// Go age reads the identity file with a bufio.Scanner (64 KiB token limit) and caps
-    /// it at 16 MiB; past either, `age -d -i` fails. Probed with age 1.3.2: a line of
-    /// 65535 bytes (a trailing \r counts, the \n does not) works, 65536 fails.
+    /// `parse` takes a timing guard of its own, around the core's: the refusal path reads
+    /// the key lines again in `clearer`, after the core's guard is gone.
     #[test]
-    fn go_scanner_limits_are_unsupported() {
-        let k = x25519_line();
-        let ok = |l: usize| [b"#".repeat(l).as_slice(), b"\n", k.as_bytes(), b"\n"].concat();
-        assert!(parse(&ok(65535)).unsupported.is_none());
-        assert!(parse(&ok(65536)).unsupported.is_some());
-        let cr = [b"#".repeat(65535).as_slice(), b"\r\n", k.as_bytes(), b"\n"].concat();
-        assert!(parse(&cr).unsupported.is_some());
-        let last = |l: usize| [k.as_bytes(), b"\n", b"#".repeat(l).as_slice()].concat();
-        assert!(parse(&last(65535)).unsupported.is_none());
-        assert!(parse(&last(65536)).unsupported.is_some());
-        // 16 MiB + 1 byte in short comment lines
-        let mut big = [k.as_bytes(), b"\n"].concat();
-        while big.len() <= 1 << 24 {
-            big.extend_from_slice(&[b"#".repeat(1023).as_slice(), b"\n"].concat());
-        }
-        big.truncate((1 << 24) + 1);
-        assert!(parse(&big).unsupported.is_some());
-        big.truncate(1 << 24);
-        assert!(parse(&big).unsupported.is_none());
-    }
-
-    #[test]
-    fn se_identity_needs_access_none_and_one_public_key() {
-        let (pc, p) = pub_comment();
-        let h = [0x30u8, 0x82, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-        let kf = parse(se_file("none", &pc, &h).as_bytes());
-        if cfg!(target_os = "macos") {
-            assert!(kf.unsupported.is_none());
-            let se = kf.se.unwrap();
-            assert_eq!(se.pub33, p);
-            assert_eq!(&se.handle[..], &h);
-        } else {
-            assert!(kf.unsupported.is_some());
-        }
-        assert!(parse(se_file("passcode", &pc, &h).as_bytes()).unsupported.is_some());
-        assert!(parse(se_file("none", "# public key: nope", &h).as_bytes()).unsupported.is_some());
-        assert!(parse(se_file("none", "# no public key here", &h).as_bytes()).unsupported.is_some());
-        // two different SE public keys: ambiguous; an X25519 key with its own comment: fine
-        let mut q = [9u8; 33];
-        q[0] = 3;
-        let two_pubs = format!("{pc}\n# public key: {}", bech32::encode("age1se", &q));
-        assert!(parse(se_file("none", &two_pubs, &h).as_bytes()).unsupported.is_some());
-        let x = age::x25519::Identity::generate();
-        let with_x = format!("{}# public key: {}\n{}\n", se_file("none", &pc, &h), x.to_public(), x.to_string().expose_secret());
-        let kf = parse(with_x.as_bytes());
-        if cfg!(target_os = "macos") {
-            assert!(kf.unsupported.is_none(), "{:?}", kf.unsupported);
-            assert!(matches!(kf.order[..], [Ident::Se, Ident::X25519(_)]) && kf.se.is_some());
-        }
-        let two = format!("{}{}", se_file("none", &pc, &h), se_file("none", &pc, &h));
-        assert!(parse(two.as_bytes()).unsupported.is_some());
-        // post-quantum (length-prefixed) handle
-        let pq = [0u8, 2, 9, 9, 0, 1, 5];
-        assert!(is_pq_handle(&pq));
-        assert!(!is_pq_handle(&h));
-        assert!(parse(se_file("none", &pc, &pq).as_bytes()).unsupported.is_some());
+    fn parse_takes_the_timing_guard() {
+        let file = b"AGE-SECRET-KEY-1MADEUPLINEFORTHISTESTNOKEYINSIDE\n";
+        let n = pq::timing::entered();
+        assert!(pq::parse_key_file(file).is_err());
+        let core = pq::timing::entered() - n;
+        let n = pq::timing::entered();
+        assert!(parse(file).is_err());
+        assert_eq!(pq::timing::entered() - n, core + 1);
     }
 }

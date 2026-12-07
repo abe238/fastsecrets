@@ -23,13 +23,13 @@ as_server "$FS" sync run >/dev/null 2>&1
 eq "a sync run picks up a new secret" "$(as_server "$FS" get VIASYNC)" "via-sync"
 
 # A failing run is recorded, with why, and exits non-zero.
-git -C "$T/server/.config/fastsecrets" remote set-url origin "$T/gone.git"
+git -C "$T/server/.fastsecrets/store" remote set-url origin "$T/gone.git"
 rc "a failed run exits non-zero" 1 as_server "$FS" sync run
 log="$(cat "$T/server-state/sync.log")"
 has "the failure is logged" "$log" "rc=1"
 has "with the reason" "$log" "git pull failed"
 hasnt "no value is ever in the sync log" "$log" "via-sync"
-git -C "$T/server/.config/fastsecrets" remote set-url origin "$T/origin.git"
+git -C "$T/server/.fastsecrets/store" remote set-url origin "$T/origin.git"
 
 # Installing from a checkout that is not the store would run that code hourly.
 out="$(S sync install 2>&1)"; r=$?

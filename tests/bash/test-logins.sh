@@ -10,9 +10,9 @@ eq "username" "$(S login get github.com --field username)" "alice"
 eq "url" "$(S login get github.com --field url)" "https://github.com/login"
 eq "note" "$(S login get github.com --field note)" "personal"
 eq "no trailing newline" "$(S login get github.com | wc -c | tr -d ' ')" "10"
-yes "logins go to the mac scope by default" test -f "$SECRETS_DIR/store/mac.logins.age"
-no "and not to the scope the server reads" test -f "$SECRETS_DIR/store/all.logins.age"
-no "the server's key cannot open them" age -d -i "$T/server.key" "$SECRETS_DIR/store/mac.logins.age"
+yes "logins go to the mac scope by default" test -f "$FASTSECRETS_DIR/store/mac.logins.age"
+no "and not to the scope the server reads" test -f "$FASTSECRETS_DIR/store/all.logins.age"
+no "the server's key cannot open them" age -d -i "$T/server.key" "$FASTSECRETS_DIR/store/mac.logins.age"
 
 out="$(S login list)"
 has "list shows the name" "$out" "github.com"
@@ -67,18 +67,18 @@ yes "the scope's logins file is still valid" S load --no-pull
 
 # A recipients change re-encrypts the logins file as well as the secrets.
 age-keygen -o "$T/third.key" 2>/dev/null
-printf '# third\n%s\n' "$(age-keygen -y "$T/third.key")" >>"$SECRETS_DIR/recipients/mac.txt"
+printf '# third\n%s\n' "$(age-keygen -y "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/mac.txt"
 yes "re-encrypt the scope" S edit --reencrypt mac
-yes "the new key reads the secrets" age -d -i "$T/third.key" "$SECRETS_DIR/store/mac.env.age"
-yes "and the logins, without being asked" age -d -i "$T/third.key" "$SECRETS_DIR/store/mac.logins.age"
-yes "all committed and pushed" test "$(git -C "$SECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
-yes "nothing left uncommitted" test -z "$(git -C "$SECRETS_DIR" status --porcelain)"
+yes "the new key reads the secrets" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/mac.env.age"
+yes "and the logins, without being asked" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/mac.logins.age"
+yes "all committed and pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
+yes "nothing left uncommitted" test -z "$(git -C "$FASTSECRETS_DIR" status --porcelain)"
 
 # No 'mac' scope: 'all' is the default only while it reaches this machine alone (a recovery
 # key aside). An 'all' that also reaches the server needs --scope, said out loud.
-git -C "$SECRETS_DIR" rm -q recipients/mac.txt store/mac.env.age store/mac.logins.age
-git -C "$SECRETS_DIR" commit -qm "no mac scope"
-git -C "$SECRETS_DIR" push -q origin main 2>/dev/null
+git -C "$FASTSECRETS_DIR" rm -q recipients/mac.txt store/mac.env.age store/mac.logins.age
+git -C "$FASTSECRETS_DIR" commit -qm "no mac scope"
+git -C "$FASTSECRETS_DIR" push -q origin main 2>/dev/null
 out="$(printf 'x' | S login set noscope.example 2>&1)"; code=$?
 eq "no mac scope and a shared 'all': refused" "$code" "1"
 has "it asks for --scope" "$out" "--scope"
@@ -86,7 +86,7 @@ no "nothing was stored" S login get noscope.example
 yes "--scope all is accepted" bash -c "printf 'all-pw' | '$FS' login set noscope.example --scope all"
 eq "it reads back" "$(S login get noscope.example)" "all-pw"
 age-keygen -o "$T/recovery.key" 2>/dev/null
-printf '# me\n%s\n# recovery (test)\n%s\n' "$ME" "$(age-keygen -y "$T/recovery.key")" >"$SECRETS_DIR/recipients/all.txt"
+printf '# me\n%s\n# recovery (test)\n%s\n' "$ME" "$(age-keygen -y "$T/recovery.key")" >"$FASTSECRETS_DIR/recipients/all.txt"
 yes "re-encrypt 'all' to this machine and a recovery key" S edit --reencrypt all
 yes "an 'all' that reaches only this machine is the default" bash -c "printf 'solo-pw' | '$FS' login set solo.example"
 eq "it went to 'all'" "$(S login get solo.example)" "solo-pw"

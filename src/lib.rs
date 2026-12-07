@@ -3,9 +3,23 @@
 //! are answered here; every other command is handed to the bash side (handoff.rs,
 //! DESIGN section 9). DESIGN.md is the contract; `libexec/fastsecrets/fastsecrets-get`
 //! `_from_store` is the behavior oracle.
-
-// The tests make X25519 keys and recipients, which age 0.13 marks deprecated for new keys.
-#![cfg_attr(test, allow(deprecated))]
+//!
+//! Every store file is opened through the post-quantum core (`pq`), and no classic key
+//! code is compiled in: the `age` crate is built with default features off (D2). The
+//! post-quantum types compile, a classic key type does not:
+//!
+//! ```
+//! let _ = age::pq::Identity::generate();
+//! let _: Option<age::tagpq::Recipient> = None;
+//! ```
+//!
+//! ```compile_fail
+//! let _ = age::x25519::Identity::generate();
+//! ```
+//!
+//! ```compile_fail
+//! let _: Option<age::tag::Recipient> = None;
+//! ```
 
 /// `eprintln!`, `eprint!`, `println!` and `print!` panic when the write fails, and the
 /// release profile aborts on a panic: a caller that closed its end of stderr or stdout
@@ -36,15 +50,16 @@ macro_rules! out {
     }};
 }
 
-pub mod armor;
 pub mod audit;
 pub mod bech32;
 pub mod decrypt;
 pub mod handoff;
+mod hidden;
 pub mod index;
 pub mod keyfile;
 pub mod mask;
 pub mod p256tag;
+pub mod pq;
 pub mod runcmd;
 #[cfg(target_os = "macos")]
 pub mod se_macos;
@@ -88,8 +103,8 @@ fastsecrets help
 exit status:
   0  found
   1  missing, empty, expired, unreadable, defined in more than one readable scope,
-     run-only in an AI agent's shell, or the identity file holds a key type this tool
-     cannot use (it then reads nothing)
+     run-only in an AI agent's shell, the key file holds anything but one post-quantum
+     key, or a store file breaks the post-quantum policy (both: nothing is read)
   2  usage error (including an invalid NAME)
 
 run-only: a secret set with 'fastsecrets set NAME --run-only' is never printed in an AI
@@ -98,13 +113,9 @@ hands it to the command with masking on. The shell is recognized by its environm
 variables: a guardrail against a mistake, never a security boundary.
 
 environment (empty means unset):
-  SECRETS_DIR        default $HOME/.config/fastsecrets
-  AGE_KEY            default $HOME/.config/age/key.txt
-  SECRETS_STATE_DIR  default ${XDG_STATE_HOME:-$HOME/.local/state}/fastsecrets
-  SECRETS_FAST_AGE   absolute path of an age binary to hand files to when the identity
-                     file holds a key type this tool cannot use; unset: such a read fails.
-                     PATH is never searched; the binary runs with PATH set to its own
-                     directory, so a plugin it needs must sit next to it
+  FASTSECRETS_DIR        default $HOME/.fastsecrets/store
+  FASTSECRETS_KEY        default $HOME/.fastsecrets/key.txt
+  FASTSECRETS_STATE_DIR  default $HOME/.fastsecrets/state
 ";
 
 pub struct Config {
@@ -114,19 +125,16 @@ pub struct Config {
 }
 
 impl Config {
-    /// Bash `${VAR:-default}` for every variable.
+    /// Bash `${VAR:-default}` for every variable. Only fastsecrets' own names are read:
+    /// 1.0.0 shares nothing with the `secrets` CLI or a 0.x store (plan D5), so the names
+    /// and default folders 0.x used have no effect here.
     pub fn from_env() -> Config {
         let home = std::env::var_os("HOME").unwrap_or_default().into_vec();
         let with_home = |suffix: &str| PathBuf::from(OsString::from_vec([home.as_slice(), suffix.as_bytes()].concat()));
-        let state_base = env_nonempty("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| with_home("/.local/state"));
         Config {
-            secrets_dir: env_nonempty("SECRETS_DIR").map(PathBuf::from).unwrap_or_else(|| with_home("/.config/fastsecrets")),
-            age_key: env_nonempty("AGE_KEY").map(PathBuf::from).unwrap_or_else(|| with_home("/.config/age/key.txt")),
-            state_dir: env_nonempty("SECRETS_STATE_DIR").map(PathBuf::from).unwrap_or_else(|| {
-                let mut p = state_base.into_os_string();
-                p.push("/fastsecrets");
-                PathBuf::from(p)
-            }),
+            secrets_dir: env_nonempty("FASTSECRETS_DIR").map(PathBuf::from).unwrap_or_else(|| with_home("/.fastsecrets/store")),
+            age_key: env_nonempty("FASTSECRETS_KEY").map(PathBuf::from).unwrap_or_else(|| with_home("/.fastsecrets/key.txt")),
+            state_dir: env_nonempty("FASTSECRETS_STATE_DIR").map(PathBuf::from).unwrap_or_else(|| with_home("/.fastsecrets/state")),
         }
     }
 }
@@ -284,14 +292,10 @@ impl Ctx<'_> {
     fn decrypt(&self, s: &Scope) -> ScopeResult {
         let r = match &s.bytes {
             Some(b) => self.dec.decrypt(b),
-            None => ScopeResult { outcome: Outcome::Unreadable, clean: false, undecided: None, delegated: false, ms: 0.0 },
+            None => ScopeResult { outcome: Outcome::Unreadable, clean: false, undecided: None, ms: 0.0 },
         };
         if let Some(why) = &r.undecided {
-            let what = match &r.outcome {
-                Outcome::Refused(_) => "refused",
-                _ if r.delegated => "delegated",
-                _ => "unreadable",
-            };
+            let what = if matches!(r.outcome, Outcome::Refused(_)) { "refused" } else { "unreadable" };
             audit::fast(&self.cfg.state_dir, &format!("{what} {}: {why}", s.label), r.ms, self.names);
         }
         if let Outcome::Refused(why) = &r.outcome {
@@ -397,16 +401,12 @@ fn refuse_run_only(cmd: &str, names: &[Vec<u8>], answers: &[Answer]) -> bool {
     true
 }
 
-/// Fail closed: nothing is printed, every name is reported, exit 1.
+/// A store file broke the policy: nothing is printed, every name is reported, exit 1.
 fn refuse(cmd: &str, names: &[Vec<u8>], why: &str) -> i32 {
     fail_all(
         cmd,
         names,
-        &format!(
-            "not read: {why}. Nothing is answered from a store this tool cannot fully read. \
-             Set {} to the absolute path of an age binary to hand such files to it",
-            decrypt::AGE_ENV
-        ),
+        &format!("not read: {why}. Nothing is answered from a store that holds a file this tool refuses"),
     )
 }
 
@@ -454,42 +454,43 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     let cfg = Config::from_env();
     trace::mark("args, hygiene, config");
 
-    // Any readable non-directory, as `age -i` takes it: a pipe (AGE_KEY=/dev/stdin) is valid, not only a regular file.
+    // Any readable non-directory, as `age -i` takes it: a pipe (FASTSECRETS_KEY=/dev/stdin) is valid, not only a regular file.
     if !std::fs::metadata(&cfg.age_key).is_ok_and(|m| !m.is_dir()) {
         return Err(fail_all(cmd, names, &format!("no age identity at {}", cfg.age_key.display())));
     }
-    let key_bytes = match std::fs::read(&cfg.age_key) {
-        Ok(b) => Zeroizing::new(b),
+    // Reading stops past the limit, so a huge file is refused without being read whole.
+    let read_key = std::fs::File::open(&cfg.age_key).and_then(|mut f| util::read_zeroized(&mut f, keyfile::MAX_KEY_FILE));
+    let (key_bytes, over) = match read_key {
+        Ok(r) => r,
         Err(_) => return Err(fail_all(cmd, names, &format!("cannot read the age identity at {}", cfg.age_key.display()))),
     };
     trace::mark("identity read");
+    // The key is checked before any store file is read (plan 5.3 rule 1).
+    let parsed = if over { Err("the key file is over 16 MiB".to_string()) } else { keyfile::parse(&key_bytes) };
+    let key = match parsed {
+        Ok(k) => k,
+        Err(why) => {
+            audit::fast(&cfg.state_dir, &format!("refused: {why}"), 0.0, names);
+            return Err(fail_all(cmd, names, &format!("not read: the key file {} is refused: {why}", cfg.age_key.display())));
+        }
+    };
+    trace::mark("identity parsed");
     let store_dir = cfg.secrets_dir.join("store");
     let files = store::list_scopes(&store_dir).unwrap_or_default();
     if files.is_empty() {
         return Err(fail_all(cmd, names, &format!("no scopes in {}", store_dir.display())));
     }
     trace::mark("scopes listed");
+    // A label goes into messages on the terminal, so the control bytes of a file name become
+    // `?` in it (as they do in fast.log): a file name cannot put an escape sequence there.
+    let label = |f: &OsString| String::from_utf8_lossy(&util::sanitize(store::scope_label(f).as_bytes())).into_owned();
     let scopes: Vec<Scope> = files
         .into_iter()
-        .map(|f| Scope { label: store::scope_label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
+        .map(|f| Scope { label: label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
         .collect();
     trace::mark("scopes read");
 
-    let kf = keyfile::parse(&key_bytes);
-    let loader = se_loader(&kf);
-    trace::mark("identity parsed");
-    let ctx = Ctx {
-        cfg: &cfg,
-        dec: Decrypter::new(&kf, cfg.age_key.as_os_str(), loader, env_nonempty(decrypt::AGE_ENV)),
-        scopes,
-        names,
-        now: util::now_secs(),
-        refused: RefCell::new(None),
-    };
-    if let (Some(why), false) = (ctx.dec.unsupported(), ctx.dec.delegates()) {
-        audit::fast(&cfg.state_dir, &format!("refused: {why}"), 0.0, names);
-        return Err(refuse(cmd, names, &format!("the identity file {} cannot be used natively ({why})", cfg.age_key.display())));
-    }
+    let ctx = Ctx { cfg: &cfg, dec: Decrypter::new(&key), scopes, names, now: util::now_secs(), refused: RefCell::new(None) };
 
     let header = index_header(&cfg, &ctx.scopes, &key_bytes);
     trace::mark("index header (hashes, canonical dir)");
@@ -556,6 +557,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
         None | Some(b"-h" | b"--help") => return top_help(),
         // An option first is the native `get` with its options before the word `get`.
         Some(w) if w.starts_with(b"-") => {}
+        // The hidden operations for the bash helpers (plan 5.4). Any other word that starts
+        // with `_` gets the hand-off's "no such command".
+        Some(w) if w.starts_with(b"_") => return hidden::main(w, &args[2..]).unwrap_or_else(|| handoff::exec(w, &args[2..])),
         Some(w) => return handoff::exec(w, &args[2..]),
     }
     let (names, deadline_ms) = match parse_args(&args) {
@@ -593,7 +597,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         let written = !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed) && fd1.write_all(&out).is_ok();
         trace::mark("value written");
         if written {
-            let op = env_nonempty("_SECRETS_AUDIT_OP").map(|v| v.into_vec()).unwrap_or_else(|| b"get".to_vec());
+            let op = env_nonempty("_FASTSECRETS_AUDIT_OP").map(|v| v.into_vec()).unwrap_or_else(|| b"get".to_vec());
             audit::access(&read.cfg.state_dir, &op, &names);
             trace::mark("access log appended");
             0
@@ -612,7 +616,10 @@ pub fn run(args: Vec<OsString>) -> i32 {
 }
 
 /// The index header: macOS only, and only when every scope file could be read and hashed.
+// It hashes the key file's bytes, so it runs under the data-independent-timing mode.
+#[deny(let_underscore_drop)]
 fn index_header(cfg: &Config, scopes: &[Scope], key: &[u8]) -> Option<Vec<u8>> {
+    let _timing = pq::timing::Guard::enter();
     if !cfg!(target_os = "macos") {
         return None;
     }
@@ -647,23 +654,9 @@ fn render(names: &[Vec<u8>], answers: &[Answer]) -> Zeroizing<Vec<u8>> {
     out
 }
 
-#[cfg(target_os = "macos")]
-fn se_loader(kf: &keyfile::KeyFile) -> Option<p256tag::Loader<'_>> {
-    let se = kf.se.as_ref()?;
-    Some(Box::new(move || {
-        se_macos::SeKey::load(&se.handle).map(|k| Box::new(k) as Box<dyn p256tag::Ecdh>)
-    }))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn se_loader(_kf: &keyfile::KeyFile) -> Option<p256tag::Loader<'_>> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use age::secrecy::ExposeSecret;
     use testutil::encrypt as enc;
 
     /// The warm path decrypts only the scope the index names: a broken second scope is
@@ -671,9 +664,9 @@ mod tests {
     #[test]
     fn warm_read_decrypts_only_the_indexed_scope() {
         let dir = testutil::TempDir::new("warm");
-        let me = age::x25519::Identity::generate();
-        let key = me.to_string().expose_secret().to_string();
-        let kf = keyfile::parse(key.as_bytes());
+        let (text, recipient) = pq::generate_key();
+        let kf = keyfile::parse(text.as_bytes()).unwrap();
+        let me: age::pq::Recipient = recipient.parse().unwrap();
         let cfg = Config {
             secrets_dir: dir.path().join("s"),
             age_key: dir.path().join("k"),
@@ -682,10 +675,10 @@ mod tests {
         let names = vec![b"FOO".to_vec()];
         let ctx = Ctx {
             cfg: &cfg,
-            dec: Decrypter::new(&kf, cfg.age_key.as_os_str(), None, None),
+            dec: Decrypter::new(&kf),
             refused: RefCell::new(None),
             scopes: vec![
-                Scope { file: "a.env.age".into(), label: "a".into(), bytes: Some(enc(&me.to_public(), b"FOO=1\n")) },
+                Scope { file: "a.env.age".into(), label: "a".into(), bytes: Some(enc(&me, b"FOO=1\n")) },
                 Scope { file: "b.env.age".into(), label: "b".into(), bytes: Some(b"not age".to_vec()) },
             ],
             names: &names,
@@ -710,5 +703,56 @@ mod tests {
         assert!(body.is_none());
         let log = std::fs::read_to_string(cfg.state_dir.join("fast.log")).unwrap();
         assert!(log.contains("unreadable b:"), "{log}");
+    }
+
+    /// A file the policy refuses stops a warm read too. The index names a scope, the
+    /// bytes behind it are a classic file (the committed one, made by stock age): no
+    /// answer comes from the index, the refusal is recorded, and the caller then stops.
+    /// Only a hand-made index gets here: a real one is bound to every file's hash.
+    #[test]
+    fn warm_read_of_a_refused_scope_gives_no_answer_and_records_the_refusal() {
+        let dir = testutil::TempDir::new("warm-refused");
+        let (text, recipient) = pq::generate_key();
+        let kf = keyfile::parse(text.as_bytes()).unwrap();
+        let me: age::pq::Recipient = recipient.parse().unwrap();
+        let cfg = Config {
+            secrets_dir: dir.path().join("s"),
+            age_key: dir.path().join("k"),
+            state_dir: dir.path().join("state"),
+        };
+        let names = vec![b"FOO".to_vec(), b"BAR".to_vec()];
+        let ctx = Ctx {
+            cfg: &cfg,
+            dec: Decrypter::new(&kf),
+            refused: RefCell::new(None),
+            scopes: vec![
+                Scope { file: "a.env.age".into(), label: "a".into(), bytes: Some(enc(&me, b"FOO=1\n")) },
+                Scope { file: "bad.env.age".into(), label: "bad".into(), bytes: Some(testutil::fixture("x25519-go-age-1.4.0.age")) },
+            ],
+            names: &names,
+            now: 0,
+        };
+        // FOO is answered from the good scope first; BAR then points at the refused one.
+        let body: index::Body =
+            vec![(b"a.env.age".to_vec(), [b"FOO".to_vec()].into()), (b"bad.env.age".to_vec(), [b"BAR".to_vec()].into())];
+        assert!(ctx.warm(&body).is_none());
+        let why = ctx.refused.borrow().clone().unwrap();
+        assert!(why.starts_with("scope bad: ") && why.contains("not an allowed post-quantum type"), "{why}");
+        let log = std::fs::read_to_string(cfg.state_dir.join("fast.log")).unwrap();
+        assert!(log.contains("refused bad: "), "{log}");
+    }
+
+    /// The index header hashes the key file's bytes: it takes the timing guard.
+    #[test]
+    fn index_header_takes_the_timing_guard() {
+        let dir = testutil::TempDir::new("index-guard");
+        let cfg = Config {
+            secrets_dir: dir.path().join("s"),
+            age_key: dir.path().join("k"),
+            state_dir: dir.path().join("state"),
+        };
+        let n = pq::timing::entered();
+        let _ = index_header(&cfg, &[], b"made-up key file bytes");
+        assert_eq!(pq::timing::entered(), n + 1);
     }
 }

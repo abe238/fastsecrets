@@ -6,13 +6,12 @@ This product includes software derived from the following projects. Their licens
 apply to the derived parts and are reproduced below.
 
 1. age-plugin-se (https://github.com/remko/age-plugin-se), MIT License.
-   src/p256tag.rs and src/se_macos.rs port the identity side of age-plugin-se 0.3.0
-   (stanza pre-pass, tag derivation, HPKE DHKEM(P-256) unwrap, piv-p256 unwrap, Secure
-   Enclave key loading). The test fixtures named *-plugin-*.age were made with
-   age-plugin-se 0.2.1 and 0.3.0.
+   src/p256tag.rs and src/se_macos.rs port parts of the identity side of age-plugin-se
+   0.3.0 (HPKE DHKEM(P-256) unwrap, Secure Enclave key loading). The test fixtures named
+   *-plugin-*.age were made with age-plugin-se 0.2.1 and 0.3.0.
 
 2. age (https://github.com/FiloSottile/age), BSD 3-Clause License.
-   src/armor.rs ports Go age's armor/armor.go and the armor detection in
+   src/pq/armor.rs ports Go age's armor/armor.go and the armor detection in
    cmd/age/age.go. The test fixtures in tests/fixtures/*-go-age-*.age were made with the
    Go age CLI 1.3.2 and 1.4.0 (tests/harness/make-vectors.sh).
 

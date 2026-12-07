@@ -105,9 +105,46 @@ pub fn sanitize(b: &[u8]) -> Vec<u8> {
     b.iter().map(|&c| if c < 0x20 || c == 0x7f { b'?' } else { c }).collect()
 }
 
+/// Reads `r` to its end, at most `limit` bytes, into a buffer that never leaves a copy
+/// behind: when it must grow, the bytes move to a new zeroizing buffer and the old one is
+/// wiped as it drops (a plain `read_to_end` reallocates and frees the old copy as is).
+/// Returns the bytes and whether `r` held more than `limit`.
+pub fn read_zeroized(r: &mut impl std::io::Read, limit: usize) -> std::io::Result<(zeroize::Zeroizing<Vec<u8>>, bool)> {
+    let mut buf = zeroize::Zeroizing::new(Vec::with_capacity(8192));
+    let mut chunk = zeroize::Zeroizing::new([0u8; 8192]);
+    loop {
+        let n = match r.read(&mut chunk[..]) {
+            Ok(0) => return Ok((buf, false)),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if buf.len() + n > limit {
+            return Ok((buf, true));
+        }
+        if buf.len() + n > buf.capacity() {
+            let mut bigger = zeroize::Zeroizing::new(Vec::with_capacity((buf.capacity() * 2).max(buf.len() + n)));
+            bigger.extend_from_slice(&buf);
+            buf = bigger;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_zeroized_reads_all_and_stops_at_the_limit() {
+        let data: Vec<u8> = (0..100_000u32).map(|i| i as u8).collect();
+        let (got, over) = read_zeroized(&mut &data[..], data.len()).unwrap();
+        assert!(got[..] == data[..] && !over);
+        let (_, over) = read_zeroized(&mut &data[..], data.len() - 1).unwrap();
+        assert!(over);
+        let (got, over) = read_zeroized(&mut &b""[..], 0).unwrap();
+        assert!(got.is_empty() && !over);
+    }
 
     #[test]
     fn utc_format() {

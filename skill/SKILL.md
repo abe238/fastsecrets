@@ -5,7 +5,7 @@ description: Use whenever a task needs an API key, token, password or website lo
 
 # Using secrets with fastsecrets
 
-`fastsecrets` keeps secrets in a git store (default `~/.config/fastsecrets`) encrypted with
+`fastsecrets` keeps secrets in a git store (default `~/.fastsecrets/store`) encrypted with
 [age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool.
 `fastsecrets help` lists every command; `fastsecrets help run` explains one.
 
@@ -38,7 +38,7 @@ You use credentials. You never see them.
   the slower helper scripts, so keep login specs out of a hot path.
 - Always pass `--mask`. It replaces any secret the command prints with `[secret:NAME]`
   before the output reaches you. (It turns on by itself when the shell sets a known agent
-  variable such as `CLAUDECODE` or `CODEX_THREAD_ID`, or `SECRETS_AGENT=1`, but do not rely
+  variable such as `CLAUDECODE` or `CODEX_THREAD_ID`, or `FASTSECRETS_AGENT=1`, but do not rely
   on being recognized: that is an environment check, a guardrail and never a security
   boundary.) If you see that marker, the command echoed a secret: do not try to
   get around it. Use `--no-mask` only when the command is meant to write the value
@@ -60,7 +60,7 @@ You use credentials. You never see them.
 
 - Never print, echo, log or write a value. Never pass one as an argument. Never put one
   in a commit, a memory file, a chat message, an issue, or any external service.
-- Never read `store/*.age` with `age` directly, the machine key (`~/.config/age/key.txt`),
+- Never read `store/*.age` with `age` directly, the machine key (`~/.fastsecrets/key.txt`),
   or the macOS keychain with `security`. Go through `fastsecrets run`.
 - Never run `fastsecrets export`, `fastsecrets recovery` or `fastsecrets edit` (it opens
   every value in an editor). They are for the user at their own terminal, and `export`,

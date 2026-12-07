@@ -32,21 +32,28 @@ fn cut8(v: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The variables that mark an AI agent's shell, in the order `_agent_shell` in
+/// libexec/fastsecrets/_fastsecrets-lib lists them (a unit test keeps the two equal).
+/// SECRETS_AGENT is the `secrets` CLI's opt-in; it is only read, as one more marker, and
+/// never set or removed (plan D6).
+pub const AGENT_MARKERS: &[&str] = &[
+    "FASTSECRETS_AGENT",
+    "SECRETS_AGENT",
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "AI_AGENT",
+    "CODEX_THREAD_ID",
+    "CODEX_SHELL",
+    "CODEX_SANDBOX",
+    "CODEX_CI",
+    "GEMINI_CLI",
+    "CURSOR_AGENT",
+    "OPENCODE",
+];
+
 /// `_agent_shell` in libexec/fastsecrets/_fastsecrets-lib: true inside an AI agent's shell.
 pub fn agent_shell() -> bool {
-    any_set(&[
-        "SECRETS_AGENT",
-        "CLAUDECODE",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "AI_AGENT",
-        "CODEX_THREAD_ID",
-        "CODEX_SHELL",
-        "CODEX_SANDBOX",
-        "CODEX_CI",
-        "GEMINI_CLI",
-        "CURSOR_AGENT",
-        "OPENCODE",
-    ])
+    any_set(AGENT_MARKERS)
 }
 
 /// `_agent_tag`, exactly.
@@ -101,9 +108,13 @@ pub fn logical_cwd() -> Vec<u8> {
     std::env::current_dir().map(|p| p.into_os_string().into_vec()).unwrap_or_default()
 }
 
-/// The state dir, created 0700 if missing.
+/// The state dir. A folder that exists is used as it is, a link to one included, and its
+/// mode is not changed. A missing one is created 0700, missing parents (such as
+/// `~/.fastsecrets`) too. Creation never goes through a link: `mkdir` does not follow one
+/// at the last component, so a link that leads nowhere fails and nothing is created where
+/// it points. `_private_dir` in the bash library follows the same rule.
 pub fn ensure_dir(dir: &Path) -> bool {
-    dir.is_dir() || DirBuilder::new().recursive(true).mode(0o700).create(dir).is_ok()
+    dir.is_dir() || (DirBuilder::new().recursive(true).mode(0o700).create(dir).is_ok() && dir.is_dir())
 }
 
 fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
@@ -166,6 +177,49 @@ mod tests {
         assert_eq!(cut8(b"0123456789"), b"01234567");
         assert_eq!(cut8(b"abc"), b"abc");
         assert_eq!(cut8(b"0123456789\nxy\n\n"), b"01234567\nxy");
+    }
+
+    /// The bash side decides agent mode for every helper command, this side for `get` and
+    /// `run`: one list on one side only would mask on one path and not the other.
+    #[test]
+    fn agent_markers_match_the_bash_list() {
+        let lib = include_str!("../libexec/fastsecrets/_fastsecrets-lib");
+        let start = lib.find("_agent_shell() {").expect("_agent_shell in the bash library");
+        // The whole body, to the closing brace, so a marker added on a later line is seen.
+        let body = &lib[start..][..lib[start..].find("\n}").expect("the end of _agent_shell")];
+        let bash: Vec<&str> =
+            body.split("${").skip(1).map(|v| v.split(":-").next().unwrap()).collect();
+        assert_eq!(bash, AGENT_MARKERS, "{body}");
+    }
+
+    /// Plan 5.1 rule 5: a missing state dir and a missing `~/.fastsecrets` above it are made
+    /// 0700; a folder that exists, a link to one included, is used as it is; a link that
+    /// leads nowhere fails and nothing is created where it points.
+    #[test]
+    fn state_dir_is_created_private_and_a_linked_one_is_used() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = crate::testutil::TempDir::new("ensure-dir");
+        let state = t.path().join(".fastsecrets/state");
+        assert!(ensure_dir(&state));
+        for d in [&state, &t.path().join(".fastsecrets")] {
+            assert_eq!(std::fs::metadata(d).unwrap().permissions().mode() & 0o777, 0o700, "{}", d.display());
+        }
+        let elsewhere = t.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let link = t.path().join(".fastsecrets/linked");
+        std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+        assert!(ensure_dir(&link));
+        access(&link, b"get", &[b"NAME".to_vec()]);
+        assert!(elsewhere.join("access.log").is_file(), "the log is written through the link");
+        assert_eq!(std::fs::metadata(&elsewhere).unwrap().permissions().mode() & 0o777, 0o750, "an existing folder keeps its mode");
+        let nowhere = t.path().join("nowhere/state");
+        let dangling = t.path().join(".fastsecrets/dangling");
+        std::os::unix::fs::symlink(&nowhere, &dangling).unwrap();
+        assert!(!ensure_dir(&dangling));
+        access(&dangling, b"get", &[b"NAME".to_vec()]);
+        fast(&dangling, "slow read", 1.0, &[b"NAME".to_vec()]);
+        assert!(!t.path().join("nowhere").exists(), "something was created where the link points");
     }
 
     #[test]

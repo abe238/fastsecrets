@@ -6,7 +6,7 @@ Nothing here is done yet. The repository is local and private until every box is
 
 - The repository is public, at `github.com/abe238/fastsecrets`, with a fresh history.
 - License: Apache-2.0 only (`LICENSE-APACHE`; `NOTICE` keeps the third-party credits).
-- Default backend is `age`; the macOS keychain copy is opt-in with `SECRETS_BACKEND=keychain`.
+- Default backend is `age`; the macOS keychain copy is opt-in with `FASTSECRETS_BACKEND=keychain`.
 - First public version: 0.4.0.
 - The Homebrew formula is pushed to the tap by the owner session, not by a token in this
   repository. The release workflow needs no secret and attaches `fastsecrets.rb` to the release.
@@ -57,12 +57,22 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] Full test run on a Mac and on Linux: `cargo test`, `tests/bash/run-all.sh`,
       `tests/harness/differential.sh target/debug/fastsecrets`,
       `tests/install-local.sh target/release/fastsecrets`. With the machine owner's say-so,
-      also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` and
-      `cargo test --test secure_enclave -- --ignored` on a Mac (real keychain search list,
-      clipboard and Secure Enclave).
+      also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` on a Mac (real keychain search
+      list, clipboard and Secure Enclave).
 - [ ] gitleaks on tree and history, as above.
 - [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
       four targets, writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
+- [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
+      the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
+      as a GitHub pre-release and skips the Homebrew tap and crates.io. `releases/latest`
+      never points at a pre-release, so `fastsecrets update` and `install.sh` on machines in
+      use do not pick it up; install one on purpose with `install.sh --version vX.Y.Z-rc.N`.
+      After a candidate's run, check: `gh release view vX.Y.Z-rc.N --json isPrerelease` says
+      true, and `gh api repos/abe238/fastsecrets/releases/latest --jq .tag_name` still names
+      the last full release. Never turn a candidate's GitHub release into a full release by
+      hand, and never tick "Set as the latest release" on one: the 0.6.0 updater compares
+      versions without the `-rc.N` part, so the pre-release mark is the only thing that
+      keeps a candidate away from machines in use.
 - [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
       machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
       fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.

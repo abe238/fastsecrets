@@ -15,11 +15,11 @@ rust-version = "1.88"
 include = ["src/**/*.rs", "libexec/fastsecrets/*", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE-APACHE", "NOTICE"]
 
 [dependencies]
-# No plugin support: the Secure Enclave path is native. `armor` because `age -d` reads
-# armored files too.
-age = { version = "=0.13.0", features = ["armor"] }
-# Stanza and FileKey types for the age::Identity implementation (same version age uses).
-age-core = "=0.13.0"
+# Default features off (D2): no classic key code is compiled in, in test builds too.
+# `armor` because `age -d` reads armored files too.
+age = { version = "=0.13.0", default-features = false, features = ["armor"] }
+# The filler generator the core's unit test samples (same version age uses).
+age-core = { version = "=0.13.0", default-features = false }
 hkdf = "0.13"
 sha2 = "0.11"
 chacha20poly1305 = { version = "0.11", default-features = false }
@@ -29,6 +29,12 @@ base64 = "0.23"
 # Point validation and decompression of stanza shares (same version age 0.13 uses); in the
 # tests also the software ECDH stand-in for the Secure Enclave.
 p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
+
+[workspace]
+# The post-quantum core. `crates/assurance` is a workspace of its own (C build for a
+# cross-check), kept out so the reader and the core never build it.
+members = ["crates/core"]
+exclude = ["crates/assurance"]
 
 [features]
 # macOS: link Security.framework and CoreFoundation at launch, the fastest start for a Secure

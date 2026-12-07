@@ -234,6 +234,15 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(v).trim(), env!("CARGO_PKG_VERSION"));
     }
 
+    /// The hidden operations (`_encrypt` and the like) are answered before the hand-off:
+    /// a name that starts with `_` can never be a helper command.
+    #[test]
+    fn no_command_starts_with_an_underscore() {
+        for c in COMMANDS {
+            assert!(!c.starts_with('_'), "{c}");
+        }
+    }
+
     /// Every bash command named in the dispatch list has a script, and the reverse.
     #[test]
     fn every_command_has_a_script() {

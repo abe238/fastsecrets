@@ -1,8 +1,8 @@
 //! ASCII armor, read exactly as Go age reads it (`armor/armor.go` and the detection in
-//! `cmd/age/age.go`, same in 1.3.2 and 1.4.0), because `age -d` is what the bash tool runs.
-//! The age crate's own armor reader differs: it rejects blank lines before the BEGIN line
-//! and accepts trailing data Go rejects. A scope `age -d` reads and this tool skips would
-//! be a wrong "not found" and a duplicate that is not refused.
+//! `cmd/age/age.go`, same in 1.3.2 and 1.4.0), so a file stock `age -d` reads is read here
+//! too. The age crate's own armor reader differs: it rejects blank lines before the BEGIN
+//! line and accepts trailing data Go rejects. The one armor reader of the tool: the reader
+//! and the hidden operations decode armor only through this file.
 //!
 //! Ciphertext only: nothing here is secret.
 

@@ -1,0 +1,5 @@
+# Test data is compared byte for byte. No line-end conversion on any system, so a Windows
+# checkout holds the same bytes as every other one.
+tests/fixtures/* -text
+crates/core/tests/chip-example.recipient -text
+crates/assurance/vectors/** -text

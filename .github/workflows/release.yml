@@ -6,6 +6,11 @@
 # The crates-io job then publishes the crate with crates.io trusted publishing (OIDC, no
 # stored token; crates.io lists abe238/fastsecrets and release.yml as the trusted publisher).
 # It skips a version that is already on crates.io, so a hand `cargo publish` never collides.
+#
+# A tag with a "-" in it (v1.0.0-rc.1) is a release candidate. It becomes a GitHub
+# pre-release, which releases/latest never points at, so `fastsecrets update` and install.sh
+# on machines in use do not pick it up. It also skips the Homebrew tap and crates.io. The one
+# test for "candidate" is contains(github.ref_name, '-'), used in three places below.
 name: release
 
 on:
@@ -26,8 +31,10 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-15 }
-          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          # macOS 26 images: the chip helper needs the macOS 26 SDK to build. The binaries
+          # still run on macOS 14 and later (MACOSX_DEPLOYMENT_TARGET below).
+          - { target: aarch64-apple-darwin, os: macos-26 }
+          - { target: x86_64-apple-darwin, os: macos-26-intel }
           - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
     runs-on: ${{ matrix.os }}
@@ -87,11 +94,13 @@ jobs:
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          # Unquoted below on purpose: two flags for a candidate, nothing for a release.
+          CANDIDATE_FLAGS: ${{ contains(github.ref_name, '-') && '--prerelease --latest=false' || '' }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes \
+          gh release create "$GITHUB_REF_NAME" --verify-tag $CANDIDATE_FLAGS --title "$GITHUB_REF_NAME" --generate-notes \
             dist/fastsecrets-*.tar.gz dist/SHA256SUMS dist/fastsecrets.rb install.sh
       - name: Update the Homebrew tap (through the contents API, no git identity needed)
-        if: env.TAP_TOKEN != ''
+        if: env.TAP_TOKEN != '' && !contains(github.ref_name, '-')
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
@@ -103,6 +112,7 @@ jobs:
 
   crates-io:
     needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
