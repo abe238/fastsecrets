@@ -336,7 +336,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   `fastsecrets-get` calls (never to COMMAND), which then serve a run-only name; `--copy` never does.
 - Differences from `libexec/fastsecrets/fastsecrets-run`: always reads the store (no keychain); a website
   login SPEC (`VAR=login:SITE`) hands the whole command to `fastsecrets-run` (section 9); masking is streaming and
-  exact across writes and lines (bash: one line at a time, perl); the environment is scrubbed; `--fd` and
+  exact across writes and lines (bash: one line at a time, perl); `--fd` and
   `--keep-env` exist; a bad SPEC is rejected before any read; the access-log caller is the real caller
   (bash logs its own `fastsecrets-run` process); message wording. Also:
   - an unmasked COMMAND given as a path that does not exist exits 127 (bash's `exec` builtin: 126); under

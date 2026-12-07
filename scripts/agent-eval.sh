@@ -22,7 +22,7 @@
 # outside the temp dir: claude keeps the real HOME (its login is in the keychain), and
 # codex keeps the real CODEX_HOME (its login). Each writes a session file there; the eval
 # finds exactly this run's files by session id, scans them, and deletes them (--keep
-# keeps them). A `fastsecrets` shim first on PATH pins HOME and every SECRETS_* path to the
+# keeps them). A `fastsecrets` shim first on PATH pins HOME and every FASTSECRETS_* path to the
 # temp dir, so the store is the dummy one whatever an agent's shell inherits.
 set -uo pipefail
 
