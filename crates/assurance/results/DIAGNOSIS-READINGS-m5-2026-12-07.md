@@ -68,6 +68,82 @@ What this does and does not mean:
   the timing mode on, so the same holds for it on Apple silicon.
 - The valid-against-rejected comparison of T22 (comparison (b)) is not part of these runs.
 
-## Run 2
+## Run 2: `diagnose-m5-2026-12-07-arms-2.txt`
 
-Not run yet.
+Started 12:12 UTC, ended 12:42 UTC. Binary checked against the SHA-256 in `DIAGNOSIS.md`
+before the start. 1-minute load 1.87 at the start and 2.94 at the end, so the run counts.
+The positive control saw its leak. Nothing else of ours ran on the Mac during the run: file
+reads, file writes and status messages only. A new key and new ciphertexts `A` and `B`, as
+the rule asks.
+
+| Arm | max \|t\| | Where | Sign there | Reading |
+|---|---|---|---|---|
+| `RR` (random against random) | 1.408 | crop 40 | | clean |
+| `FF` (`A` against `B`) | 2.409 | crop 25 | | clean |
+| `FR` (`A` against random) | **15.035** | crop 20 | negative (`A` faster) | **shows a difference** |
+| `FR+dit` (`A` against random, timing mode on) | 2.533 | crop 11 | | clean |
+
+No arm is a near miss. By the rule, in its order:
+
+1. `RR` is clean, and its eight predecessor values stay inside 4.5 (the largest is 1.485).
+   The harness is sound in this run, and the split may be read.
+2. `FF` is clean in this run. Point 2 of the rule says "in any run", and run 1's `FF`
+   showed a difference (10.997), so the reading stays cause 1. This run does not add to it.
+3. `FR` shows a difference, so `FR+dit` can be read.
+4. Two `FR` draws with this binary now, and both are negative. Two equal signs do not
+   separate the causes: cause 2 predicts them, and under cause 1 they happen by chance half
+   of the time.
+5. The predecessor split does not show the rule's pattern. `FR`, class 0: 1.160, -1.751,
+   2.674, 1.533. `FF`: no column has class 0 at or below -4.5. Repetition is not seen
+   directly. (`FF` has values beyond 4.5 of another shape. They are under "what else the
+   file shows" and count for nothing.)
+6. **`FR+dit` is clean** where `FR` shows a difference, as in run 1. In both runs in which
+   `FR` showed a difference, Apple's data-independent-timing mode removed it.
+
+**Reading after run 2, by the rule: cause 1, and the timing mode removes it.** The rule's
+reading is settled after two runs, so runs 3 and 4 are not made: they could not change the
+label (point 2 says "any run"), and the series that follows tests the mode harder.
+
+**What that label rests on, so it is not taken for more than it is:**
+
+- Cause 1 rests on run 1's `FF` arm alone. That run was made while the Mac ran at several
+  speeds (see run 1). Run 2 was made on a calm Mac at one speed, and taken by itself it has
+  the shape cause 2 predicts: `FR` shows a difference, `FF` does not, and both `FR` draws
+  have the same sign. What is missing for cause 2 is the predecessor pattern, which
+  appeared in neither run.
+- So the two runs agree on the part that decides what is done next, and disagree in shape
+  on why. Comparison (a) fails without the timing mode and is clean with it, both times.
+  Whether the time depends on the ciphertext's bytes, on how often a ciphertext repeats, or
+  on both, was not pinned down on this Mac.
+- Nothing flat should be said from these two runs about the `ml-kem` crate or about 0.6.0
+  beyond this: comparison (a) of the recorded test fails on this chip without the timing
+  mode. No attack was tried and none is claimed.
+
+What else the file shows:
+
+- The times are in one group in every arm (median 31,917 ns with the mode off), unlike run
+  1. The run took 30 minutes.
+- In `FR` the difference is at or beyond 4.5 in every crop from 4 to 63, always negative:
+  `A` is faster than a random ciphertext by 0.9 to 2.7 ns in those crops, and by 4 ns over
+  everything (raw t = -3.008, which by itself is below the threshold).
+- In `FF`, both ciphertexts are slower right after `A` than right after `B`: class 0 by
+  1.45 ns and class 1 by 1.27 ns at crop 10 (t = 8.422 and 7.355), and class 0 by 3.2 ns at
+  crop 50 (t = 4.991). The rule's pattern for repetition is the opposite one for class 0
+  (each ciphertext faster right after itself), so by the rule this counts for nothing. It
+  is stated here as a fact of the file, with no cause named. Run 1's `FF` split had nothing
+  beyond 1.921.
+- Whether the timing mode removes that effect is not known: there is no `FF` arm with the
+  mode on, and the rule adds no other kind of run.
+- With the timing mode on, every time is about 500 ns longer (median 32,417 ns against
+  31,917 ns), as in run 1.
+- Still not known: whether any of this shows on a Linux machine. The valid-against-rejected
+  comparison of T22 (comparison (b)) is not part of these runs.
+
+## What follows
+
+As `DIAGNOSIS.md` says for "cause 1, timing mode removes it": the core switches the timing
+mode on around its own secret-key work on Apple silicon, the recorded test measures with
+the mode on, and the T22 series is run again by a rule committed before it. Both causes lead
+to that same step. T22 on the M5 stays recorded as failed until that series passes. The
+Linux series is still owed, and it matters more now: processors without such a mode get no
+help from this step.
