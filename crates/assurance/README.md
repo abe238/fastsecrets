@@ -44,4 +44,6 @@ first recorded run did not pass, and before any other run.
 - `vectors/`: the upstream vector files, unchanged, and `SOURCES.md` (URL, commit, size,
   SHA-256 of each).
 - `SWAP-CHECK.md`: whether `aws-lc-rs` could be a second backend for age post-quantum keys.
-- `results/`: recorded timing runs.
+- `results/`: recorded timing runs. `results/DIAGNOSIS.md` is the rule for the diagnosis runs
+  of the failed M5 series (`diagnose-timing.sh OUT arms 10000000`); a diagnosis run is not a
+  T22 reading.
