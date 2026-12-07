@@ -29,8 +29,11 @@ aws-lc-rs = "1"
 name = "timing"
 path = "src/bin/timing.rs"
 
+# The same settings as the reader's own release profile (the root Cargo.toml), so the timing
+# test measures ml-kem compiled the way it ships. Keep the two in step by hand.
 [profile.release]
 opt-level = 3
 lto = true
 codegen-units = 1
-debug = false
+panic = "abort"
+strip = true

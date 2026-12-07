@@ -23,9 +23,11 @@ crates/assurance/target/release/timing
 
 The timing run takes a few minutes on an Apple M5 Pro. It exits 0 below the threshold, 1 at
 or above it, 2 on bad usage and 3 if its deadline (`--deadline-secs`, default 3600) passes
-first. Run nothing else heavy at the same time. Record the result as
-`results/timing-<machine>-<date>.txt` with the date, chip, OS version, rustc version and
-build profile at the top.
+first. Run nothing else heavy at the same time. Record a run with
+`crates/assurance/record-timing.sh results/timing-<machine>-<date>.txt`, which writes the
+date, chip, OS version, rustc version and commit at the top and runs the control first.
+`results/PROTOCOL.md` holds the rule for reading a series of runs. It was written after the
+first recorded run did not pass, and before any other run.
 
 ## What each test proves, and what it does not
 
