@@ -21,6 +21,20 @@ pub enum Key {
 }
 
 impl Key {
+    pub fn file(&self) -> Option<&pq::FileKey> {
+        match self {
+            Key::File(k) => Some(k),
+            Key::Chip(_) => None,
+        }
+    }
+
+    pub fn chip(&self) -> Option<&ChipKey> {
+        match self {
+            Key::Chip(k) => Some(k),
+            Key::File(_) => None,
+        }
+    }
+
     /// The recipient line ("public key"). A chip key's is its post-quantum recipient.
     pub fn recipient(&self) -> &str {
         match self {

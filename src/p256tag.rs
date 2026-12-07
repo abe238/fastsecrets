@@ -1,9 +1,8 @@
 //! HPKE building blocks of the age-plugin-se v0.3.0 identity side (HPKE.swift
 //! `dhkemDecap` and `context`): DHKEM(P-256) decapsulation from a raw ECDH output, the
-//! HPKE key schedule, and the ChaCha20-Poly1305 open of an entry body. Kept for the
-//! post-quantum chip entry (`mlkem768p256tagv2`) of a later step, which reuses its P-256
-//! half. The classic chip reader that used them is gone: nothing in the reader calls this
-//! file in this version.
+//! HPKE key schedule, and the ChaCha20-Poly1305 open of an entry body. The post-quantum
+//! chip entry (`chip.rs`, `mlkem768p256tagv2`) uses the labeled steps, the open,
+//! `share_point` and the `Ecdh` trait; `unwrap_body` (the classic types) is still unused.
 //!
 //! The `hpke` crate cannot be used here: its decapsulation needs the private scalar, and
 //! with a chip key the ECDH happens inside the Secure Enclave. So the key schedule is

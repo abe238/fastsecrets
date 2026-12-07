@@ -98,7 +98,7 @@ fn random_mutations_never_yield_other_plaintext() {
                 // out may still decrypt. (Armor tolerates some whitespace.)
                 assert!(m == *orig || orig.starts_with(b"-----BEGIN"), "round {round}: a changed binary file still decrypts");
             }
-            Outcome::NotOurs | Outcome::Unreadable | Outcome::Refused(_) => rejected += 1,
+            Outcome::NotOurs | Outcome::Unreadable | Outcome::Refused(_) | Outcome::ChipFailed(_) => rejected += 1,
         }
     }
     eprintln!("mutation rounds: {iters}, rejected {rejected}, still the original plaintext {unchanged}");

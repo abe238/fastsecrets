@@ -2,8 +2,7 @@
 //! No plugin process, no wrapper crate. The frameworks are loaded on first use (`api`). Mirrors CryptoKit's
 //! `SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation:)`: the key blob is
 //! loaded with `SecKeyCreateWithData` and the token object id attribute ("toid").
-//! Nothing in the reader calls it in this version: it is kept, built and public, for the
-//! P-256 half of the post-quantum chip key of a later step.
+//! The P-256 step of a read with a post-quantum chip key (`chip_macos.rs`) calls it.
 
 use std::ffi::c_void;
 use std::ptr;
@@ -295,6 +294,22 @@ impl SeKey {
         let mut err: CFTypeRef = ptr::null();
         // SAFETY: valid CFData and CFDictionary; err is an out-parameter.
         let k = unsafe { (a.SecKeyCreateWithData)(h.0, attrs.0, &mut err) };
+        drop_err(err);
+        Ok(SeKey { key: Cf::new(k).ok_or("SecKeyCreateWithData failed")? })
+    }
+
+    /// The test-keys build only: a software P-256 key in its x9.63 private form (what the
+    /// test-keys helper makes), through the same calls with no chip token, for machines
+    /// with no Secure Enclave. Never in a packaged build (scripts/package.sh).
+    #[cfg(feature = "insecure-test-keys-never-ship")]
+    pub fn load_software_test_key(x963_private: &[u8]) -> Result<SeKey, String> {
+        let a = api()?;
+        let d = data(a, x963_private).ok_or("CFDataCreate failed")?;
+        let attrs = dict(a, &[a.kSecAttrKeyType, a.kSecAttrKeyClass], &[a.kSecAttrKeyTypeECSECPrimeRandom, a.kSecAttrKeyClassPrivate])
+            .ok_or("CFDictionaryCreate failed")?;
+        let mut err: CFTypeRef = ptr::null();
+        // SAFETY: valid CFData and CFDictionary; err is an out-parameter.
+        let k = unsafe { (a.SecKeyCreateWithData)(d.0, attrs.0, &mut err) };
         drop_err(err);
         Ok(SeKey { key: Cf::new(k).ok_or("SecKeyCreateWithData failed")? })
     }

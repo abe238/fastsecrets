@@ -47,6 +47,12 @@ exclude = ["crates/assurance"]
 # Apple silicon Mac), and a Secure Enclave read costs up to 0.7 ms more.
 default = ["prelink-frameworks"]
 prelink-frameworks = []
+# TESTS ONLY, NEVER SHIP: a chip key's P-256 half is a software key (loaded through the
+# same Security.framework calls, no chip token), and only a helper built with
+# `scripts/build-chip-helper.sh --test-keys` is accepted. For machines with no Secure
+# Enclave (CI's Intel Mac). A build with it prints FASTSECRETS-TEST-KEYS-BUILD on standard
+# error for `fastsecrets _chip`; scripts/package.sh refuses a binary that holds that text.
+insecure-test-keys-never-ship = []
 
 [profile.release]
 opt-level = 3

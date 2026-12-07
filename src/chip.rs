@@ -290,7 +290,8 @@ pub(crate) mod tests {
         x963.copy_from_slice(&r[MLKEM_PUBLIC..]);
         let joined = join(&hex32(get(&v, "ss_pq")), &hex32(get(&v, "ss_t")), &ours[0].point, &x963);
         let fk = open_entry(&joined, &ours[0].body).expect("the plugin's own entry opens");
-        assert_eq!(B64.encode(&fk[..]), get(&v, "file_key"));
+        // Not assert_eq: a failure must not print a file key.
+        assert!(B64.encode(&fk[..]) == get(&v, "file_key"), "the plugin's expected file key");
     }
 
     /// `Stanza` is not `Clone`.

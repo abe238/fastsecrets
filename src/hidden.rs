@@ -1,5 +1,6 @@
-//! The four hidden operations the bash helpers use (plan 5.4): `_encrypt`, `_decrypt`,
-//! `_inspect`, `_pubkey`. Native, answered before the hand-off, which runs only the names
+//! The hidden operations: the four the bash helpers use (plan 5.4), `_encrypt`, `_decrypt`,
+//! `_inspect`, `_pubkey`, and `_chip` (can this Mac hold a chip key, D19) for the release
+//! smoke step and CI. Native, answered before the hand-off, which runs only the names
 //! in `handoff::COMMANDS` (none starts with `_`), so a hidden name never reaches a script.
 //! Arguments are paths only: no secret is ever passed as an argument. None of them writes
 //! the access log or `fast.log`. Not listed in any help text.
@@ -12,7 +13,7 @@ use std::sync::atomic::Ordering;
 
 use zeroize::Zeroizing;
 
-use crate::{harden_process, keyfile, pq, util, Config, STDOUT_CLOSED_AT_EXEC};
+use crate::{chipread, harden_process, keyfile, pq, util, Config, STDOUT_CLOSED_AT_EXEC};
 
 /// `_decrypt`'s own result codes (B2). Everything else is 1, usage is 2.
 pub const NOT_FOR_THIS_KEY: i32 = 3;
@@ -26,6 +27,7 @@ pub fn main(cmd: &[u8], args: &[OsString]) -> Option<i32> {
         b"_decrypt" => decrypt,
         b"_inspect" => inspect,
         b"_pubkey" => pubkey,
+        b"_chip" => chip,
         _ => return None,
     };
     harden_process();
@@ -81,22 +83,31 @@ fn encrypt(args: &[OsString]) -> i32 {
 
 /// `_decrypt FILE`: the plain text on standard output, written to fd 1 directly and only
 /// after the whole file has checked out (B4). 0 opened, 3 not for this key, 4 refused by
-/// the policy, 1 anything else.
+/// the policy, 1 anything else, a failed chip read included (never 3).
 fn decrypt(args: &[OsString]) -> i32 {
     const OP: &str = "_decrypt";
     let [file] = args else { return usage("_decrypt FILE") };
     let file = Path::new(file);
     // The key before the file (plan 5.3 rule 1).
     let key = match load_key(OP, &Config::from_env().age_key) {
-        Ok(keyfile::Key::File(k)) => k,
-        // Fail closed until the chip read path is in place.
-        Ok(keyfile::Key::Chip(_)) => return fail(OP, "the key file holds a chip key, which this build does not read yet"),
+        Ok(k) => k,
         Err(code) => return code,
     };
     let Ok(ct) = std::fs::read(file) else {
         return fail(OP, &format!("cannot read {}", file.display()));
     };
-    match pq::decrypt(&ct, &[key.identity() as &dyn age::Identity]) {
+    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::new()));
+    let opened = match (&chip_id, key.file()) {
+        (Some(id), _) => pq::decrypt(&ct, &[id as &dyn age::Identity]),
+        (None, Some(k)) => pq::decrypt(&ct, &[k.identity() as &dyn age::Identity]),
+        (None, None) => unreachable!("a key is a file key or a chip key"),
+    };
+    if !matches!(opened, pq::Opened::Plain(_)) {
+        if let Some(f) = chip_id.as_ref().and_then(|id| chipread::Failure::failure(id)) {
+            return fail(OP, &format!("{}: {}", file.display(), chipread::message(f, None, &chipread::helper_path())));
+        }
+    }
+    match opened {
         pq::Opened::Plain(p) => write_fd1(&p),
         pq::Opened::NotForThisKey => {
             errln!("fastsecrets {OP}: {}: not for this key", file.display());
@@ -179,5 +190,38 @@ fn pubkey(args: &[OsString]) -> i32 {
         0
     } else {
         fail(OP, "cannot write to standard output")
+    }
+}
+
+/// `_chip`: can this Mac hold a post-quantum chip key (D19)? One line on standard output,
+/// `yes` or `no: ` and the reason, exit 0; a failure (the helper is there and does not
+/// start, exits with an error, answers something else or too late) is exit 1 with one
+/// line on standard error, never a "no". It makes no key.
+fn chip(args: &[OsString]) -> i32 {
+    const OP: &str = "_chip";
+    if !args.is_empty() {
+        return usage("_chip");
+    }
+    // How a build with the test feature says so, for scripts (package.sh greps the binary
+    // for this text; a test runs `_chip` and reads it).
+    #[cfg(feature = "insecure-test-keys-never-ship")]
+    errln!("fastsecrets {OP}: FASTSECRETS-TEST-KEYS-BUILD: this binary reads software test keys only; never ship it");
+    let helper = chipread::helper_path();
+    #[cfg(target_os = "macos")]
+    let answer = crate::chip_macos::probe(&helper);
+    // Off a Mac there is never a helper; a file there is not one this binary can use.
+    #[cfg(not(target_os = "macos"))]
+    let answer = if helper.exists() { Err(chipread::Fault::CannotStart) } else { Ok(chipread::Probe::NotInstalled) };
+    match answer {
+        Ok(p) => {
+            let written = !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed)
+                && std::io::stdout().write_all(format!("{}\n", p.line(&helper)).as_bytes()).is_ok();
+            if written {
+                0
+            } else {
+                fail(OP, "cannot write to standard output")
+            }
+        }
+        Err(f) => fail(OP, &format!("{} (helper: {})", f.reason(), helper.display())),
     }
 }
