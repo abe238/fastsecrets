@@ -30,6 +30,12 @@ base64 = "0.23"
 # tests also the software ECDH stand-in for the Secure Enclave.
 p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
 
+[workspace]
+# The post-quantum core. `crates/assurance` is a workspace of its own (C build for a
+# cross-check), kept out so the reader and the core never build it.
+members = ["crates/core"]
+exclude = ["crates/assurance"]
+
 [features]
 # macOS: link Security.framework and CoreFoundation at launch, the fastest start for a Secure
 # Enclave key (the Mac default). Without it (`--no-default-features`) they are loaded only when
