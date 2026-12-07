@@ -64,14 +64,40 @@ eq "the defaults read ~/.fastsecrets/store with ~/.fastsecrets/key.txt" \
    "$(env -u FASTSECRETS_DIR -u FASTSECRETS_KEY -u FASTSECRETS_STATE_DIR "$FS" get GAMMA)" "gamma-value-3"
 yes "the default state dir is ~/.fastsecrets/state" test -s "$HOME/.fastsecrets/state/access.log"
 eq "made private" "$(perl -e 'printf "%o", (stat $ARGV[0])[2] & 0777' "$HOME/.fastsecrets/state")" "700"
+# A folder that exists is used as it is, a link to one included (plan 5.1 rule 5).
 mkdir "$T/elsewhere"; ln -s "$T/elsewhere" "$T/linked-state"
 FASTSECRETS_STATE_DIR="$T/linked-state" "$FS" get GAMMA >/dev/null 2>&1
-eq "a link at the state dir is never followed" "$(ls -A "$T/elsewhere")" ""
+yes "a state dir that is a link to a folder is used: the log is written through it" test -s "$T/elsewhere/access.log"
+# A link that leads nowhere: the folder function fails and creates nothing at the target,
+# and the read still answers (the access log is best effort).
+ln -s "$T/nowhere/state" "$T/dangling-state"
+no "_private_dir fails on a link that leads nowhere" /bin/bash -c '. "$1/_fastsecrets-lib"; _private_dir "$2"' sh "$BIN" "$T/dangling-state"
+eq "a read with its state dir a link to nowhere still answers" \
+   "$(FASTSECRETS_STATE_DIR="$T/dangling-state" "$FS" get GAMMA 2>/dev/null)" "gamma-value-3"
+no "and nothing was created where the link points" test -e "$T/nowhere"
 H="$T/fresh"; mkdir -p "$H"
 env -u FASTSECRETS_DIR -u FASTSECRETS_KEY -u FASTSECRETS_STATE_DIR HOME="$H" "$FS" key new --file >/dev/null 2>&1
 yes "key new makes ~/.fastsecrets for the key" test -s "$H/.fastsecrets/key.txt"
 eq "and ~/.fastsecrets is private" "$(perl -e 'printf "%o", (stat $ARGV[0])[2] & 0777' "$H/.fastsecrets")" "700"
 no "and nothing under the old folders" test -e "$H/.config"
+# The key's folder reached through a link (a ~/.fastsecrets kept elsewhere) works.
+H2="$T/fresh2"; mkdir -p "$H2" "$T/keyhome"; ln -s "$T/keyhome" "$H2/.fastsecrets"
+rc "key new --file with ~/.fastsecrets a link to a folder" 0 \
+   env -u FASTSECRETS_DIR -u FASTSECRETS_KEY -u FASTSECRETS_STATE_DIR HOME="$H2" "$FS" key new --file
+yes "the key is in the linked folder" test -s "$T/keyhome/key.txt"
+# init with its store folder reached through a link works.
+mkdir "$T/realstore"; ln -s "$T/realstore" "$T/linkstore"
+rc "init with the store folder a link to a folder" 0 \
+   env FASTSECRETS_DIR="$T/linkstore" FASTSECRETS_KEY="$T/initkey.txt" FASTSECRETS_STATE_DIR="$T/initstate" "$FS" init --file
+yes "the store was made in the linked folder" test -d "$T/realstore/.git"
+
+# ---- bash run fails closed when one of our variables cannot be removed ----
+# A name no shell can unset. The native run strips it; the bash run (logins) stops.
+rm -f "$T/ran-ab"
+out="$(env 'FASTSECRETS_A.B=1' "$FS" run ALPHA -- /usr/bin/touch "$T/ran-ab" 2>&1)"; r=$?
+no "bash run: a variable of ours that cannot be removed is an error" test "$r" = 0
+no "and the command did not run" test -e "$T/ran-ab"
+has "and it says why" "$out" "could not be removed"
 
 # ---- keychain item names (plan D8) ----
 # A stand-in `security` that keeps items as files in $KC_DIR (named by service) and logs
@@ -118,4 +144,12 @@ yes "the prune deleted fastsecrets:GAMMA" grep -q '^delete-generic-password .* -
 no "which is gone" test -e "$T/kc/fastsecrets:GAMMA"
 eq "the other tool's item of the same name is untouched" "$(cat "$T/kc/GAMMA")" "another tool"
 no "no call ever named an item without the prefix" grep -qE -- '-s "?(ALPHA|BETA|GAMMA|RO)"?( |$)' "$KC_LOG"
+# The regression a link-refusing state dir caused: keychain backend, the state dir a link
+# to a folder, a value changed. get must answer the new value, never the cached old one.
+mkdir "$T/kcstate-real"; ln -s "$T/kcstate-real" "$T/kcstate"
+KCS() { FASTSECRETS_STATE_DIR="$T/kcstate" KC "$@"; }
+yes "load with a linked state dir" KCS load --no-pull
+eq "get answers from the keychain" "$(KCS get ALPHA)" "alpha-value-1"
+printf 'alpha-changed-1' | KCS set ALPHA --scope all >/dev/null 2>&1
+eq "after a change get answers the new value" "$(KCS get ALPHA)" "alpha-changed-1"
 finish

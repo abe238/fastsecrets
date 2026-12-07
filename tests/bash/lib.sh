@@ -74,9 +74,13 @@ _trap_snapshot() {
 _trap_home="$HOME"  # fixed here: a test may move HOME later
 _traps_at_start="$(_trap_snapshot)"
 _check_traps() {
-  local now; now="$(_trap_snapshot)"
+  local now hit; now="$(_trap_snapshot)"
   if [ "$now" = "$_traps_at_start" ]; then pass
   else fail "an old variable or an old default folder was used (plan T9): $(diff <(printf '%s\n' "$_traps_at_start") <(printf '%s\n' "$now") | head -5)"; fi
+  # A plain read leaves no trace in a snapshot, but an old internal name that was read
+  # does: the op it carries ends up in an access log.
+  hit="$(find "$T" -name 'access.log*' -type f -exec grep -l 'trap-op' {} + 2>/dev/null)"
+  if [ -z "$hit" ]; then pass; else fail "an old internal variable was read: trap-op in $hit"; fi
 }
 
 # A person's Terminal is a UTF-8 locale; launchd and cron are C. Run in the UTF-8 one,

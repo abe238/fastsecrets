@@ -108,14 +108,13 @@ pub fn logical_cwd() -> Vec<u8> {
     std::env::current_dir().map(|p| p.into_os_string().into_vec()).unwrap_or_default()
 }
 
-/// The state dir as a real folder, created 0700 if missing (its missing parents too, such
-/// as `~/.fastsecrets`). A symbolic link at the state dir itself is never followed: a link
-/// planted there must not send the access log or the index somewhere else. `mkdir` never
-/// follows a link at the last component, and the check after it catches a link that
-/// appeared in between. `_private_dir` in the bash library applies the same rule.
+/// The state dir. A folder that exists is used as it is, a link to one included, and its
+/// mode is not changed. A missing one is created 0700, missing parents (such as
+/// `~/.fastsecrets`) too. Creation never goes through a link: `mkdir` does not follow one
+/// at the last component, so a link that leads nowhere fails and nothing is created where
+/// it points. `_private_dir` in the bash library follows the same rule.
 pub fn ensure_dir(dir: &Path) -> bool {
-    let real_dir = |d: &Path| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir());
-    real_dir(dir) || (DirBuilder::new().recursive(true).mode(0o700).create(dir).is_ok() && real_dir(dir))
+    dir.is_dir() || (DirBuilder::new().recursive(true).mode(0o700).create(dir).is_ok() && dir.is_dir())
 }
 
 fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
@@ -186,16 +185,18 @@ mod tests {
     fn agent_markers_match_the_bash_list() {
         let lib = include_str!("../libexec/fastsecrets/_fastsecrets-lib");
         let start = lib.find("_agent_shell() {").expect("_agent_shell in the bash library");
-        let line = lib[start..].lines().nth(1).unwrap();
+        // The whole body, to the closing brace, so a marker added on a later line is seen.
+        let body = &lib[start..][..lib[start..].find("\n}").expect("the end of _agent_shell")];
         let bash: Vec<&str> =
-            line.split("${").skip(1).map(|v| v.split(":-").next().unwrap()).collect();
-        assert_eq!(bash, AGENT_MARKERS, "{line}");
+            body.split("${").skip(1).map(|v| v.split(":-").next().unwrap()).collect();
+        assert_eq!(bash, AGENT_MARKERS, "{body}");
     }
 
-    /// Plan 5.1 rule 5: the state dir and a missing `~/.fastsecrets` above it are made 0700,
-    /// and a link at the state dir is refused, not followed.
+    /// Plan 5.1 rule 5: a missing state dir and a missing `~/.fastsecrets` above it are made
+    /// 0700; a folder that exists, a link to one included, is used as it is; a link that
+    /// leads nowhere fails and nothing is created where it points.
     #[test]
-    fn state_dir_is_private_and_never_a_link() {
+    fn state_dir_is_created_private_and_a_linked_one_is_used() {
         use std::os::unix::fs::PermissionsExt;
         let t = crate::testutil::TempDir::new("ensure-dir");
         let state = t.path().join(".fastsecrets/state");
@@ -205,12 +206,20 @@ mod tests {
         }
         let elsewhere = t.path().join("elsewhere");
         std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o750)).unwrap();
         let link = t.path().join(".fastsecrets/linked");
         std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
-        assert!(!ensure_dir(&link));
+        assert!(ensure_dir(&link));
         access(&link, b"get", &[b"NAME".to_vec()]);
-        fast(&link, "slow read", 1.0, &[b"NAME".to_vec()]);
-        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "a log was written through the link");
+        assert!(elsewhere.join("access.log").is_file(), "the log is written through the link");
+        assert_eq!(std::fs::metadata(&elsewhere).unwrap().permissions().mode() & 0o777, 0o750, "an existing folder keeps its mode");
+        let nowhere = t.path().join("nowhere/state");
+        let dangling = t.path().join(".fastsecrets/dangling");
+        std::os::unix::fs::symlink(&nowhere, &dangling).unwrap();
+        assert!(!ensure_dir(&dangling));
+        access(&dangling, b"get", &[b"NAME".to_vec()]);
+        fast(&dangling, "slow read", 1.0, &[b"NAME".to_vec()]);
+        assert!(!t.path().join("nowhere").exists(), "something was created where the link points");
     }
 
     #[test]

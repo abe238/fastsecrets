@@ -86,12 +86,35 @@ impl Sandbox {
 impl Drop for Sandbox {
     fn drop(&mut self) {
         // Not while a test is already failing: a second panic would abort the run.
-        let now = (!std::thread::panicking()).then(|| self.traps_now());
+        let now = (!std::thread::panicking()).then(|| (self.traps_now(), logs_mentioning(&self.root, "trap-op")));
         let _ = std::fs::remove_dir_all(&self.root);
-        if let Some(now) = now {
+        if let Some((now, hits)) = now {
             assert_eq!(now, self.traps, "an old variable or an old default folder was used (plan T9)");
+            assert!(hits.is_empty(), "an old internal variable was read: trap-op in {hits:?}");
         }
     }
+}
+
+/// Every access log under `root` (access.log and its rotation) that contains `needle`. A
+/// plain read of an old name leaves nothing in a trap snapshot, but `_SECRETS_AUDIT_OP`,
+/// if it were read, would put its value in a log line.
+pub fn logs_mentioning(root: &Path, needle: &str) -> Vec<PathBuf> {
+    fn walk(p: &Path, needle: &str, out: &mut Vec<PathBuf>) {
+        let Ok(m) = std::fs::symlink_metadata(p) else { return };
+        if m.is_dir() {
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                walk(&e.path(), needle, out);
+            }
+        } else if m.is_file()
+            && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("access.log"))
+            && String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).contains(needle)
+        {
+            out.push(p.to_path_buf());
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, needle, &mut out);
+    out
 }
 
 /// Every name 0.x read, pointing at a trap under `root` (the folders made by

@@ -868,3 +868,15 @@ fn a_nested_fastsecrets_inside_run_still_sees_agent_mode() {
         assert!(String::from_utf8_lossy(&o.stderr).contains("'RO' is run-only"), "{m}: {}", show(&o.stderr));
     }
 }
+
+/// A variable of ours whose name no shell can unset: the native run strips it and the
+/// command runs (the bash run used for logins stops instead; tests/bash/test-names.sh).
+#[test]
+fn a_variable_of_ours_with_an_odd_name_is_stripped() {
+    let s = sandbox("run-odd-name");
+    let o = s.cmd().args(["run", "ALPHA", "--", "/usr/bin/env"]).env("FASTSECRETS_A.B", "1").output().unwrap();
+    assert_eq!(code(&o), 0, "{}", show(&o.stderr));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.lines().any(|l| l.starts_with("ALPHA=")), "the command ran");
+    assert!(!out.lines().any(|l| l.starts_with("FASTSECRETS_A.B=")), "the variable reached the command");
+}
