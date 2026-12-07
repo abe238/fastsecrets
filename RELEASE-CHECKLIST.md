@@ -92,7 +92,8 @@ Nothing here is done yet. The repository is local and private until every box is
       granted Contents write on the tap; such a token can pass the check and still fail at
       the tap step, after the release exists. **Never run before 1.0.0**: a plain tag whose
       preflight passes and whose release is then created. The scratch repository has no
-      crates.io publishing rights, so its preflight fails there (which publishes nothing).
+      crates.io publishing rights, so there preflight fails for a version not on crates.io
+      yet (which publishes nothing); a version already on crates.io skips the token request.
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
       as a GitHub pre-release and skips the preflight job, the Homebrew tap and crates.io,

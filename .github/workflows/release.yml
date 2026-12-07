@@ -102,15 +102,18 @@ jobs:
   # Plain tags only, before the GitHub release exists: can this run publish to crates.io,
   # and can the tap token reach the tap? Writes nothing anywhere. Runs next to the build
   # (it needs nothing from it); the release job waits for both. A scratch repository with
-  # no crates.io publishing rights fails here, which fails safe: nothing is published.
+  # no crates.io publishing rights fails here for a version not on crates.io yet, which fails
+  # safe: nothing is published. (A version already on crates.io skips the token request.)
   preflight:
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write # the OIDC token that crates.io exchanges for a short-lived publish token
+    # Only whether the tap token is set, as "true" or "false": the token itself stays in the
+    # tap step's own env, out of the crates.io action's environment.
     env:
-      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      HAVE_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
     steps:
       # The same skip as the crates-io job: a version already there is not published again,
       # so a publish token is not needed for it and its absence is no failure.
@@ -138,8 +141,10 @@ jobs:
         run: |
           [ "$GOT_TOKEN" = true ] || { echo "crates.io handed out no publish token"; exit 1; }
           echo "crates.io handed out a publish token (not used; revoked when this job ends)"
+      # !cancelled(): the tap check runs even when the crates.io check failed, so one run
+      # shows both faults.
       - name: No tap token
-        if: env.TAP_TOKEN == ''
+        if: ${{ !cancelled() && env.HAVE_TAP_TOKEN != 'true' }}
         run: echo "HOMEBREW_TAP_TOKEN is not set; the tap step will skip and the owner pushes fastsecrets.rb by hand"
       # Reads only. What it shows: the token is accepted (run C's failure was a 401 here),
       # the tap is visible to it, the formula path answers 200 or 404 as the tap step's
@@ -147,13 +152,14 @@ jobs:
       # (`permissions.push`). For a classic token (prefix ghp_) it also shows a scope that
       # allows writing (repo or public_repo, from the X-OAuth-Scopes header). What it does
       # NOT show, for a fine-grained token: that "Contents: write" was granted for the tap,
-      # or that the tap is among the token's chosen repositories. GitHub has no
-      # read-only call that reports a fine-grained token's grants, and `permissions` in the
-      # repository answer may describe the user's role rather than the token's grant. So a
+      # or that the tap is among the token's chosen repositories. No read-only call that
+      # reports a fine-grained token's grants was found in GitHub's documentation
+      # (2026-12-07), and `permissions` in the repository answer may describe the user's
+      # role rather than the token's grant. So a
       # fine-grained token with read access only passes here and fails at the tap step,
       # after the release exists. Only a write could show that, and this check writes nothing.
       - name: The tap token reaches the tap (reads only)
-        if: env.TAP_TOKEN != ''
+        if: ${{ !cancelled() && env.HAVE_TAP_TOKEN == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
@@ -178,7 +184,7 @@ jobs:
                 *) echo "the classic token has neither repo nor public_repo: it cannot write the formula"; exit 1 ;;
               esac ;;
             github_pat_*)
-              echo "fine-grained token: whether it was granted Contents write on the tap is NOT shown (no read-only call reports it)" ;;
+              echo "fine-grained token: whether it was granted Contents write on the tap is NOT shown (no read-only call for it was found)" ;;
             *)
               echo "a token of another kind: what it was granted is NOT shown" ;;
           esac
@@ -238,10 +244,10 @@ jobs:
           if [ -n "$sha" ]; then set -- "$@" -f sha="$sha"; fi
           gh api "$@" --jq .commit.sha
 
-  # Plain tags only, after the release job succeeded. Written out for the same reason as
-  # the release job's condition: with only `!contains(...)` the implicit success() would
-  # also look at the jobs before release, and preflight is skipped for a candidate. A
-  # candidate never reaches here anyway; the explicit result keeps the rule readable.
+  # Plain tags only, after the release job succeeded. Written out like the release job's
+  # condition, so that it does not depend on how the implicit success() treats the
+  # skipped preflight of a candidate (a candidate never reaches here anyway), and so the
+  # rule can be read off the line: release succeeded, and the tag is plain.
   crates-io:
     needs: release
     if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') }}
