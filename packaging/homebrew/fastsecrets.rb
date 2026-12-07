@@ -33,9 +33,9 @@ class Fastsecrets < Formula
   depends_on "age"
 
   def install
-    # The binary finds its helper scripts at <its own folder>/../libexec/fastsecrets.
+    # The binary finds its helper scripts at <its own folder>/../libexec/fastsecrets/<version>.
     bin.install "bin/fastsecrets"
-    (libexec/"fastsecrets").install Dir["libexec/fastsecrets/*"]
+    (libexec/"fastsecrets"/version.to_s).install Dir["libexec/fastsecrets/#{version}/*"]
   end
 
   def caveats

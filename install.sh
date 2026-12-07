@@ -6,8 +6,9 @@
 #
 # Downloads the release tarball for this OS and CPU from GitHub Releases, checks its
 # sha256 against the release's SHA256SUMS, and installs bin/fastsecrets and
-# libexec/fastsecrets/ under the prefix (default ~/.local). Never uses sudo: pick a prefix
-# you can write to. POSIX sh.
+# libexec/fastsecrets/<version>/ under the prefix (default ~/.local); a release up to
+# 0.6.x installs its helpers flat in libexec/fastsecrets/, as it always did. Never uses
+# sudo: pick a prefix you can write to. POSIX sh.
 #
 # Environment (for testing a release before it is public):
 #   FASTSECRETS_BASE_URL  where the release assets live (default: the GitHub release URL,
@@ -94,20 +95,79 @@ tar -xzf "$tmp/$asset" -C "$tmp/x" || die "cannot unpack $asset"
 src="$tmp/x/fastsecrets-$target"
 [ -f "$src/bin/fastsecrets" ] && [ -d "$src/libexec/fastsecrets" ] || die "$asset does not have the expected layout"
 
+# A version folder: a real folder (not a link) whose name starts with a digit and that
+# holds a regular file VERSION whose content (without trailing newlines) is exactly that
+# name. The binary's setup-libexec uses the same test (src/handoff.rs).
+is_version_dir() {
+  [ -d "$1" ] && [ ! -L "$1" ] || return 1
+  case "$(basename "$1")" in [0-9]*) ;; *) return 1 ;; esac
+  [ -f "$1/VERSION" ] && [ ! -L "$1/VERSION" ] || return 1
+  [ "$(cat "$1/VERSION" 2>/dev/null)" = "$(basename "$1")" ]
+}
+
+# Which layout: releases up to 0.6.x hold the helpers flat in libexec/fastsecrets/; from
+# 1.0.0 on they sit in libexec/fastsecrets/<version>/ (plan D12). Both stay installable,
+# so `install.sh --version v0.6.0` keeps working.
+v=""
+if [ ! -f "$src/libexec/fastsecrets/VERSION" ]; then
+  for d in "$src"/libexec/fastsecrets/*; do
+    is_version_dir "$d" || continue
+    [ -z "$v" ] || die "$asset holds more than one version folder"
+    v="$(basename "$d")"
+  done
+  [ -n "$v" ] || die "$asset does not have the expected layout"
+  case "$v" in */*|*' '*) die "$asset has a version folder with a bad name: $v" ;; esac
+fi
+
 # ---- install ----
-mkdir -p "$prefix/bin" "$prefix/libexec/fastsecrets" || die "cannot create $prefix/bin and $prefix/libexec (pick a --prefix you can write to)"
 # Each file goes to a temp name next to its target, then is renamed into place: a
 # running fastsecrets is never rewritten under it.
 put() {
   # shellcheck disable=SC2015
   cp "$1" "$2.new.$$" && chmod "$3" "$2.new.$$" && mv -f "$2.new.$$" "$2" || die "cannot write $2"
 }
-for f in "$src"/libexec/fastsecrets/*; do
-  n="$(basename "$f")"
-  case "$n" in VERSION|_fastsecrets-lib) m=644 ;; *) m=755 ;; esac
-  put "$f" "$prefix/libexec/fastsecrets/$n" "$m"
-done
-put "$src/bin/fastsecrets" "$prefix/bin/fastsecrets" 755
+if [ -z "$v" ]; then
+  # The old layout, exactly as the installer of 0.6.0 did it.
+  mkdir -p "$prefix/bin" "$prefix/libexec/fastsecrets" || die "cannot create $prefix/bin and $prefix/libexec (pick a --prefix you can write to)"
+  for f in "$src"/libexec/fastsecrets/*; do
+    n="$(basename "$f")"
+    case "$n" in VERSION|_fastsecrets-lib) m=644 ;; *) m=755 ;; esac
+    put "$f" "$prefix/libexec/fastsecrets/$n" "$m"
+  done
+  put "$src/bin/fastsecrets" "$prefix/bin/fastsecrets" 755
+else
+  lib="$prefix/libexec/fastsecrets"
+  mkdir -p "$prefix/bin" "$lib/$v" || die "cannot create $prefix/bin and $lib/$v (pick a --prefix you can write to)"
+  # The new version's helpers first, in their own folder: the binary in use runs only its
+  # own version's folder, so nothing it can call changes here.
+  for f in "$src/libexec/fastsecrets/$v"/*; do
+    n="$(basename "$f")"
+    case "$n" in VERSION|_fastsecrets-lib) m=644 ;; *) m=755 ;; esac
+    put "$f" "$lib/$v/$n" "$m"
+  done
+  # The switch: before this rename the old binary still runs its own helpers, after it the
+  # new binary runs the new folder. An install that stops before it leaves the old one working.
+  put "$src/bin/fastsecrets" "$prefix/bin/fastsecrets" 755
+  # Keep the new folder and the one in use until now (of the other version folders, the one
+  # whose VERSION was written last), so a command of that version that is still running,
+  # an open edit for example, finishes with its own helpers. Remove the other version
+  # folders. Nothing else is ever removed: no flat 0.x file, no other folder. On equal
+  # times the greater name is kept (the later one in this loop), as setup-libexec does.
+  keep=""
+  for d in "$lib"/*; do
+    is_version_dir "$d" || continue
+    [ "$(basename "$d")" != "$v" ] || continue
+    # find -newer compares to the nanosecond where the file system keeps them.
+    if [ -z "$keep" ] || [ -z "$(find "$keep/VERSION" -newer "$d/VERSION" 2>/dev/null)" ]; then keep="$d"; fi
+  done
+  for d in "$lib"/*; do
+    is_version_dir "$d" || continue
+    [ "$(basename "$d")" != "$v" ] && [ "$d" != "$keep" ] || continue
+    # Not an install failure: the new version is in place and works. An old folder left
+    # behind costs disk space, nothing else.
+    if rm -rf "$d"; then say "removed the old helper scripts in $d"; else say "could not remove $d"; fi
+  done
+fi
 say "installed $("$prefix/bin/fastsecrets" version) to $prefix/bin/fastsecrets"
 
 # ---- next steps ----

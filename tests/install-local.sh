@@ -4,7 +4,12 @@
 # Packages BINARY with scripts/package.sh, writes SHA256SUMS, runs install.sh (under dash
 # when it is installed, else sh) into a temp prefix, then, as a first-time user with a temp
 # HOME: init (software key), set, get, run, verify. Also: a tarball whose sha256 does not
-# match is refused and installs nothing. Sandbox only: temp HOME, temp prefix, failing
+# match is refused and installs nothing. One folder per version (plan D12): installs over
+# other versions keep the new folder and the one in use until now, flat 0.x files are never
+# touched, an install stopped before the binary's rename leaves the old one working, an
+# old-layout (0.6.x) tarball installs flat as v0.6.0's installer does, and the updater of
+# v0.6.0 (from the tag, unchanged, network calls answered by local stand-ins) finishes into
+# this layout for the tarball and cargo kinds. Sandbox only: temp HOME, temp prefix, failing
 # stand-ins for launchctl, crontab, security, osascript, pbcopy, pbpaste and sudo. Needs
 # age and git.
 # ok is always true, so A && ok || bad is the intended if-else.
@@ -16,6 +21,8 @@ case "$1" in /*) BINARY="$1" ;; *) BINARY="$PWD/$1" ;; esac
 AGE="$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" command -v age)" || { echo "install-local: needs age" >&2; exit 1; }
 W="$(mktemp -d "${TMPDIR:-/tmp}/fastsecrets-install-test.XXXXXX")"
 trap 'rm -rf "$W"' EXIT
+# The physical path: the updater names its prefix with pwd -P (macOS: /var is a link).
+W="$(cd "$W" && pwd -P)"
 
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64) T=aarch64-apple-darwin ;; Darwin/x86_64) T=x86_64-apple-darwin ;;
@@ -43,7 +50,9 @@ SH="sh"; command -v dash >/dev/null 2>&1 && SH="$(command -v dash)"
 "${E[@]}" FASTSECRETS_BASE_URL="file://$W/rel" "$SH" "$R/install.sh" --prefix "$W/prefix" 2>"$W/install.err" \
   && ok || bad "install.sh failed: $(tail -1 "$W/install.err")"
 F="$W/prefix/bin/fastsecrets"
-[ -x "$F" ] && [ -x "$W/prefix/libexec/fastsecrets/fastsecrets-init" ] && ok || bad "the layout is not bin/ + libexec/fastsecrets/"
+VER="$(cat "$R/libexec/fastsecrets/VERSION")"
+[ -x "$F" ] && [ -x "$W/prefix/libexec/fastsecrets/$VER/fastsecrets-init" ] && ok || bad "the layout is not bin/ + libexec/fastsecrets/$VER/"
+[ "$(ls "$W/prefix/libexec/fastsecrets")" = "$VER" ] && ok || bad "libexec/fastsecrets holds more than the version folder: $(ls "$W/prefix/libexec/fastsecrets" | tr '\n' ' ')"
 "${E[@]}" "$F" init --file >/dev/null 2>"$W/init.err" && ok || bad "init: $(tail -1 "$W/init.err")"
 printf 'dummy-install-value' | "${E[@]}" "$F" set DEMO_TOKEN 2>"$W/set.err" && ok || bad "set: $(tail -1 "$W/set.err")"
 [ "$("${E[@]}" "$F" get DEMO_TOKEN 2>/dev/null)" = dummy-install-value ] && ok || bad "get did not read back the value"
@@ -60,5 +69,149 @@ else
 fi
 [ ! -e "$W/prefix2/bin/fastsecrets" ] && ok || bad "a mismatched tarball left files behind"
 
+# ---- one folder per version (plan D12) ----------------------------------------------------
+SKIPS=""
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+sums() { (cd "$1" && sha "fastsecrets-$T.tar.gz" >SHA256SUMS); }
+# mkrel OUTDIR VERSION: the real tarball repacked with its version folder renamed to VERSION
+# (and its VERSION file saying so); the binary stays this build's. mkrel OUTDIR flat: the
+# helpers flat in libexec/fastsecrets/, the layout of the releases up to 0.6.x.
+mkrel() {
+  local out="$1" v="$2" x="$W/repack" l
+  rm -rf "$x"; mkdir -p "$x" "$out"
+  tar -xzf "$W/rel/fastsecrets-$T.tar.gz" -C "$x"
+  l="$x/fastsecrets-$T/libexec/fastsecrets"
+  if [ "$v" = flat ]; then mv "$l/$VER"/* "$l/"; rmdir "$l/$VER"
+  else mv "$l/$VER" "$l/$v"; printf '%s\n' "$v" >"$l/$v/VERSION"; fi
+  (cd "$x" && tar -czf "$out/fastsecrets-$T.tar.gz" "fastsecrets-$T")
+  sums "$out"; rm -rf "$x"
+}
+# inst RELDIR PREFIX [INSTALLER]: install.sh (this checkout's, or INSTALLER) from a local release.
+inst() { "${E[@]}" FASTSECRETS_BASE_URL="file://$1" "$SH" "${3:-$R/install.sh}" --prefix "$2"; }
+folders() { (cd "$1/libexec/fastsecrets" && for d in *; do [ -d "$d" ] && printf '%s ' "$d"; done); }
+# The hashes of the files directly in libexec/fastsecrets (the flat 0.x layout).
+flatsums() { (cd "$1/libexec/fastsecrets" && find . -maxdepth 1 -type f | sort | while read -r f; do sha "$f"; done); }
+for v in 0.0.1 0.0.2 0.0.3; do mkrel "$W/rel-$v" "$v"; done
+
+P="$W/up"; L="$P/libexec/fastsecrets"
+# Made-up flat 0.x files and a folder that looks like a version but whose VERSION is not its
+# name: never removed, never changed.
+mkdir -p "$L/0.0.0"
+printf '0.5.0\n' >"$L/VERSION"; printf '# made-up 0.x script\n' >"$L/fastsecrets-sync"
+printf '# made-up 0.x lib\n' >"$L/_fastsecrets-lib"; printf '9.9.9\n' >"$L/0.0.0/VERSION"
+flat_before="$(cd "$L" && sha VERSION fastsecrets-sync _fastsecrets-lib 0.0.0/VERSION)"
+
+inst "$W/rel-0.0.1" "$P" 2>"$W/up.err" && ok || bad "install of 0.0.1: $(tail -1 "$W/up.err")"
+inst "$W/rel-0.0.2" "$P" 2>"$W/up.err" && ok || bad "install of 0.0.2 over 0.0.1: $(tail -1 "$W/up.err")"
+[ "$(folders "$P")" = "0.0.0 0.0.1 0.0.2 " ] && ok || bad "after 0.0.2 over 0.0.1, folders: $(folders "$P")"
+"${E[@]}" "$P/bin/fastsecrets" version >/dev/null 2>&1 && ok || bad "the binary does not answer after an install over another version"
+# The third version: the oldest goes, this version and the one in use until now stay.
+inst "$W/rel" "$P" 2>"$W/up.err" && ok || bad "install of $VER over 0.0.2: $(tail -1 "$W/up.err")"
+[ "$(folders "$P")" = "0.0.0 0.0.2 $VER " ] && ok || bad "after the third install, folders: $(folders "$P")"
+grep -q "removed the old helper scripts in $L/0.0.1" "$W/up.err" && ok || bad "the removal was not reported: $(cat "$W/up.err")"
+"${E[@]}" "$P/bin/fastsecrets" help 2>&1 | grep -q "^fastsecrets $VER - " && ok || bad "the binary does not run its own version's help"
+[ "$flat_before" = "$(cd "$L" && sha VERSION fastsecrets-sync _fastsecrets-lib 0.0.0/VERSION)" ] && ok || bad "a flat 0.x file or a non-version folder changed"
+# Again, the same version: nothing more goes.
+inst "$W/rel" "$P" 2>"$W/up.err" && ok || bad "reinstall of $VER: $(tail -1 "$W/up.err")"
+[ "$(folders "$P")" = "0.0.0 0.0.2 $VER " ] && ok || bad "after a reinstall, folders: $(folders "$P")"
+
+# An install that stops before the switch (the binary's rename fails): nonzero, and the old
+# binary still runs its own helpers; no folder was removed.
+cmp -s "$P/bin/fastsecrets" "$BINARY" || bad "test setup: the installed binary is not this build"
+if [ "$(id -u)" = 0 ]; then
+  SKIPS="$SKIPS stopped-install(root ignores a read-only folder)"
+else
+  chmod 555 "$P/bin"
+  if inst "$W/rel-0.0.3" "$P" 2>"$W/stop.err"; then bad "an install whose binary could not be written exited 0"; else ok; fi
+  chmod 755 "$P/bin"
+  grep -q "cannot write $P/bin/fastsecrets" "$W/stop.err" && ok || bad "the stop was for another reason: $(tail -1 "$W/stop.err")"
+  cmp -s "$P/bin/fastsecrets" "$BINARY" && ok || bad "the old binary was replaced"
+  "${E[@]}" "$P/bin/fastsecrets" help 2>&1 | grep -q "^fastsecrets $VER - " && ok || bad "after a stopped install the old binary does not run its own helpers"
+  [ "$(folders "$P")" = "0.0.0 0.0.2 0.0.3 $VER " ] && ok || bad "a stopped install removed a folder: $(folders "$P")"
+fi
+
+# An old-layout tarball (up to 0.6.x) installs flat, exactly as the installer of 0.6.0 does.
+mkrel "$W/rel-flat" flat
+inst "$W/rel-flat" "$W/flat" 2>"$W/flat.err" && ok || bad "an old-layout install failed: $(tail -1 "$W/flat.err")"
+[ -f "$W/flat/libexec/fastsecrets/VERSION" ] && [ -x "$W/flat/libexec/fastsecrets/fastsecrets-init" ] && [ -z "$(folders "$W/flat")" ] \
+  && ok || bad "an old-layout tarball did not install flat"
+# Listing with mode and hash: the same from this installer and from v0.6.0's own.
+tree() { (cd "$1" && find . -type f | sort | while read -r f; do printf '%s %s %s\n' "$(ls -l "$f" | cut -c1-10)" "$f" "$(sha "$f" | cut -d' ' -f1)"; done); }
+if git -C "$R" cat-file -e v0.6.0:install.sh 2>/dev/null; then
+  git -C "$R" show v0.6.0:install.sh >"$W/install-0.6.0.sh"
+  inst "$W/rel-flat" "$W/flat-0.6.0" "$W/install-0.6.0.sh" 2>/dev/null && ok || bad "v0.6.0's install.sh failed on the old-layout tarball"
+  [ "$(tree "$W/flat")" = "$(tree "$W/flat-0.6.0")" ] && ok || bad "the old layout installs differently from v0.6.0's installer"
+else
+  SKIPS="$SKIPS old-layout-vs-v0.6.0(no tag v0.6.0 in this checkout)"
+fi
+
+# ---- the updater of 0.6.0, unchanged, into this layout --------------------------------
+# Its network calls go to a stand-in curl: the latest release is this build's version, the
+# release's install.sh is this checkout's, and file:// (install.sh's own downloads from
+# FASTSECRETS_BASE_URL) goes to the real curl. Staging: the copy of 0.6.0 says it is 0.5.9 in
+# its VERSION file, because this build is 0.6.0 itself; the script is the tag's, byte for byte.
+REAL_CURL="$(command -v curl)"
+mkdir -p "$W/net"
+cat >"$W/net/curl" <<X
+#!/bin/sh
+echo "curl \$*" >>"$W/net.log"
+for a in "\$@"; do case "\$a" in file://*) exec "$REAL_CURL" "\$@" ;; esac; done
+out=""; url=""
+while [ \$# -gt 0 ]; do case "\$1" in -o) out="\$2"; shift ;; https://*) url="\$1" ;; esac; shift; done
+case "\$url" in
+  https://github.com/abe238/fastsecrets/releases/latest) printf 'https://github.com/abe238/fastsecrets/releases/tag/v%s' "$VER"; exit 0 ;;
+  https://raw.githubusercontent.com/abe238/fastsecrets/v$VER/install.sh) cp "$R/install.sh" "\$out"; exit 0 ;;
+esac
+exit 22
+X
+cat >"$W/net/cargo" <<X
+#!/bin/sh
+echo "cargo \$*" >>"$W/net.log"
+root=""; while [ \$# -gt 0 ]; do case "\$1" in --root) root="\$2"; shift ;; esac; shift; done
+cp "$BINARY" "\$root/bin/fastsecrets.new" && mv -f "\$root/bin/fastsecrets.new" "\$root/bin/fastsecrets"
+X
+chmod +x "$W/net"/*
+N=("${E[@]}" PATH="$W/net:$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$W/rel")
+# old06 PREFIX: a flat install of the v0.6.0 helpers and a stand-in for its binary.
+old06() {
+  local f
+  mkdir -p "$1/bin" "$1/libexec/fastsecrets"
+  for f in $(git -C "$R" ls-tree --name-only v0.6.0 libexec/fastsecrets/); do
+    git -C "$R" show "v0.6.0:$f" >"$1/$f"; chmod 755 "$1/$f"
+  done
+  chmod 644 "$1/libexec/fastsecrets/VERSION" "$1/libexec/fastsecrets/_fastsecrets-lib"
+  git -C "$R" show v0.6.0:libexec/fastsecrets/fastsecrets-update | cmp -s - "$1/libexec/fastsecrets/fastsecrets-update" \
+    || bad "test setup: the 0.6.0 updater is not the tag's"
+  printf '0.5.9\n' >"$1/libexec/fastsecrets/VERSION"
+  printf '#!/bin/sh\necho "fastsecrets 0.5.9"\n' >"$1/bin/fastsecrets"; chmod 755 "$1/bin/fastsecrets"
+}
+if git -C "$R" cat-file -e v0.6.0:libexec/fastsecrets/fastsecrets-update 2>/dev/null; then
+  # The tarball kind: the updater runs that release's install.sh --prefix P --version vX.
+  U="$W/u06"; old06 "$U"; before="$(flatsums "$U")"
+  "${N[@]}" "$U/libexec/fastsecrets/fastsecrets-update" >"$W/u06.out" 2>&1 && ok || bad "0.6.0 updater, tarball: $(tail -2 "$W/u06.out")"
+  grep -q "upgrading 0.5.9 -> $VER (tarball install at $U)" "$W/u06.out" && ok || bad "0.6.0 updater, tarball: $(head -2 "$W/u06.out")"
+  grep -q "fastsecrets is now $VER" "$W/u06.out" && ok || bad "0.6.0 updater, tarball: did not finish: $(tail -1 "$W/u06.out")"
+  [ "$(folders "$U")" = "$VER " ] && ok || bad "0.6.0 updater, tarball: folders: $(folders "$U")"
+  [ "$before" = "$(flatsums "$U")" ] && ok || bad "0.6.0 updater, tarball: a flat 0.x file changed"
+  "${E[@]}" "$U/bin/fastsecrets" help 2>&1 | grep -q "^fastsecrets $VER - " && ok || bad "0.6.0 updater, tarball: the new binary does not run its helpers"
+  # The cargo kind: cargo install (a stand-in that puts this build in bin/), then the new
+  # binary's setup-libexec, which is real.
+  U="$W/c06"; old06 "$U"; before="$(flatsums "$U")"
+  printf '[v1]\n"fastsecrets 0.5.9 (registry+https://github.com/rust-lang/crates.io-index)" = ["fastsecrets"]\n' >"$U/.crates.toml"
+  "${N[@]}" "$U/libexec/fastsecrets/fastsecrets-update" >"$W/c06.out" 2>&1 && ok || bad "0.6.0 updater, cargo: $(tail -2 "$W/c06.out")"
+  grep -q "fastsecrets is now $VER" "$W/c06.out" && ok || bad "0.6.0 updater, cargo: did not finish: $(tail -1 "$W/c06.out")"
+  [ "$(folders "$U")" = "$VER " ] && [ -x "$U/libexec/fastsecrets/$VER/fastsecrets-init" ] && ok || bad "0.6.0 updater, cargo: folders: $(folders "$U")"
+  [ "$before" = "$(flatsums "$U")" ] && ok || bad "0.6.0 updater, cargo: a flat 0.x file changed"
+else
+  SKIPS="$SKIPS 0.6.0-updater(no tag v0.6.0 in this checkout)"
+fi
+
+# ---- this version's updater, from one folder-per-version install to the next ----------
+U="$W/unew"; inst "$W/rel-0.0.2" "$U" 2>/dev/null || bad "test setup: install of 0.0.2"
+"${N[@]}" "$U/libexec/fastsecrets/0.0.2/fastsecrets-update" >"$W/unew.out" 2>&1 && ok || bad "updater, tarball: $(tail -2 "$W/unew.out")"
+grep -q "upgrading 0.0.2 -> $VER (tarball install at $U)" "$W/unew.out" && ok || bad "updater, tarball: the prefix: $(head -2 "$W/unew.out")"
+[ "$(folders "$U")" = "0.0.2 $VER " ] && ok || bad "updater, tarball: folders: $(folders "$U")"
+
+[ -z "$SKIPS" ] || echo "install-local: SKIPPED (not run here, see the test):$SKIPS" >&2
 echo "install-local: $PASS passed, $FAIL failed ($SH, $T)"
 [ "$FAIL" = 0 ]

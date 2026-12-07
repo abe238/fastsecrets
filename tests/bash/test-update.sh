@@ -9,23 +9,26 @@ STUB="$T/stub"; mkdir -p "$STUB"
 LOG="$T/calls.log"; : >"$LOG"
 export LOG
 
-# A copy of fastsecrets at version 0.5.0 under PREFIX. Its binary reports the VERSION file
-# next to it, so an "install" is writing a new VERSION.
+# A copy of fastsecrets at version 0.5.0 under PREFIX, in the 1.0.0 layout: the helpers in
+# libexec/fastsecrets/0.5.0/ (plan D12). Its binary reports the version written to
+# libexec/fastsecrets/0.5.0/VERSION, so an "install" is writing a new version there (V below).
 mk_copy() {
-  mkdir -p "$1/bin" "$1/libexec/fastsecrets"
-  cp "$SRC"/* "$1/libexec/fastsecrets/"
-  printf '0.5.0\n' >"$1/libexec/fastsecrets/VERSION"
+  mkdir -p "$1/bin" "$1/libexec/fastsecrets/0.5.0"
+  cp "$SRC"/* "$1/libexec/fastsecrets/0.5.0/"
+  printf '0.5.0\n' >"$1/libexec/fastsecrets/0.5.0/VERSION"
   cat >"$1/bin/fastsecrets" <<'X'
 #!/bin/sh
 self="$(readlink "$0" || echo "$0")"   # Homebrew links bin/ into the Cellar
 d="$(cd "$(dirname "$self")/.." && pwd -P)"
 case "$1" in
-  version) echo "fastsecrets $(cat "$d/libexec/fastsecrets/VERSION")" ;;
+  version) echo "fastsecrets $(cat "$d/libexec/fastsecrets/0.5.0/VERSION")" ;;
   setup-libexec) echo "setup-libexec $d" >>"$LOG" ;;
 esac
 X
   chmod +x "$1/bin/fastsecrets"
 }
+# The version file of the copy under PREFIX.
+V() { printf '%s' "$1/libexec/fastsecrets/0.5.0/VERSION"; }
 
 # curl: -I asks where releases/latest points; -o FILE URL downloads install.sh.
 cat >"$STUB/curl" <<'X'
@@ -40,7 +43,7 @@ if [ "$head" = 1 ]; then printf 'https://github.com/abe238/fastsecrets/releases/
 # The fake install.sh: --prefix P --version vX
 cat >"$out" <<'Y'
 echo "install.sh $*" >>"$LOG"
-printf '%s\n' "${4#v}" >"$2/libexec/fastsecrets/VERSION"
+printf '%s\n' "${4#v}" >"$2/libexec/fastsecrets/0.5.0/VERSION"
 Y
 X
 cat >"$STUB/cargo" <<'X'
@@ -49,19 +52,19 @@ echo "cargo $*" >>"$LOG"
 [ -n "${FAKE_CARGO_FAIL:-}" ] && exit 101
 v=""; root=""
 while [ $# -gt 0 ]; do case "$1" in --version) v="$2"; shift ;; --root) root="$2"; shift ;; esac; shift; done
-printf '%s\n' "$v" >"$root/libexec/fastsecrets/VERSION"
+printf '%s\n' "$v" >"$root/libexec/fastsecrets/0.5.0/VERSION"
 X
 cat >"$STUB/brew" <<'X'
 #!/bin/sh
 echo "brew $*" >>"$LOG"
 case "$1" in
   --prefix) echo "$FAKE_BREW_PREFIX" ;;
-  upgrade) printf '%s\n' "$FAKE_LATEST" >"$FAKE_BREW_CELLAR/libexec/fastsecrets/VERSION" ;;
+  upgrade) printf '%s\n' "$FAKE_LATEST" >"$FAKE_BREW_CELLAR/libexec/fastsecrets/0.5.0/VERSION" ;;
 esac
 X
 chmod +x "$STUB"/*
 export PATH="$STUB:$PATH" FAKE_LATEST=0.6.0
-U() { "$1/libexec/fastsecrets/fastsecrets-update" "${@:2}"; }
+U() { "$1/libexec/fastsecrets/0.5.0/fastsecrets-update" "${@:2}"; }
 
 # ---- tarball (install.sh) ----
 P="$T/local"; mk_copy "$P"
@@ -70,7 +73,7 @@ out="$(U "$P" --check 2>&1)"; r=$?
 eq "--check with a newer release: exit 3" "$r" "3"
 has "--check names both versions" "$out" "0.5.0 -> 0.6.0"
 has "--check names the install kind" "$out" "tarball"
-eq "--check changes nothing" "$(cat "$P/libexec/fastsecrets/VERSION")" "0.5.0"
+eq "--check changes nothing" "$(cat "$(V "$P")")" "0.5.0"
 : >"$LOG"
 out="$(U "$P" 2>&1)"; r=$?
 eq "tarball upgrade: exit 0" "$r" "0"
@@ -83,19 +86,19 @@ has "current: says it is the latest" "$out" "0.6.0 is the latest release"
 rc "current: --check exit 0" 0 U "$P" --check
 
 # Newer than the latest release (a source build): nothing to do.
-printf '0.7.0\n' >"$P/libexec/fastsecrets/VERSION"
+printf '0.7.0\n' >"$(V "$P")"
 has "a newer local build is left alone" "$(U "$P" 2>&1)" "newer than the latest release"
-eq "and not downgraded" "$(cat "$P/libexec/fastsecrets/VERSION")" "0.7.0"
+eq "and not downgraded" "$(cat "$(V "$P")")" "0.7.0"
 # Version order is numeric, not text: 0.10.0 is newer than 0.9.0.
-printf '0.9.0\n' >"$P/libexec/fastsecrets/VERSION"
+printf '0.9.0\n' >"$(V "$P")"
 FAKE_LATEST=0.10.0 rc "0.10.0 is newer than 0.9.0" 3 U "$P" --check
 
 # Offline: refused, nothing changed.
-printf '0.5.0\n' >"$P/libexec/fastsecrets/VERSION"
+printf '0.5.0\n' >"$(V "$P")"
 out="$(FAKE_OFFLINE=1 U "$P" 2>&1)"; r=$?
 eq "offline: exit 1" "$r" "1"
 has "offline: says why" "$out" "cannot reach GitHub"
-eq "offline: nothing changed" "$(cat "$P/libexec/fastsecrets/VERSION")" "0.5.0"
+eq "offline: nothing changed" "$(cat "$(V "$P")")" "0.5.0"
 
 # ---- cargo ----
 C="$T/cargo"; mk_copy "$C"
@@ -106,7 +109,7 @@ out="$(U "$C" 2>&1)"; r=$?
 eq "cargo upgrade: exit 0" "$r" "0"
 has "it runs cargo install for that version and root" "$(cat "$LOG")" "cargo install fastsecrets --locked --version 0.6.0 --root $(cd "$C" && pwd -P)"
 has "then the new binary's setup-libexec" "$(cat "$LOG")" "setup-libexec $(cd "$C" && pwd -P)"
-printf '0.5.0\n' >"$C/libexec/fastsecrets/VERSION"
+printf '0.5.0\n' >"$(V "$C")"
 out="$(FAKE_CARGO_FAIL=1 U "$C" 2>&1)"; r=$?
 eq "cargo failure: exit 1" "$r" "1"
 has "cargo failure: says crates.io may lag" "$out" "crates.io"
@@ -123,7 +126,7 @@ has "it runs brew upgrade on the tap formula" "$(cat "$LOG")" "brew upgrade abe2
 hasnt "and not cargo" "$(cat "$LOG")" "cargo install"
 
 # A tap that has not caught up: the upgrade is reported as not done.
-printf '0.5.0\n' >"$K/libexec/fastsecrets/VERSION"
+printf '0.5.0\n' >"$(V "$K")"
 printf '#!/bin/sh\necho "brew $*" >>"$LOG"; [ "$1" = --prefix ] && echo "$FAKE_BREW_PREFIX"; exit 0\n' >"$STUB/brew"
 out="$(U "$K" 2>&1)"; r=$?
 eq "an upgrade that did not land: exit 1" "$r" "1"
