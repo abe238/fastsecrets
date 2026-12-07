@@ -163,7 +163,7 @@ can be raised.
 |---|---|---|---|
 | A | File key only in 1.0.0. Chip key in 1.1.0 | Fastest launch. One code path | Mac key-theft protection at launch. Mac users who want it later make a new key and re-encrypt |
 | B | 1.0.0 waits for the chip key | Best protection on Macs from day one | The launch then depends on Swift packaging, on release machines with the macOS 26 SDK and on Mac hardware coverage, none of which is verified |
-| **C** | **A two-day spike decides go or no-go. Go: it ships in 1.0.0 as an opt-in. No-go: 1.1.0, and the launch does not wait** | The launch is never blocked | Until the spike ends you do not know which |
+| **C** | **A two-day spike decides go or no-go. Go: it is built for 1.0.0 as an opt-in. No-go: 1.1.0. Either way the launch does not wait: if the release bar (T19) is not met when everything else is ready, the chip key moves to 1.1.0** | The launch is never blocked | You do not know for certain that 1.0.0 has it until the release bar is met |
 
 What the review changed here:
 
@@ -283,17 +283,21 @@ operations in the binary:
 | public key | The key file | The recipient line | |
 
 No secret is ever passed as a command-line argument. Passphrases are read from the terminal.
+Anything running as you can call the hidden decrypt operation directly, just as it can run
+`age -d` with the key file today. That exposure is stated here and not changed.
 
 ### 5.5 Recovery
 
-1. `fastsecrets recovery init` first checks everything it needs: every scope, the cap, and
-   that this machine can push. If this machine cannot read some scope, it stops before making
-   a key and says which machine to use.
+1. `fastsecrets recovery init` first checks what it needs: the cap on every scope it will
+   change, and that this machine can push. It covers the scopes this machine can read, and
+   names any scope it cannot read, so no scope is skipped silently.
 2. It makes a PQ key, locks it with the generated passphrase and writes the locked file. It
    refuses a path inside the store or an unignored git repository.
 3. You unlock the file once with the passphrase from your saved copy.
 4. Only then is the public half written to `recovery.pub` in the store and added to every
-   scope. On an empty store that is all it does.
+   scope this machine can read. On an empty store that is all it does. A scope it could not
+   read is finished from a machine that can, with `fastsecrets edit --reencrypt <scope>`,
+   which adds the recorded key by itself. `verify` fails until every scope carries it.
 5. From then on every write requires the recorded key among the recipients, and a new scope
    gets it without being asked. The logins feature uses the recorded key, not a comment line,
    to tell the recovery key from a machine.
@@ -317,7 +321,14 @@ No secret is ever passed as a command-line argument. Passphrases are read from t
   paste into the new store.
 - `fastsecrets sync install` on 1.0.0 replaces the old hourly job.
 - Release candidates are marked as pre-releases and are kept out of Homebrew and crates.io
-  (W1). Whether GitHub's "latest" then skips them is tested before the first one.
+  (W1). Whether GitHub's "latest" then skips them is tested in a scratch repository before
+  the first real one (T1).
+- 1.0.0 keeps three things the 0.6.0 updater relies on: `install.sh --prefix P --version V`,
+  the `setup-libexec` command, and `fastsecrets version` ending in the version number. So
+  `fastsecrets update` on 0.6.0 finishes cleanly for the tarball, Homebrew and cargo.
+- The old hourly job starts a helper by its old path. 1.0.0 leaves a small stand-in at that
+  path that hands over to the binary, so the job keeps running without errors until
+  `sync install` replaces it. With no 1.0 store it does nothing.
 
 ### 5.7 Built so Windows can follow
 
@@ -368,22 +379,22 @@ code. Tests write only to temporary folders, never to a real store, key or keych
 
 | Test | Passes when |
 |---|---|
-| T1 | A candidate tag is published as a pre-release, the tap and crates.io are untouched, and `fastsecrets update --check` on 0.6.0 does not offer it |
+| T1 | In a scratch repository, never the real one: a candidate tag is published as a pre-release, the tap and crates.io steps are skipped, and the 0.6.0 updater pointed at that repository does not offer it. Only after that is a candidate tagged for real |
 | T2 | Product tests run with logging decoys named `age`, `age-keygen` and `age-plugin-se` first on `PATH`, and the logs stay empty. Tests that compare with stock age call it by an explicit path |
 | T3 | Each bad file (classic, mixed, unknown type, filler only, two fillers, over the limit, a passphrase file, armored forms, env and logins) stops `get`, `run`, `list`, `load`, `login`, `edit`, `export` and `verify`, warm and cold, even when a good name is asked for alongside. Nothing is printed, no child starts, no cache changes |
 | T4 | A recipients file with an old key type or a repeated key stops the write and names the line |
 | T5 | The feature listing of the build shows `age` with `armor` only, in normal and test builds, and code that names a classic key type fails to compile |
 | T6 | The shared age vectors pass, the good ones and the bad ones |
 | T7 | Stores written by fastsecrets open with stock age 1.3.2 and 1.4.0, and files written by them open in fastsecrets |
-| T8 | Recovery: `init`, `recovery init`, `recovery test` on an empty store; a scope this machine cannot read; a scope added later; the cap; an interrupted run; and the exact one-step stock command on env and logins files |
+| T8 | Recovery: `init`, `recovery init`, `recovery test` on an empty store; a scope this machine cannot read (named, `verify` fails, and a second machine completes it); a scope added later; the cap; an interrupted run; and the exact one-step stock command on env and logins files |
 | T9 | With every old name pointing at trap folders, and a 0.x store, key and state in place, the suite passes and the traps and the 0.x files are byte-for-byte unchanged. A nested `fastsecrets` inside `run` still sees agent mode |
 | T10 | The upgrade page's commands, run exactly as printed against a 0.6.0 test store, bring every name across |
 | T11 | No old name and no call to an `age` program is left in the source, helpers, packaging or docs, apart from a short allowed list |
 | T12 | Keychain names: only in the opt-in system test, on a throwaway keychain. Cleanup removes only `fastsecrets:` items |
 | T13 | 41 file keys write and read. One more stops on write. Mixed chip and file keys are tested on both sides of the byte limit |
-| T14 | An install stopped at any point leaves a working old copy or a working new copy. The binary never runs another version's helpers. The hourly job runs through the binary |
+| T14 | An install stopped at any point leaves a working old copy or a working new copy. The binary never runs another version's helpers. `fastsecrets update` run from 0.6.0 completes for the tarball, Homebrew and cargo installs. The 0.6.0 hourly job keeps running without errors after the upgrade, and `sync install` replaces it |
 | T15 | `key new` refuses to overwrite, refuses the store, sets the modes and reports the backup exclusion |
-| T16 | Speed gates from `DESIGN.md` hold with PQ keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. The README states only measured numbers |
+| T16 | Speed gates from `DESIGN.md` hold with PQ keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. In addition a file-key read is at most 1 ms slower at p50 than 0.6.0, measured on the same machine in the same run; a larger gap needs the owner's sign-off. The README states only measured numbers |
 | T17 | The dependency advisory check passes in CI |
 | T18 | The crypto core's tests pass on a Windows runner |
 | T19 | Chip keys only: the release bar in 3.1 |
@@ -396,10 +407,15 @@ Old and new sit side by side, so nothing has to be moved or deleted first.
    stays readable.
 2. `fastsecrets init` with a **new** private git remote.
 3. `fastsecrets recovery init`. Keep the file and the passphrase in two different places.
-4. For each scope: open it with the old `edit` and the old `edit --logins`, copy the text,
+4. Do the copy on a machine that reads every scope. `list` shows only the scopes a machine
+   can read, so a scope it cannot read would be missed without any error. If no machine reads
+   them all, repeat steps 4 and 5 on a second machine for the rest. Write down the scope names
+   from the old `recipients/` folder first.
+5. For each scope: create its recipients file in the new store (`init` makes only the first
+   one). Open the scope with the old `edit` and the old `edit --logins`, copy the text, and
    paste it into the new `edit` and `edit --logins`. Run-only marks and time limits are lines
-   in that text and come along.
-5. Compare `list` on the old and the new side. Every name must be there.
+   in that text and come along. Then compare `list` on the old and the new side, and check the
+   scope names against your list. Every name must be there.
 6. `fastsecrets sync install`, which replaces the old hourly job.
 7. On each other machine: install, clone the new remote into `~/.fastsecrets/store`, run
    `fastsecrets key new`, add its key on the first machine, `fastsecrets edit --reencrypt`
@@ -424,8 +440,9 @@ I will not do any of this. It touches your real store and keys.
 - "Every store file is encrypted with age's post-quantum hybrid. fastsecrets 1.0.0 cannot
   write or read a store file of any other kind." If chip keys ship, the text names both
   hybrids (ML-KEM-768 with X25519, and with P-256).
-- "Stores are standard age files." With the versions that were actually tested: stock age
-  1.3.2 and 1.4.0 for file keys; age 1.4.0 with `age-plugin-se` 0.3.0 for chip keys.
+- "Stores are standard age files." The README names only the stock versions the tests ran
+  against. So far that is age 1.3.2 and 1.4.0 with file keys, from the earlier checks. Nobody
+  has run a chip key yet; if chip keys ship, the README names the versions T19 used.
 - The recovery file is described on its own: a passphrase-locked file, outside the store.
 - Not claimed: "quantum-proof", any audit, any unmeasured number.
 - Stated risks and limits: the PQ code underneath has no outside audit and no timing review;
@@ -441,7 +458,7 @@ I will not do any of this. It touches your real store and keys.
 | U2 | Chip read time and the cost of starting the helper program | The spike |
 | U3 | Which Macs support PQ chip keys, and which release runner images have the macOS 26 SDK | Apple and GitHub documentation, and the spike |
 | U4 | Shared test vectors for `mlkem768p256tagv2`, and where its spec lives | Read the C2SP repositories |
-| U5 | That GitHub's "latest release" skips a pre-release | T1, before any candidate |
+| U5 | That GitHub's "latest release" skips a pre-release | T1, in a scratch repository, before any real candidate |
 | U6 | No audited Rust ML-KEM code was found; the search was not exhaustive. What is said about `aws-lc-rs` comes from a reviewer | A targeted search |
 | U7 | PQ read time in fastsecrets | T16 |
 | U8 | The Time Machine exclusion method, and the FileVault check without admin rights | A test on the M5 |
