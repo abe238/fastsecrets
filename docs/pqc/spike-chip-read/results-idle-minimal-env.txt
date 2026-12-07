@@ -1,0 +1,51 @@
+machine: Version 27.2.1 (Build 26B131)
+wrapped key sizes: P-256 324 bytes, ML-KEM-768 1489 bytes; public: P-256 65, ML-KEM-768 1184
+key file sizes: classic 663 bytes, pqchip 5000 bytes, pqsoft 4532 bytes, pqfile 2089 bytes
+store file sizes: classic 388 bytes, pqchip 1837 bytes, pqsoft 1848 bytes, pqfile 1835 bytes
+round trip  file key PQ | 0.6.0 | default                        ok (exit status 0)
+round trip  file key PQ | 0.6.0 | on demand                      ok (exit status 0)
+round trip  classic chip | 0.6.0 | default                       ok (exit status 0)
+round trip  classic chip | 0.6.0 | on demand                     ok (exit status 0)
+round trip  classic chip | spike | default                       ok (exit status 0)
+round trip  PQ chip | helper-both | default                      ok (exit status 0)
+round trip  PQ chip | helper-both-par | default                  ok (exit status 0)
+round trip  PQ chip | helper-kem | default                       ok (exit status 0)
+round trip  PQ chip | dylib-seq | default                        ok (exit status 0)
+round trip  PQ chip | dylib-par | default                        ok (exit status 0)
+round trip  PQ chip | dylib-all | default                        ok (exit status 0)
+round trip  PQ chip | dylib-all-par | default                    ok (exit status 0)
+round trip  PQ chip | daemon-both | default                      ok (exit status 0)
+round trip  PQ chip | daemon-both-par | default                  ok (exit status 0)
+round trip  PQ chip | daemon-kem | default                       ok (exit status 0)
+round trip  PQ chip | helper-both | on demand                    ok (exit status 0)
+round trip  PQ chip | helper-both-par | on demand                ok (exit status 0)
+round trip  PQ chip | helper-kem | on demand                     ok (exit status 0)
+round trip  PQ chip | dylib-seq | on demand                      ok (exit status 0)
+round trip  PQ chip | dylib-par | on demand                      ok (exit status 0)
+round trip  PQ chip | dylib-all | on demand                      ok (exit status 0)
+round trip  PQ chip | dylib-all-par | on demand                  ok (exit status 0)
+round trip  PQ chip | daemon-both | on demand                    ok (exit status 0)
+round trip  PQ chip | daemon-both-par | on demand                ok (exit status 0)
+round trip  PQ chip | daemon-kem | on demand                     ok (exit status 0)
+round trip  PQ chip | dylib-seq | library linked                 ok (exit status 0)
+round trip  PQ chip | dylib-par | library linked                 ok (exit status 0)
+round trip  PQ chip | dylib-all | library linked                 ok (exit status 0)
+round trip  PQ chip | dylib-all-par | library linked             ok (exit status 0)
+round trip  PQ, P-256 half in file | helper-kem | default        ok (exit status 0)
+round trip  PQ, P-256 half in file | dylib-seq | default         ok (exit status 0)
+round trip  PQ, P-256 half in file | dylib-par | default         ok (exit status 0)
+round trip  PQ, P-256 half in file | daemon-kem | default        ok (exit status 0)
+round trip  PQ, P-256 half in file | helper-kem | on demand      ok (exit status 0)
+round trip  PQ, P-256 half in file | dylib-seq | on demand       ok (exit status 0)
+round trip  PQ, P-256 half in file | dylib-par | on demand       ok (exit status 0)
+round trip  PQ, P-256 half in file | daemon-kem | on demand      ok (exit status 0)
+
+full read after 2 s of rest (ms), load average 4.71, failed calls: 0
+file key PQ | 0.6.0 | on demand                      n= 20 min=  3.76 p05=  3.76 p50=  6.09 p95=  7.62 p99=  7.75 max=   7.75
+classic chip | 0.6.0 | default                       n= 20 min= 21.68 p05= 21.68 p50= 22.98 p95= 24.10 p99= 24.66 max=  24.66
+classic chip | 0.6.0 | on demand                     n= 20 min= 19.53 p05= 19.53 p50= 23.03 p95= 24.17 p99= 24.62 max=  24.62
+PQ chip | helper-both | on demand                    n= 20 min= 24.67 p05= 24.67 p50= 28.90 p95= 31.16 p99= 33.33 max=  33.33
+PQ chip | helper-kem | on demand                     n= 20 min= 23.85 p05= 23.85 p50= 25.72 p95= 26.97 p99= 27.06 max=  27.06
+PQ chip | dylib-par | on demand                      n= 20 min= 21.10 p05= 21.10 p50= 24.91 p95= 26.62 p99= 27.10 max=  27.10
+PQ chip | daemon-both | on demand                    n= 20 min= 17.44 p05= 17.44 p50= 19.72 p95= 20.70 p99= 21.01 max=  21.01
+idle rc=0

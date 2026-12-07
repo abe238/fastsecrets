@@ -11,6 +11,10 @@ Second update, same day: C1 is closed (1.0.0 waits for the chip key), the NSA ad
 read in full (2.7), an assurance plan replaces the bare audit caveat (2.8), and the
 not-verified list is sorted into settled, owned by a test, and open (section 10).
 
+Third update, 2026-12-07: a full post-quantum chip read was built and timed in a scratch
+spike (3.1, evidence in `spike-chip-read/`). The chip design changed (5.4), `src/se_macos.rs`
+stays (5.2), the chip gate has a proposed number (T16), and one new choice is open (3.4).
+
 ## 0. Read this first
 
 **What v3 got wrong (bad news first)**
@@ -32,21 +36,31 @@ not-verified list is sorted into settled, owned by a test, and open (section 10)
    release machines (the workflow runs on macOS 15 images today, and the helper needs the
    macOS 26 SDK), a clean answer on Macs that cannot hold such a key, and a read time you
    accept. If one fails, 1.0.0 waits until it is fixed, or you change C1.
-2. **A chip read will not meet the 10 ms Mac speed gate.** Timed on the M5 with your yes
-   (3.1): about 5 ms to start a helper program plus about 7.5 ms for the two chip steps.
-   That is roughly 13 ms on top of what a file-key read costs, and with the chip key as the
-   Mac default every Mac read pays it. Chip reads get their own gate, for you to sign off
-   (T16). The full read inside the product is still unmeasured: no helper exists yet.
-3. **The Rust post-quantum code still has no outside audit.** That fact did not change. What
+2. **A chip read does not meet the 10 ms Mac speed gate, in any design.** A full
+   post-quantum chip read was built and timed on the M5 on 2026-12-07 (3.1). Back to back
+   it takes 14.4 ms with the design this plan now uses. Today's 0.6.0 chip read took
+   11.6 ms in the same run, and a post-quantum file-key read 4.9 ms. The helper design v4
+   first described took 18.5 ms and is dropped. A helper that stays running reaches
+   10.3 ms, at the price of a background process (3.4). With the chip key as the Mac
+   default every Mac read pays this. Chip reads get their own gate, for you to sign off
+   (T16).
+3. **After a short rest every chip read is slower again, today's included.** With 2 seconds
+   between reads, 0.6.0's chip read took roughly 17 to 24 ms and the new design about
+   26 ms (20 reads per row, rough). The repo's gate and the README's number (9.05 ms)
+   measure back-to-back reads, so they understate one read out of the blue. The finding
+   concerns the shipped product. Post-quantum keys do not cause it.
+4. **Today's 0.6.0 chip read did not meet the 10 ms gate in this run either.** The Mac was
+   busy with other work the whole time (load average 5 to 9), and no quiet run was
+   possible. It is a number from one busy night, and no claim about a quiet Mac.
+5. **The Rust post-quantum code still has no outside audit.** That fact did not change. What
    changed: the plan now says where that code runs, what 1.0.0 does about it, and what only
    an audit would add (2.8).
-4. **Nobody outside knows what the disclosed discoveries are.** The NSA names no broken
+6. **Nobody outside knows what the disclosed discoveries are.** The NSA names no broken
    algorithm (2.7). The plan takes the cautious assumption and labels it (2.5).
-5. v4's changes, this update included, have had no outside review.
+7. v4's changes, this update included, have had no outside review.
 
-**The not-verified list, sorted (section 10).** 16 items: 8 settled today by reading the
-source or running a test, 1 closed by a decision, 5 owned by a named test or work step, and
-2 open.
+**The not-verified list, sorted (section 10).** 18 items: 8 settled by reading the source or
+running a test, 1 closed by a decision, 7 owned by a named test or work step, and 2 open.
 
 **What this update changed**
 
@@ -57,6 +71,17 @@ source or running a test, 1 closed by a decision, 5 owned by a named test or wor
 | An assurance plan for the post-quantum code: where it runs, the release gates, the swap check, what an audit would add | 2.8 |
 | A one-step `rekey` command, so a new key type is a small release | 5.8 |
 | Work order: the chip spike is step one of required work, a new step W4b builds the helper, and W1, W2, W4 and W7 grew | 6.1 |
+
+**What the 2026-12-07 update changed**
+
+| Change | Where |
+|---|---|
+| A full post-quantum chip read was built and timed: ten designs, 300 reads each | 3.1, `spike-chip-read/` |
+| Chip design: the helper does the ML-KEM step only. The binary does the P-256 step itself, at the same time, and joins the two | 3.1, 5.4, 2.8, W4b, T19 |
+| `src/se_macos.rs` and the HPKE functions of `src/p256tag.rs` stay | 5.2 |
+| The chip gate has a proposed number | T16 |
+| New choice: a helper started for each read, or one that stays running | 3.4 |
+| Two new not-verified items | 10.3 |
 
 **What the review changed (eight things you can see)**
 
@@ -77,8 +102,11 @@ to read those.
 **What I need from you**
 
 - Nothing blocks the plan. C1 is answered (3.1).
-- When the helper exists: your sign-off on a speed gate for chip reads (T16). Today's
-  numbers are in 3.1.
+- Your sign-off on the speed gate for chip reads (T16). My proposal, from the measured
+  numbers: a post-quantum chip read is at most 4 ms slower at p50 than a 0.6.0 chip read on
+  the same Mac in the same run. Measured: 2.7 to 2.8 ms slower.
+- One new choice, not blocking: a helper started for each chip read (my pick) or a helper
+  that stays running (3.4).
 - Three optional choices wait in section 11: an outside audit, a request to age upstream,
   and one more review of this plan.
 
@@ -111,6 +139,8 @@ it" and it goes.
   1.0.0 drops them.
 - Tested on 2026-12-06 on the M5 Pro (macOS 27.2.1): a throwaway PQ chip key was made and
   used, with no prompt (3.1).
+- Tested on 2026-12-07: a scratch copy of the reader decrypted a store file with such a
+  key, end to end (3.1). That code is a scratch spike. The product does not have it yet.
 - What is missing is in fastsecrets itself: its reader cannot decrypt with such a key yet.
 
 ### 2.2 A key in a file or a key in the chip
@@ -122,7 +152,7 @@ it" and it goes.
 | A backup or disk copy leaves your hands | The key goes with it unless excluded | The key cannot be copied |
 | Malware, a bad package or an AI agent running as you | Can copy the key once and decrypt the store forever, from anywhere. A read-only file tool is enough | Can ask the chip to decrypt while it runs on your Mac. Cannot take the key away |
 | The Mac dies | Restore the key from your own backup, if it was in one | The key is gone. A recovery key is required |
-| Speed | Fastest | Slower: about 13 ms more per read on the M5, from the parts timed in 3.1 |
+| Speed | Fastest: 4.9 ms on the M5, back to back | Slower: 14.4 ms in the same run, so about 9.5 ms more per read (3.1) |
 | Works on | Mac, Linux, later Windows | Macs on macOS 26 or later with a chip that supports it |
 
 The chip stops **theft** of the key. It does not stop **use** of the key by something already
@@ -311,14 +341,15 @@ excerpts of those pages.
 
 | Operation | Mac with a chip key | Linux, a Mac with a file key, and recovery |
 |---|---|---|
-| Reading (the private-key step) | In the Secure Enclave, for both halves (ML-KEM-768 and P-256), through the helper. Joining the two halves is done by the helper's own Swift code, which is new code of ours | Rust: `ml-kem`, `x-wing`, `hpke` |
+| Reading (the private-key step) | In the Secure Enclave, for both halves. The ML-KEM-768 step goes through the helper (Apple's CryptoKit). The P-256 step is done by the binary through Security.framework, with the code 0.6.0 uses for its chip keys. Joining the two halves and opening the entry is Rust code in the binary, which is new code of ours (about 70 lines in the spike) | Rust: `ml-kem`, `x-wing`, `hpke` |
 | Writing (wrapping the file key for each recipient) | Rust, for every recipient of either kind. No private key is involved | Rust |
 | Making a machine key | In the chip | Rust |
 | Making and using the recovery key | Rust | Rust |
 
 So the chip key takes the unaudited Rust code off the read path of a Mac. That code stays on
-every write, on Linux, on Macs that fall back to a file key, and in recovery. The helper's
-joining code is new and ours, so it gets vectors and round trips against stock age (T19).
+every write, on Linux, on Macs that fall back to a file key, and in recovery. The joining
+code is new and ours, so it gets vectors and round trips against stock age (T19). It is
+Rust, so those vectors run on every platform, with no chip.
 
 **What 1.0.0 does about it.** These are release gates. The project's assistant proposed
 them, and I adopted them as decision D18.
@@ -376,14 +407,15 @@ What B costs, first:
 
 1. The launch date now depends on the chip work (W0, W4b, T19).
 2. Speed. By default every read on a Mac pays the helper's start plus the chip's time.
-   Both were timed on 2026-12-06 (table below). Added up, a chip read costs about 13 ms more
-   than a file-key read. The 10 ms Mac gate cannot hold for chip reads.
+   A full read was timed on 2026-12-07 (below): 14.4 ms back to back, against 4.9 ms for a
+   file-key read and 11.6 ms for today's chip read. The 10 ms Mac gate cannot hold for chip
+   reads.
 3. The release workflow has to build the helper on a macOS 26 image. GitHub lists such an
    image (section 10, U3a). Our workflow has never run on it.
 4. A second code path, in Swift, to keep correct and to package three ways.
 5. A chip key dies with its Mac. On a Mac the recovery key stops being optional.
 
-**The chip, timed.** M5 Pro, macOS 27.2.1, with the owner's yes. A scratch Swift program
+**The chip, timed: the parts (2026-12-06).** M5 Pro, macOS 27.2.1, with the owner's yes. A scratch Swift program
 made one throwaway ML-KEM-768 key and one throwaway P-256 key in the Secure Enclave, the two
 halves a chip read uses. It ran twice, so four throwaway keys in all. Each lived only in
 that program's memory, with no user-presence flag. Nothing was saved, no keychain and no
@@ -401,17 +433,83 @@ it to exit, 300 times in each of two rounds.
 
 Making a key took 2.5 to 2.8 ms (ML-KEM-768) and about 4.1 ms (P-256), once each per run.
 
-What these numbers do not show: the "about 13 ms" is the medians added up, and no real
-helper exists yet. Loading the P-256 key and joining the two halves were not timed. The chip
-medians are warm, inside one running program, and a helper started for each read pays the
-first call every time: the first ML-KEM unwrap in a fresh program took 2.5 to 2.7 ms, and
-the first P-256 call was not recorded apart. The full read inside the product is T16's job.
+Those were parts, added up. The start figures in that table came from a slower way of
+starting programs and are replaced by the full-read numbers below.
 
-The gate fails even at the floor. Both chip steps (7.2 ms), the key load (0.6 ms) and the
-start of an empty program (2.1 ms) already come to about 10 ms, before any of the work a
-file-key read does. One idea, not a decision: keeping the helper running
-between reads would remove the 5 ms start, at the price of a background process. It becomes
-a real choice when you sign off the chip gate.
+**A full read, timed (2026-12-07).** The owner asked for the full read to be measured. A
+scratch copy of the product's reader was patched to open a post-quantum
+chip entry end to end: key file, index, header, the entry's tag, both chip steps, the
+joining step, the payload, the value printed. It can reach the chip in ten ways, so the
+designs were timed against each other in one run. Sources, method and raw results are in
+`spike-chip-read/`. It is scratch code: nothing went into `src/`.
+
+Method. M5 Pro, macOS 27.2.1. 300 reads per row, a fresh process for each read, rows
+interleaved in six rounds, the key file passed over a pipe and never on disk. Every design
+first decrypted a test value correctly (37 of 37). No read failed. The Mac was busy with
+other work throughout (load average 6.5), and no quiet run was possible.
+
+| Read, back to back | Median | 5th to 95th percentile |
+|---|---|---|
+| File key, post-quantum (0.6.0) | 4.9 ms | 3.9 to 6.2 ms |
+| Chip key of today (0.6.0, classic P-256) | 11.6 ms | 10.6 to 12.9 ms |
+| PQ chip, v4's first design: a helper started per read does both chip steps | 18.5 ms | 17.2 to 20.0 ms |
+| **PQ chip, the design this plan now uses: a helper started per read does the ML-KEM step while the binary does the P-256 step** | **14.4 ms** | **13.5 to 16.2 ms** |
+| PQ chip, a Swift library loaded into the binary, same split of the two steps | 14.1 ms | 12.8 to 15.5 ms |
+| PQ chip, a helper that stays running does both steps | 12.3 ms | 11.2 to 13.8 ms |
+| The same, with the binary built to load Apple's libraries only when needed | 10.3 ms | 9.6 to 11.0 ms |
+
+All rows but the last use the default build, the one 0.6.0 ships. The repo's own bench
+script starts programs a slower way: its numbers run about 1.5 ms above these (checked on
+the file-key row: 6.4 ms there for the installed 0.6.0). So in the gate's own terms the
+rows read about 13, 16 and 12 ms for today's chip read, the new design and the helper that
+stays running.
+
+What the spike found:
+
+1. **No design gets under 10 ms.** The best with nothing left running is about 14 ms. The
+   best of all, a helper that stays running, is 10.3 ms here and about 12 ms in the gate's
+   own terms.
+2. **The chip does one thing at a time.** Inside one running program the ML-KEM step takes
+   2.3 ms and the P-256 step 4.8 ms. Both in turn take 7.2 ms, and both at once 6.9 ms.
+3. **P-256 is the slow half, and the entry format requires it.** It cannot be skipped. A
+   variant with the P-256 half in the key file and only ML-KEM in the chip measured 10.6 to
+   14.3 ms per read. It is not used: such a key is no longer the plugin's format, stock age
+   with the plugin could not use it, and a copied key file would give away one of the two
+   locks.
+4. **A program that uses Apple's CryptoKit starts about 2.6 ms slower than an empty one**
+   (3.7 ms against 1.0 ms). Only a helper that is already running avoids that. Linking the
+   Swift library into the binary at build time gains nothing (14.2 ms).
+5. **Running the P-256 step in the binary while the helper starts hides most of the
+   helper's start.** That is the 4 ms between 18.5 and 14.4.
+6. **A read after a short rest is slower in every row.** With 2 seconds between reads:
+   file key 9.3 ms, today's chip read 17 to 24 ms, the new design about 26 ms, a helper
+   that stays running about 20 ms. Only 20 reads per row, with wide spreads. The repo's
+   gate does not measure this case. T16 now does.
+7. **The first run of this table was unfair to some rows, and was redone.** The harness
+   started each read without one variable every login shell on a Mac carries. Without it,
+   every program that loads Apple's base library at launch starts 1 to 2 ms slower. The
+   numbers above are from the rerun with that variable set. Both sets of raw results are
+   kept.
+
+What these numbers do not show:
+
+- No round trip with stock age 1.4.0 and plugin 0.3.0. Nothing was installed for the spike.
+  The key file follows fastsecrets' own reading of the plugin's format, and no key file
+  made by the plugin was read (U16).
+- The spike does not compare the ML-KEM public half in the chip with the key file. The
+  product must (T19).
+- A first read after a long idle. Only the 2-second rest was measured (U17).
+- A quiet Mac, any other Mac, macOS 26.
+- The helper that stays running was timed only while hot. Its start, its exit when idle
+  and its behavior across an update were not built.
+- A chip read through the repo's bench script. That script needs the key file on disk, and
+  the spike kept every key in memory.
+
+Keys made for all of this, on 2026-12-06 and 2026-12-07: 16 throwaway chip keys (4 in the
+parts timing, 12 in the spike) and 5 throwaway software keys. Each lived only in the memory
+of a scratch program and in pipes between its child programs, with no user-presence flag.
+None was saved, no keychain and no store was touched, and no prompt appeared. Nothing is
+left that could use them.
 
 What B means in this plan:
 
@@ -433,14 +531,18 @@ What B means in this plan:
   with a chip key tells you to run `recovery init` next, and `verify` fails until a recovery
   key exists.
 - **The spike is step one of the work (W0). It is no longer a gate.** It answers four
-  questions in two days, with numbers: does a round trip with stock age 1.4.0 and plugin
-  0.3.0 work in both directions; how long does a chip read take on the M5, helper start
-  included; can the release machines build the helper; what happens on a Mac that cannot
-  hold such a key (the answer must be a clean message). A bad answer is a blocker to fix or
-  to bring to you. It no longer moves the chip key to 1.1.0.
-- **Shape.** The chip code is a small separate Swift helper program. It is started only when
-  a file carries an entry for this Mac's chip key. A file-key read never starts it. Linking
-  Swift into the main binary would load it on every start.
+  questions with numbers. One is answered: how long a chip read takes on the M5, helper
+  start included (above). Three are open: does a round trip with stock age 1.4.0 and plugin
+  0.3.0 work in both directions; can the release machines build the helper; what happens on
+  a Mac that cannot hold such a key (the answer must be a clean message). A bad answer is a
+  blocker to fix or to bring to you. It no longer moves the chip key to 1.1.0.
+- **Shape.** The chip code is split in two. A small separate Swift helper program does the
+  ML-KEM-768 step, because Apple offers that step in Swift only. The binary does the P-256
+  step itself, through Security.framework, with the code 0.6.0 already uses for its chip
+  keys, and it does so while the helper starts. The binary then joins the two results and
+  opens the entry. The helper is started only when a file carries an entry for this Mac's
+  chip key. A file-key read never starts it. Linking Swift into the main binary was
+  measured and gains nothing.
 - **The release bar is T19.** It now holds the read-time measurement and the helper design.
 - Spike keys never go into a real store.
 - The installed age 1.3.2 and plugin 0.2.1 are not touched. Plugin 0.2.1 must never be used
@@ -468,6 +570,20 @@ still be fixed. A typed passphrase stays possible, with no claim about its stren
 A is safe to pick because keys can be swapped: recipients are plain lines,
 `fastsecrets edit --reencrypt` rebuilds a scope for the current list, and
 `fastsecrets rekey` does the whole store in one step (5.8).
+
+### 3.4 C4: how the chip is reached on each read (my pick: A)
+
+New on 2026-12-07, from the measured numbers in 3.1. It does not block anything.
+
+| | Option | You get | You give up |
+|---|---|---|---|
+| **A** | **A helper started for each chip read** | **14.4 ms per read back to back, 2.8 ms more than today's chip read. Nothing runs between reads. The helper is a small Swift program (about 130 lines in the spike)** | **The fastest read** |
+| B | A helper that stays running | 10.3 ms per read back to back, 1.3 ms less than today's chip read (12.3 ms with the default build) | A background process for each logged-in user that keeps the chip keys loaded and answers on a local socket. More code that has to be right: who may connect, how it starts and stops, what happens during an update. A background job to package in the tarball and in Homebrew |
+
+Both options use the same key and the same store files. B can be added later as an option,
+and nobody would have to make a new key or re-encrypt. That is why A is safe to pick now.
+After a short rest the gap is about the same: roughly 26 ms for A and 20 ms for B (rough
+numbers, 3.1).
 
 ## 4. Decisions I made
 
@@ -559,7 +675,10 @@ Limits of this evidence:
    command tells you to run `recovery init` next. If it cannot, the key is a file key and
    one line says why (macOS older than 26, no Secure Enclave, or no helper installed).
    `--file` asks for a file key outright.
-5. Deleted: `src/p256tag.rs` (803 lines) and `src/se_macos.rs` (342 lines).
+5. Deleted: the classic entry types in `src/p256tag.rs`. Kept: its HPKE functions, which
+   the post-quantum chip entry reuses, and `src/se_macos.rs` (342 lines), which now does the
+   P-256 step of a post-quantum chip read (3.1). An earlier version of this plan deleted
+   both files.
 
 ### 5.3 Files and refusals
 
@@ -593,9 +712,10 @@ Anything running as you can call the hidden decrypt operation directly, just as 
 
 With a chip key, the decrypt operation first finds the entry that carries this Mac's tag.
 That needs only the public half, so no chip call is made for other machines' entries. It
-then starts the helper for that one entry. The helper returns the file key of that file
-over a pipe, never on a command line. At most 4 entries with this Mac's tag are tried per
-file, as today.
+then starts the helper with the ML-KEM half of that one entry and, while the helper starts,
+does the P-256 step itself through Security.framework. The helper returns one 32-byte
+shared secret over a pipe, never on a command line. The binary joins the two secrets and
+opens the entry. At most 4 entries with this Mac's tag are tried per file, as today.
 
 ### 5.5 Recovery
 
@@ -671,12 +791,12 @@ file, as today.
 
 | Step | Work |
 |---|---|
-| W0 | Chip key, step one: the two-day spike. It answers the four questions in 3.1 with numbers. It is required work now, with no go or no-go at the end |
+| W0 | Chip key, step one: the spike. It answers the four questions in 3.1 with numbers. The read-time question was answered on 2026-12-07 (3.1, `spike-chip-read/`). Still to do: the round trip with stock age 1.4.0 and plugin 0.3.0, the build on the release machines, and a Mac that cannot hold such a key. It is required work, with no go or no-go at the end |
 | W1 | Release workflow: a tag with a `-` is a pre-release and skips the Homebrew tap and crates.io. The Mac build moves to a macOS 26 image so the helper can be built. Done and tested before anything is tagged |
 | W2 | Crypto core crate: feature set, D3, D4, D14, the four operations, test files, the assurance gates (T20 to T22) and the one-day swap check (2.8) |
 | W3 | Names and the home folder (5.1), Rust and bash together, by one builder |
 | W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19) |
-| W4b | The chip helper program, in Swift: make a key, give its public half, unwrap one entry. A software stand-in for CI. Packaging for the tarball and Homebrew |
+| W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code). A software stand-in for CI. Packaging for the tarball and Homebrew. The spike is a working reference. Its code is not for merging |
 | W5 | Move the bash helpers onto the core. Carry a refusal through every command (5.3) |
 | W6 | `format`, `init`, per-version helper folders, the hourly job through the binary, the 0.x notice |
 | W7 | `verify` and `rekey` (5.8) |
@@ -720,10 +840,10 @@ code. Tests write only to temporary folders, never to a real store, key or keych
 | T13 | 41 file keys write and read. One more stops on write. Mixed chip and file keys are tested on both sides of the byte limit |
 | T14 | An install stopped at any point leaves a working old copy or a working new copy. The binary never runs another version's helpers. `fastsecrets update` run from 0.6.0 completes for the tarball, Homebrew and cargo installs. The 0.6.0 hourly job keeps running without errors after the upgrade, and `sync install` replaces it |
 | T15 | `key new` refuses to overwrite, refuses the store, sets the modes and reports the backup exclusion |
-| T16 | Speed gates from `DESIGN.md` hold with PQ file keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. In addition a file-key read is at most 1 ms slower at p50 than 0.6.0, measured on the same machine in the same run; a larger gap needs the owner's sign-off. A chip-key read has its own gate: the parts timed in 3.1 add up to about 13 ms above a file-key read on the M5, the gate number is set from a full read measured in W0, the owner signs it off, and it is tested the same way. A file-key read never starts the helper. The README states only measured numbers |
+| T16 | Speed gates from `DESIGN.md` hold with PQ file keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. In addition a file-key read is at most 1 ms slower at p50 than 0.6.0, measured on the same machine in the same run; a larger gap needs the owner's sign-off. A chip-key read has its own gate. Proposed, for the owner to sign off: a post-quantum chip read is at most 4 ms slower at p50 than a 0.6.0 chip read, measured on the same Mac in the same run, with the same build type. Measured in the spike on the M5: 14.4 ms against 11.6 ms with the default build, and 15.3 ms against 12.6 ms with the on-demand build, so 2.7 to 2.8 ms slower (3.1). The same comparison is also run with 2 seconds of rest between reads and recorded (in the spike: about 26 ms against 17 to 24 ms, rough). Both Mac builds are measured, and the release ships the one that is faster for the Mac's default key. A file-key read never starts the helper. The README states only measured numbers |
 | T17 | The dependency advisory check passes in CI, on every push and on a weekly schedule. Builds use the committed lock file as is |
 | T18 | The crypto core's tests pass on a Windows runner |
-| T19 | The chip key's release bar, required for 1.0.0: a key made in the chip with the access-control flags; round trips with stock age 1.4.0 and plugin 0.3.0 in both directions; independent vectors for the joining step; a software stand-in so CI can test without a chip; at most 4 tries per file; each of the three fallback cases gives a file key and a one-line reason, and so does a helper that will not start (tested on the oldest supported macOS and on an Intel build); the helper is a separate program, the main binary links no Swift, and a file-key read does not start the helper (checked with a logging decoy); the read time is measured on the M5 and meets the chip gate in T16; packaging for the tarball and Homebrew; `cargo install` (no helper, clear message); `verify` fails for a chip key without a recovery key |
+| T19 | The chip key's release bar, required for 1.0.0: a key made in the chip with the access-control flags; round trips with stock age 1.4.0 and plugin 0.3.0 in both directions; independent vectors for the joining step; a software stand-in so CI can test without a chip; at most 4 tries per file; each of the three fallback cases gives a file key and a one-line reason, and so does a helper that will not start (tested on the oldest supported macOS and on an Intel build); the helper is a separate program, the main binary links no Swift, and a file-key read does not start the helper (checked with a logging decoy); the helper does the ML-KEM step only, and the binary does the P-256 step while the helper starts; both public halves the chip reports are checked against the key file before a result is used; the read time is measured on the M5 and meets the chip gate in T16; packaging for the tarball and Homebrew; `cargo install` (no helper, clear message); `verify` fails for a chip key without a recovery key |
 | T20 | The NIST vectors for ML-KEM-768 and the Wycheproof set pass against the exact pinned `ml-kem` version in our CI |
 | T21 | Random keys and files round-trip between fastsecrets and stock Go age in both directions, many times. ML-KEM-768 agrees with `aws-lc-rs` crosswise: one side makes the key, the other wraps, the first unwraps, and the secrets match. That cross-check lives in its own test crate, outside the core crate, so the core's Windows test set (T18) needs no C build |
 | T22 | A statistical timing test of the unwrap step shows no dependence on the secret, on the M5 and on a Linux machine, before release. The result is recorded. A failure blocks the release |
@@ -757,7 +877,8 @@ Old and new sit side by side, so nothing has to be moved or deleted first.
    makes a chip key on a Mac that can hold one and a file key on the Linux server and on
    any Mac that cannot. It says which, and why.
 8. On each Mac with a chip key, run a few reads and compare the time with the number you
-   signed off (T16).
+   signed off (T16). The first read after a pause is slower than the ones right after it
+   (3.1).
 9. Over the next weeks, replace the secrets that live long. The old ciphertext sat in a git
    remote under classic keys.
 10. When you no longer need it, archive the old store. `~/.config/age/key.txt` and
@@ -796,15 +917,16 @@ I will not do any of this. It touches your real store and keys.
 
 ## 10. Not verified, sorted
 
-Sixteen items (v4's U3 is split in two). Relabeling is not checking: an item is "settled"
-only where a source was read or a test was run on 2026-12-06.
+Eighteen items (v4's U3 is split in two, and U16 and U17 were added on 2026-12-07).
+Relabeling is not checking: an item is "settled" only where a source was read or a test was
+run.
 
 ### 10.1 Settled today (8)
 
 | # | Item | How it was settled |
 |---|---|---|
 | U1 | The NSA advisory | Read in full, with the press release and the joint statement (2.7) |
-| U2 | Chip read time and the cost of starting the helper program | Timed on the M5 Pro with the owner's yes (3.1): about 5 ms to start a helper, about 7.5 ms for the two chip steps. Not shown: a full read through a real helper, which T16 measures |
+| U2 | Chip read time and the cost of starting the helper program | Timed on the M5 Pro with the owner's yes (3.1). The parts on 2026-12-06, and a full read through ten designs in a scratch spike on 2026-12-07: 14.4 ms back to back for the chosen design, 11.6 ms for 0.6.0's chip read in the same run. Not shown: the product itself, a quiet Mac, any other Mac. T16 measures the product |
 | U3a | Release machines with the macOS 26 SDK | GitHub's runner-images repository lists a `macos-26` image with Xcode 26 and the macOS 26 SDKs (read as a search excerpt of that page). Our workflow has not run on it: that is W1 |
 | U6 | Audited Rust ML-KEM code | A targeted search of the candidates in 2.8 found none with a clean outside audit. A search cannot prove there is none anywhere |
 | U8 | The Time Machine exclusion method, and the FileVault check without admin rights | Tested on this Mac (macOS 27.2.1) with a scratch file: `tmutil addexclusion` works without admin rights and sets the exclusion mark on the file, and `fdesetup status` answers without admin rights. Not shown: a real backup run skipping the file |
@@ -818,15 +940,17 @@ only where a source was read or a test was run on 2026-12-06.
 |---|---|---|
 | U13 | Stock age 1.3.0, the first version with PQ keys, was not run | The README names only versions the tests ran against, 1.3.2 and 1.4.0. It does not name 1.3.0 |
 
-### 10.3 Owned by a named test or work step (5)
+### 10.3 Owned by a named test or work step (7)
 
 | # | Item | Owner |
 |---|---|---|
 | U3b | Which Macs can hold a PQ chip key | Apple documents the feature from macOS 26.0. No list of hardware was found. The M5 Pro on macOS 27.2.1 can (tested, 3.1). Other Macs are not tested: in the product the helper answers on each Mac (D19) |
 | U4 | Shared test vectors for `mlkem768p256tagv2` | The spec is in the age specification at c2sp.org, under the tagged recipient types (the age 1.4.0 release notes point there). No shared vectors were found in the crate's test data. T19 requires independent vectors |
 | U5 | That GitHub's "latest release" skips a pre-release | GitHub's documentation says the latest release is the newest one that is neither a pre-release nor a draft. T1 still has to show it for our own workflow |
-| U7 | PQ read time in fastsecrets | T16 |
+| U7 | PQ read time in fastsecrets | T16. The spike measured a scratch copy of the reader, not the product (3.1) |
 | U10 | The core has never been built on Windows | T18 |
+| U16 | The key file format for a PQ chip key. The spike used fastsecrets' own reading of the plugin's format, and its store files were written by the pinned `age` crate. No key or file made by stock age 1.4.0 with plugin 0.3.0 was read | T19, the round trip in both directions |
+| U17 | Read time after the Mac sat idle. Only a 2-second rest was measured, 20 reads per row, and it made every chip read roughly 6 to 11 ms slower, 0.6.0's included | T16, which now records reads after a rest |
 
 ### 10.4 Open (2)
 
