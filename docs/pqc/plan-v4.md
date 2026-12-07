@@ -32,10 +32,11 @@ not-verified list is sorted into settled, owned by a test, and open (section 10)
    release machines (the workflow runs on macOS 15 images today, and the helper needs the
    macOS 26 SDK), a clean answer on Macs that cannot hold such a key, and a read time you
    accept. If one fails, 1.0.0 waits until it is fixed, or you change C1.
-2. **The chip read time is not measured.** W0 owns it. With the chip key as the Mac default,
-   every Mac read pays the helper's start plus the chip's time. One part is measured now:
-   starting a helper program costs about 5 ms on the M5 (3.1). That alone is half of the
-   10 ms speed gate, which was set for file keys and cannot be assumed for chip reads (T16).
+2. **A chip read will not meet the 10 ms Mac speed gate.** Timed on the M5 with your yes
+   (3.1): about 5 ms to start a helper program plus about 7.5 ms for the two chip steps.
+   That is roughly 13 ms on top of what a file-key read costs, and with the chip key as the
+   Mac default every Mac read pays it. Chip reads get their own gate, for you to sign off
+   (T16). The full read inside the product is still unmeasured: no helper exists yet.
 3. **The Rust post-quantum code still has no outside audit.** That fact did not change. What
    changed: the plan now says where that code runs, what 1.0.0 does about it, and what only
    an audit would add (2.8).
@@ -43,8 +44,8 @@ not-verified list is sorted into settled, owned by a test, and open (section 10)
    algorithm (2.7). The plan takes the cautious assumption and labels it (2.5).
 5. v4's changes, this update included, have had no outside review.
 
-**The not-verified list, sorted (section 10).** 16 items: 7 settled today by reading the
-source or running a test, 1 closed by a decision, 6 owned by a named test or work step, and
+**The not-verified list, sorted (section 10).** 16 items: 8 settled today by reading the
+source or running a test, 1 closed by a decision, 5 owned by a named test or work step, and
 2 open.
 
 **What this update changed**
@@ -76,8 +77,8 @@ to read those.
 **What I need from you**
 
 - Nothing blocks the plan. C1 is answered (3.1).
-- Optional: a yes to timing the chip on this Mac now. Without it the measurement stays the
-  first step of the chip work (W0).
+- When the helper exists: your sign-off on a speed gate for chip reads (T16). Today's
+  numbers are in 3.1.
 - Three optional choices wait in section 11: an outside audit, a request to age upstream,
   and one more review of this plan.
 
@@ -108,6 +109,8 @@ it" and it goes.
   source both halves of the key are created inside the chip.
 - The chip keys 0.x uses (`age1se1`, `age1tag1`) are P-256 only and cannot be post-quantum.
   1.0.0 drops them.
+- Tested on 2026-12-06 on the M5 Pro (macOS 27.2.1): a throwaway PQ chip key was made and
+  used, with no prompt (3.1).
 - What is missing is in fastsecrets itself: its reader cannot decrypt with such a key yet.
 
 ### 2.2 A key in a file or a key in the chip
@@ -119,7 +122,7 @@ it" and it goes.
 | A backup or disk copy leaves your hands | The key goes with it unless excluded | The key cannot be copied |
 | Malware, a bad package or an AI agent running as you | Can copy the key once and decrypt the store forever, from anywhere. A read-only file tool is enough | Can ask the chip to decrypt while it runs on your Mac. Cannot take the key away |
 | The Mac dies | Restore the key from your own backup, if it was in one | The key is gone. A recovery key is required |
-| Speed | Fastest | Slower. Not measured yet for a PQ chip key (W0) |
+| Speed | Fastest | Slower: about 13 ms more per read on the M5, from the parts timed in 3.1 |
 | Works on | Mac, Linux, later Windows | Macs on macOS 26 or later with a chip that supports it |
 
 The chip stops **theft** of the key. It does not stop **use** of the key by something already
@@ -373,14 +376,34 @@ What B costs, first:
 
 1. The launch date now depends on the chip work (W0, W4b, T19).
 2. Speed. By default every read on a Mac pays the helper's start plus the chip's time.
-   The start is measured: a small Swift program that loads the same Apple libraries the
-   helper needs took a median of 4.5 to 5.0 ms to start and exit on the M5 Pro (macOS
-   27.2.1; two rounds of 300 starts, timed from a parent process; an empty program took 2.1
-   to 2.3 ms the same way). No chip call was made. The chip's own time is not measured.
+   Both were timed on 2026-12-06 (table below). Added up, a chip read costs about 13 ms more
+   than a file-key read. The 10 ms Mac gate cannot hold for chip reads.
 3. The release workflow has to build the helper on a macOS 26 image. GitHub lists such an
    image (section 10, U3a). Our workflow has never run on it.
 4. A second code path, in Swift, to keep correct and to package three ways.
 5. A chip key dies with its Mac. On a Mac the recovery key stops being optional.
+
+**The chip, timed.** M5 Pro, macOS 27.2.1, with the owner's yes. A scratch Swift program
+made one throwaway ML-KEM-768 key and one throwaway P-256 key in the Secure Enclave, the two
+halves a chip read uses. Both lived only in that program's memory, with no user-presence
+flag. Nothing was saved, no keychain and no store was touched, and no prompt appeared. Two
+runs, 300 operations per step in each. The start cost was timed apart, with no chip call.
+
+| Step | Median | 5th to 95th percentile |
+|---|---|---|
+| Start a helper program that loads the Apple libraries it needs (an empty program: 2.1 to 2.3 ms) | 4.5 to 5.0 ms | 3.8 to 6.7 ms |
+| Load the ML-KEM key from its wrapped form | 0.6 to 0.7 ms | 0.6 to 1.0 ms |
+| ML-KEM-768 unwrap in the chip | 2.2 to 2.3 ms | 2.0 to 2.8 ms |
+| P-256 key agreement in the chip | 5.0 to 5.2 ms | 4.7 to 5.6 ms |
+| Both chip steps back to back | 7.2 to 7.5 ms | 6.9 to 8.2 ms |
+
+Making a key took 2.5 to 2.8 ms (ML-KEM-768) and about 4.1 ms (P-256), once each per run.
+
+What these numbers do not show: the "about 13 ms" is the medians added up, and no real
+helper exists yet. Loading the P-256 key and joining the two halves were not timed. The full
+read inside the product is T16's job. One idea, not a decision: keeping the helper running
+between reads would remove the 5 ms start, at the price of a background process. It becomes
+a real choice when you sign off the chip gate.
 
 What B means in this plan:
 
@@ -689,7 +712,7 @@ code. Tests write only to temporary folders, never to a real store, key or keych
 | T13 | 41 file keys write and read. One more stops on write. Mixed chip and file keys are tested on both sides of the byte limit |
 | T14 | An install stopped at any point leaves a working old copy or a working new copy. The binary never runs another version's helpers. `fastsecrets update` run from 0.6.0 completes for the tarball, Homebrew and cargo installs. The 0.6.0 hourly job keeps running without errors after the upgrade, and `sync install` replaces it |
 | T15 | `key new` refuses to overwrite, refuses the store, sets the modes and reports the backup exclusion |
-| T16 | Speed gates from `DESIGN.md` hold with PQ file keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. In addition a file-key read is at most 1 ms slower at p50 than 0.6.0, measured on the same machine in the same run; a larger gap needs the owner's sign-off. A chip-key read has its own gate: the number comes from W0, the owner signs it off, and it is tested the same way. A file-key read never starts the helper. The README states only measured numbers |
+| T16 | Speed gates from `DESIGN.md` hold with PQ file keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. In addition a file-key read is at most 1 ms slower at p50 than 0.6.0, measured on the same machine in the same run; a larger gap needs the owner's sign-off. A chip-key read has its own gate: the parts timed in 3.1 add up to about 13 ms above a file-key read on the M5, the gate number is set from a full read measured in W0, the owner signs it off, and it is tested the same way. A file-key read never starts the helper. The README states only measured numbers |
 | T17 | The dependency advisory check passes in CI, on every push and on a weekly schedule. Builds use the committed lock file as is |
 | T18 | The crypto core's tests pass on a Windows runner |
 | T19 | The chip key's release bar, required for 1.0.0: a key made in the chip with the access-control flags; round trips with stock age 1.4.0 and plugin 0.3.0 in both directions; independent vectors for the joining step; a software stand-in so CI can test without a chip; at most 4 tries per file; each of the three fallback cases gives a file key and a one-line reason, and so does a helper that will not start (tested on the oldest supported macOS and on an Intel build); the helper is a separate program, the main binary links no Swift, and a file-key read does not start the helper (checked with a logging decoy); the read time is measured on the M5 and meets the chip gate in T16; packaging for the tarball and Homebrew; `cargo install` (no helper, clear message); `verify` fails for a chip key without a recovery key |
@@ -705,7 +728,8 @@ Old and new sit side by side, so nothing has to be moved or deleted first.
 1. Install 1.0.0. Install 0.6.0 into a side folder as the upgrade page says, so the old store
    stays readable.
 2. `fastsecrets init` with a **new** private git remote. On the M5 its key is a chip key by
-   default (expected on macOS 27; W0 confirms it). That key cannot be copied or backed up.
+   default (the M5 can make and use one: tested, 3.1). That key cannot be copied or backed
+   up.
 3. `fastsecrets recovery init`, in the same sitting. With a chip key this step is not
    optional: if that Mac dies, the recovery key is the only way back in. Keep the file and
    the passphrase in two different places.
@@ -767,11 +791,12 @@ I will not do any of this. It touches your real store and keys.
 Sixteen items (v4's U3 is split in two). Relabeling is not checking: an item is "settled"
 only where a source was read or a test was run on 2026-12-06.
 
-### 10.1 Settled today (7)
+### 10.1 Settled today (8)
 
 | # | Item | How it was settled |
 |---|---|---|
 | U1 | The NSA advisory | Read in full, with the press release and the joint statement (2.7) |
+| U2 | Chip read time and the cost of starting the helper program | Timed on the M5 Pro with the owner's yes (3.1): about 5 ms to start a helper, about 7.5 ms for the two chip steps. Not shown: a full read through a real helper, which T16 measures |
 | U3a | Release machines with the macOS 26 SDK | GitHub's runner-images repository lists a `macos-26` image with Xcode 26 and the macOS 26 SDKs (read as a search excerpt of that page). Our workflow has not run on it: that is W1 |
 | U6 | Audited Rust ML-KEM code | A targeted search of the candidates in 2.8 found none with a clean outside audit. A search cannot prove there is none anywhere |
 | U8 | The Time Machine exclusion method, and the FileVault check without admin rights | Tested on this Mac (macOS 27.2.1) with a scratch file: `tmutil addexclusion` works without admin rights and sets the exclusion mark on the file, and `fdesetup status` answers without admin rights. Not shown: a real backup run skipping the file |
@@ -785,12 +810,11 @@ only where a source was read or a test was run on 2026-12-06.
 |---|---|---|
 | U13 | Stock age 1.3.0, the first version with PQ keys, was not run | The README names only versions the tests ran against, 1.3.2 and 1.4.0. It does not name 1.3.0 |
 
-### 10.3 Owned by a named test or work step (6)
+### 10.3 Owned by a named test or work step (5)
 
 | # | Item | Owner |
 |---|---|---|
-| U2 | Chip read time and the cost of starting the helper program | The start cost is measured: about 5 ms on the M5 (3.1). The chip's own time is not: W0, then the chip gate in T16. It can be measured today if the owner says yes |
-| U3b | Which Macs can hold a PQ chip key | Apple documents the feature from macOS 26.0. No list of hardware was found. W0 answers it for the M5, and in the product the helper answers it on each Mac (D19) |
+| U3b | Which Macs can hold a PQ chip key | Apple documents the feature from macOS 26.0. No list of hardware was found. The M5 Pro on macOS 27.2.1 can (tested, 3.1). Other Macs are not tested: in the product the helper answers on each Mac (D19) |
 | U4 | Shared test vectors for `mlkem768p256tagv2` | The spec is in the age specification at c2sp.org, under the tagged recipient types (the age 1.4.0 release notes point there). No shared vectors were found in the crate's test data. T19 requires independent vectors |
 | U5 | That GitHub's "latest release" skips a pre-release | GitHub's documentation says the latest release is the newest one that is neither a pre-release nor a draft. T1 still has to show it for our own workflow |
 | U7 | PQ read time in fastsecrets | T16 |
