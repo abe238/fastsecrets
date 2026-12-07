@@ -10,7 +10,7 @@ printf 'pw,with "quotes"' | S login set site.example --user 'u<ser>' --url https
 # ---- the gate ----
 rc "no file is a usage error" 2 S export
 rc "an unknown extension is a usage error" 2 S export "$T/x.txt"
-out="$(SECRETS_AGENT=1 "$FS" export "$T/a.csv" 2>&1)"; r=$?
+out="$(FASTSECRETS_AGENT=1 "$FS" export "$T/a.csv" 2>&1)"; r=$?
 eq "an agent shell is refused" "$r" "1"
 has "and told why" "$out" "AI agent"
 no "and nothing was written" test -e "$T/a.csv"

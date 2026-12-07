@@ -7,8 +7,8 @@
 //!                                2 by the later 0.x readers, which recorded classic files for other
 //!                                keys as "not ours", where 1.0.0 refuses them. An index
 //!                                of either older version is never trusted)
-//!   dir <hex canonical SECRETS_DIR>
-//!   key <hex sha256 of AGE_KEY bytes>
+//!   dir <hex canonical FASTSECRETS_DIR>
+//!   key <hex sha256 of FASTSECRETS_KEY bytes>
 //!   scope <hex filename> <hex sha256 of ciphertext>     (byte-sorted, one per scope)
 //!   body
 //!   names <hex filename> [NAME ...]                     (one per readable scope)

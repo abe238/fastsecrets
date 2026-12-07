@@ -3,6 +3,7 @@
 //! never found on PATH. Each test builds its own prefix in a temp dir with a copy of the
 //! binary; nothing outside it is read or written, and every spawn clears the environment.
 
+mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -237,6 +238,13 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
     let home = p.root.join("home");
     std::fs::create_dir_all(&home).unwrap();
+    // Plan T9: a made-up 0.x store, key and state at the old default folders and at the
+    // folders every old name points to. The whole flow below, Rust and bash, must leave
+    // them exactly as they are.
+    let traps = common::make_traps(&p.root, &home);
+    // Made-up names: `run` removes FASTSECRETS_* and _FASTSECRETS_* by prefix (plan D7),
+    // and leaves another tool's SECRETS_* alone.
+    let made_up = [("FASTSECRETS_X", "made-up"), ("_FASTSECRETS_X", "made-up"), ("SECRETS_MINE", "the caller's own")];
     // Commands that could reach the login session, the keychain or the clipboard fail.
     let stubs = p.root.join("stubs");
     std::fs::create_dir_all(&stubs).unwrap();
@@ -257,9 +265,11 @@ fn init_then_set_then_get_on_a_fresh_home() {
         c.args(args)
             .env("PATH", &path)
             .env("TMPDIR", &p.root)
-            .env("SECRETS_BACKEND", "age")
+            .env("FASTSECRETS_BACKEND", "age")
             .env("GIT_CONFIG_GLOBAL", &gitconfig)
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .envs(common::old_names(&p.root))
+            .envs(made_up)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -278,14 +288,14 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     assert!(s(&o.stdout).starts_with("age1"), "{}", s(&o.stdout));
     // The defaults: the store, the key and the recipients list live under this HOME.
-    let store = home.join(".config/fastsecrets");
+    let store = home.join(".fastsecrets/store");
     assert!(store.join(".git").is_dir());
     assert!(store.join(".gitignore").is_file());
     let rcpt = std::fs::read_to_string(store.join("recipients/all.txt")).unwrap();
     assert!(rcpt.contains(s(&o.stdout).trim()), "{rcpt}");
-    let key = std::fs::read_to_string(home.join(".config/age/key.txt")).unwrap();
+    let key = std::fs::read_to_string(home.join(".fastsecrets/key.txt")).unwrap();
     assert!(key.contains("AGE-SECRET-KEY-"), "a software key");
-    assert_eq!(std::fs::metadata(home.join(".config/age/key.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::metadata(home.join(".fastsecrets/key.txt")).unwrap().permissions().mode() & 0o777, 0o600);
 
     let o = fs(&["set", "DEMO_TOKEN"], Some("dummy-value-for-tests"));
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
@@ -338,9 +348,11 @@ fn init_then_set_then_get_on_a_fresh_home() {
         c.args(args)
             .env("PATH", &path)
             .env("TMPDIR", &p.root)
-            .env("SECRETS_BACKEND", "age")
+            .env("FASTSECRETS_BACKEND", "age")
             .env("GIT_CONFIG_GLOBAL", &gitconfig)
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .envs(common::old_names(&p.root))
+            .envs(made_up)
             .env(var, "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -362,7 +374,35 @@ fn init_then_set_then_get_on_a_fresh_home() {
         }
         v
     };
-    for var in ["SECRETS_AGENT", "CLAUDECODE"] {
+    // The command's environment on both paths of run (plan B5): the native one, and the
+    // bash fastsecrets-run that a login SPEC hands to.
+    let child_env = |o: &Output| -> Vec<(String, String)> {
+        assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+        s(&o.stdout).lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    };
+    let old = common::old_names(&p.root);
+    for spec in ["T=DEMO_TOKEN", "T=login:example.com"] {
+        for marker in [None, Some("FASTSECRETS_AGENT"), Some("SECRETS_AGENT")] {
+            let args = ["run", spec, "--", "/usr/bin/env"];
+            let env = child_env(&match marker {
+                None => fs(&args, None),
+                Some(m) => agent(m, &args, None),
+            });
+            let keys: Vec<&str> = env.iter().map(|(k, _)| k.as_str()).collect();
+            let ours: Vec<&str> =
+                keys.iter().copied().filter(|k| k.starts_with("FASTSECRETS_") || k.starts_with("_FASTSECRETS_")).collect();
+            let want: &[&str] = if marker == Some("FASTSECRETS_AGENT") { &["FASTSECRETS_AGENT"] } else { &[] };
+            assert_eq!(ours, want, "{spec} {marker:?}");
+            let value = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+            assert_eq!(value("SECRETS_MINE"), Some("the caller's own"), "{spec} {marker:?}");
+            assert_eq!(value("SECRETS_AGENT"), (marker == Some("SECRETS_AGENT")).then_some("1"), "{spec} {marker:?}");
+            for (k, v) in &old {
+                assert_eq!(value(k), v.to_str(), "{spec} {marker:?}: {k}");
+            }
+        }
+    }
+    // SECRETS_AGENT alone is a marker too (plan D6).
+    for var in ["FASTSECRETS_AGENT", "SECRETS_AGENT", "CLAUDECODE"] {
         for args in [
             &["rm", "DEMO_TOKEN", "--yes"][..],
             &["login", "rm", "example.com", "--yes"],
@@ -378,7 +418,7 @@ fn init_then_set_then_get_on_a_fresh_home() {
             assert_eq!(snapshot(), before, "{var} {args:?} changed the store");
         }
     }
-    let o = agent("SECRETS_AGENT", &["set", "AGENT_MADE"], Some("dummy-agent-value"));
+    let o = agent("FASTSECRETS_AGENT", &["set", "AGENT_MADE"], Some("dummy-agent-value"));
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     assert_eq!(s(&fs(&["get", "AGENT_MADE"], None).stdout), "dummy-agent-value");
     // With a machine dropped from the list but still in the ciphertext, an agent's set
@@ -390,7 +430,7 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     std::fs::write(store.join("recipients/all.txt"), &rcpt).unwrap();
     let before = snapshot();
-    let o = agent("SECRETS_AGENT", &["set", "AGENT_MADE"], Some("dummy-agent-value-2"));
+    let o = agent("FASTSECRETS_AGENT", &["set", "AGENT_MADE"], Some("dummy-agent-value-2"));
     let err = s(&o.stderr);
     assert_eq!((o.status.code(), s(&o.stdout).as_str(), err.lines().count()), (Some(1), "", 1), "{err}");
     assert!(err.contains("a machine was removed from recipients/all.txt") && err.contains("in their own terminal"), "{err}");
@@ -414,6 +454,7 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
     assert!(s(&o.stderr).contains("already holds a store"), "{}", s(&o.stderr));
     assert_eq!(head(), before);
+    assert_eq!(common::trap_snapshot(&p.root, &home), traps, "an old variable or an old default folder was used (plan T9)");
 }
 
 /// init twice in a row before any secret: the second run is a no-op with exit 0.
@@ -433,9 +474,9 @@ fn init_is_idempotent_and_never_clobbers() {
         let mut c = p.cmd(&p.bin());
         c.args(args)
             .env("PATH", &path)
-            .env("SECRETS_DIR", dir)
-            .env("AGE_KEY", home.join("key.txt"))
-            .env("SECRETS_BACKEND", "age")
+            .env("FASTSECRETS_DIR", dir)
+            .env("FASTSECRETS_KEY", home.join("key.txt"))
+            .env("FASTSECRETS_BACKEND", "age")
             .env("GIT_CONFIG_GLOBAL", &gitconfig)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .stdin(Stdio::null());
@@ -455,7 +496,7 @@ fn init_is_idempotent_and_never_clobbers() {
     assert_eq!(std::fs::read_dir(&other).unwrap().count(), 1);
     // A usage error.
     assert_eq!(fs(&["init", "--nope"], &store).status.code(), Some(2));
-    // The key at AGE_KEY was made by the first init and reused by the second.
+    // The key at FASTSECRETS_KEY was made by the first init and reused by the second.
     let key = std::fs::read_to_string(home.join("key.txt")).unwrap();
     let rcpt = std::fs::read_to_string(store.join("recipients/all.txt")).unwrap();
     assert_eq!(rcpt.lines().filter(|l| l.starts_with("age1")).count(), 1);
@@ -489,9 +530,9 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
         let mut c = p.cmd(&p.bin());
         c.args(["init", "--file"])
             .env("PATH", &path)
-            .env("SECRETS_DIR", &store)
-            .env("AGE_KEY", &key)
-            .env("SECRETS_BACKEND", "age")
+            .env("FASTSECRETS_DIR", &store)
+            .env("FASTSECRETS_KEY", &key)
+            .env("FASTSECRETS_BACKEND", "age")
             .env("GIT_CONFIG_GLOBAL", gitconfig)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("EMAIL", "")

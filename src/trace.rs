@@ -1,4 +1,4 @@
-//! Opt-in phase timings: `SECRETS_FAST_TRACE=1` prints, on stderr at exit, when each phase
+//! Opt-in phase timings: `FASTSECRETS_TRACE=1` prints, on stderr at exit, when each phase
 //! ended (ms since the first mark) and which thread ran it. Phase names and times only:
 //! never a NAME's value, a key, or an ECDH result.
 
@@ -10,7 +10,7 @@ static START: OnceLock<Option<Instant>> = OnceLock::new();
 static MARKS: Mutex<Vec<(String, &'static str, f64)>> = Mutex::new(Vec::new());
 
 fn start() -> Option<Instant> {
-    *START.get_or_init(|| (std::env::var_os("SECRETS_FAST_TRACE").as_deref() == Some("1".as_ref())).then(Instant::now))
+    *START.get_or_init(|| (std::env::var_os("FASTSECRETS_TRACE").as_deref() == Some("1".as_ref())).then(Instant::now))
 }
 
 /// Records that `phase` just ended. A no-op unless tracing is on.

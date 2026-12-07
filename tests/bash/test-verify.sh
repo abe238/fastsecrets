@@ -22,28 +22,28 @@ expect_problem() {  # DESC NEEDLE
   has "$1: it is named" "$out" "$2"
 }
 restore() {
-  git -C "$SECRETS_DIR" checkout -q -- .
-  git -C "$SECRETS_DIR" clean -fdq
+  git -C "$FASTSECRETS_DIR" checkout -q -- .
+  git -C "$FASTSECRETS_DIR" clean -fdq
 }
 
 # A recipients list that was edited and never applied (a revocation that did not happen).
-printf '# me\n%s\n' "$ME" >"$SECRETS_DIR/recipients/all.txt"
+printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/all.txt"
 expect_problem "recipients edited, never re-encrypted" "is encrypted to 2"
 restore
 
-chmod 644 "$AGE_KEY"; expect_problem "a readable key file" "must be readable only by you"; chmod 600 "$AGE_KEY"
-printf 'LEAK=1\n' >"$SECRETS_DIR/store/all.env"; expect_problem "a plaintext file in the store" "unexpected file in the store"; restore
-cp "$AGE_KEY" "$SECRETS_DIR/oops.txt"; expect_problem "a private key inside the store folder" "private age key is inside"; restore
+chmod 644 "$FASTSECRETS_KEY"; expect_problem "a readable key file" "must be readable only by you"; chmod 600 "$FASTSECRETS_KEY"
+printf 'LEAK=1\n' >"$FASTSECRETS_DIR/store/all.env"; expect_problem "a plaintext file in the store" "unexpected file in the store"; restore
+cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/oops.txt"; expect_problem "a private key inside the store folder" "private age key is inside"; restore
 # The post-quantum key age-keygen 1.4.0 makes by default, whatever age this machine has (built at
 # run time so no key-shaped text is in the repository).
-printf 'AGE-SECRET-KEY-PQ-1%s\n' "$(printf 'Q%.0s' $(seq 1 1900))" >"$SECRETS_DIR/oops-pq.txt"
+printf 'AGE-SECRET-KEY-PQ-1%s\n' "$(printf 'Q%.0s' $(seq 1 1900))" >"$FASTSECRETS_DIR/oops-pq.txt"
 expect_problem "a post-quantum private key inside the store folder" "private age key is inside"; restore
-rm -f "$SECRETS_DIR/.edit.lock"; mkdir "$SECRETS_DIR/.edit.lock"; expect_problem "a version 1 lock directory" "left by version 1"; rmdir "$SECRETS_DIR/.edit.lock"; restore
-plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; age -R "$SECRETS_DIR/recipients/mac.txt" -o "$SECRETS_DIR/store/mac.env.age" "$T/m"
+rm -f "$FASTSECRETS_DIR/.edit.lock"; mkdir "$FASTSECRETS_DIR/.edit.lock"; expect_problem "a version 1 lock directory" "left by version 1"; rmdir "$FASTSECRETS_DIR/.edit.lock"; restore
+plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
 expect_problem "a name in two scopes" "defined in both"; restore
-printf 'not a key value line\n' | age -R "$SECRETS_DIR/recipients/mac.txt" -o "$SECRETS_DIR/store/mac.env.age"
+printf 'not a key value line\n' | age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age"
 expect_problem "a malformed store" "malformed line"; restore
-printf 'garbage' >"$SECRETS_DIR/store/all.env.age"; expect_problem "a corrupt ciphertext" "cannot decrypt"; restore
+printf 'garbage' >"$FASTSECRETS_DIR/store/all.env.age"; expect_problem "a corrupt ciphertext" "cannot decrypt"; restore
 
 # A script that others can write is a way in. Checked on a copy of the scripts.
 cp -R "$BIN" "$T/bincopy"; chmod 775 "$T/bincopy/fastsecrets-get"
@@ -52,18 +52,18 @@ eq "a script others can write: verify fails" "$r" "1"
 has "a script others can write: it is named" "$out" "writable by group or others"
 
 # An uncommitted change to the store.
-printf '# me\n%s\n' "$ME" >"$SECRETS_DIR/recipients/new.txt"
-printf 'X=1\n' | age -R "$SECRETS_DIR/recipients/new.txt" -o "$SECRETS_DIR/store/new.env.age"
+printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/new.txt"
+printf 'X=1\n' | age -R "$FASTSECRETS_DIR/recipients/new.txt" -o "$FASTSECRETS_DIR/store/new.env.age"
 has "uncommitted store files are named" "$(V --offline)" "uncommitted changes"
 restore
 
 # An edit that was committed and never pushed.
-plain mac >"$T/m"; printf 'LOCAL=only\n' >>"$T/m"; age -R "$SECRETS_DIR/recipients/mac.txt" -o "$SECRETS_DIR/store/mac.env.age" "$T/m"
-git -C "$SECRETS_DIR" commit -qam "never pushed"
+plain mac >"$T/m"; printf 'LOCAL=only\n' >>"$T/m"; age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
+git -C "$FASTSECRETS_DIR" commit -qam "never pushed"
 out="$(V)"; r=$?
 eq "an unpushed commit: verify fails" "$r" "1"
 has "an unpushed commit: it is named" "$out" "never pushed"
-git -C "$SECRETS_DIR" push -q 2>/dev/null
+git -C "$FASTSECRETS_DIR" push -q 2>/dev/null
 
 # A machine that is behind the remote.
 mk_server
@@ -75,7 +75,7 @@ eq "a store behind the remote: verify fails" "$r" "1"
 has "a store behind the remote: it is named" "$out" "behind the remote"
 as_server "$FS" load >/dev/null 2>&1
 yes "and passes again after a load" as_server "$FS" verify
-git -C "$T/server/.config/fastsecrets" remote set-url --push origin "$T/no-such-remote.git"
+git -C "$T/server/.fastsecrets/store" remote set-url --push origin "$T/no-such-remote.git"
 has "a read-only machine is described, not failed" "$(as_server "$FS" verify 2>&1)" "read-only"
 
 # Time limits.
@@ -83,7 +83,7 @@ printf 't' | S set OLD --scope mac --ttl 1s >/dev/null 2>&1; sleep 2
 has "an expired secret still in the store is a warning" "$(V --offline)" "past their time limit"
 
 # verify changes nothing.
-state() { git -C "$SECRETS_DIR" status --porcelain; git -C "$SECRETS_DIR" rev-parse HEAD; shasum "$SECRETS_DIR"/store/*; }
+state() { git -C "$FASTSECRETS_DIR" status --porcelain; git -C "$FASTSECRETS_DIR" rev-parse HEAD; shasum "$FASTSECRETS_DIR"/store/*; }
 before="$(state)"
 V >/dev/null
 eq "verify changes nothing" "$(state)" "$before"

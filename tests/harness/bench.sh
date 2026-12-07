@@ -7,7 +7,7 @@
 # macOS and Linux, and needs neither age nor the bash tool.
 #
 #   STORE_DIR  the secrets dir (the one holding store/), or the store/ dir itself
-#   KEY        the identity file (AGE_KEY)
+#   KEY        the identity file (FASTSECRETS_KEY)
 #
 # Options:
 #   --name NAME     name to read (required; repeat it for a multi-name read)
@@ -55,7 +55,7 @@ if [ -z "$state" ]; then
   state="$tmpstate"
   trap 'rm -rf "$tmpstate"' EXIT
 fi
-export SECRETS_DIR="$STORE_DIR" AGE_KEY="$KEY" SECRETS_STATE_DIR="$state"
+export FASTSECRETS_DIR="$STORE_DIR" FASTSECRETS_KEY="$KEY" FASTSECRETS_STATE_DIR="$state"
 
 # Prime and verify: a fast failure would otherwise look like an excellent p50.
 "$BIN" get "${names[@]}" >/dev/null 2>&1; rc=$?

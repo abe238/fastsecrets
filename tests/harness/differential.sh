@@ -2,7 +2,7 @@
 # differential.sh BIN - DESIGN.md section 7.2: compare fastsecrets against the bash oracle.
 #
 # Builds a temp HOME, temp stores (made with the age CLI), temp keys and separate temp
-# state dirs for the oracle and for BIN. Oracle: SECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get NAME
+# state dirs for the oracle and for BIN. Oracle: FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get NAME
 # (multi-name oracle = one bash call per name, expected output NAME=value lines). For every
 # case the exit code and the sha256 of stdout are compared separately; one PASS/FAIL line
 # per case, then a total. Exit 0 only if nothing failed.
@@ -58,17 +58,17 @@ fail() { FAILN=$((FAILN+1)); printf 'FAIL  %s\n' "$1"; }
 skip() { SKIPN=$((SKIPN+1)); printf 'SKIP  %s\n' "$1"; }
 
 # ---- running the tools -----------------------------------------------------------------
-# Context, set per section: CTX_DIR, CTX_KEY (SECRETS_DIR, AGE_KEY), O_STATE/B_STATE,
+# Context, set per section: CTX_DIR, CTX_KEY (FASTSECRETS_DIR, FASTSECRETS_KEY), O_STATE/B_STATE,
 # O_HOME/B_HOME, EMPTY_MODE=1 (all path vars set to the empty string instead), EXTRA_ENV.
 EMPTY_MODE=0
 EXTRA_ENV=()
 ENVV=()
 tool_env() {  # STATE HOME -> ENVV
-  ENVV=(HOME="$2" PATH="$TOOLPATH" USER="$USER_NAME" SECRETS_BACKEND=age)
+  ENVV=(HOME="$2" PATH="$TOOLPATH" USER="$USER_NAME" FASTSECRETS_BACKEND=age)
   if [ "$EMPTY_MODE" = 1 ]; then
-    ENVV+=(SECRETS_DIR= AGE_KEY= SECRETS_STATE_DIR= XDG_STATE_HOME=)
+    ENVV+=(FASTSECRETS_DIR= FASTSECRETS_KEY= FASTSECRETS_STATE_DIR=)
   else
-    ENVV+=(SECRETS_DIR="$CTX_DIR" AGE_KEY="$CTX_KEY" SECRETS_STATE_DIR="$1")
+    ENVV+=(FASTSECRETS_DIR="$CTX_DIR" FASTSECRETS_KEY="$CTX_KEY" FASTSECRETS_STATE_DIR="$1")
   fi
   ENVV+=(${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"})
 }
@@ -225,7 +225,7 @@ run_matrix() {
   check_cw run-only-person 0 SFT_RO
   check_cw run-only-indented-person 0 SFT_RO_INDENT
   check_cw run-only-expired-person 1 SFT_RO_EXPIRED
-  EXTRA_ENV=(SECRETS_AGENT=1)
+  EXTRA_ENV=(FASTSECRETS_AGENT=1)
   check_cw run-only-agent 1 SFT_RO
   check_cw run-only-indented-agent 1 SFT_RO_INDENT
   check_cw run-only-cr-is-another-name-agent 0 SFT_RO_CR
@@ -263,11 +263,11 @@ run_matrix() {
   # so its default state dir is separate too. Names are SFT_* and exist in no real store.
   local h
   for h in "$M/eh-oracle" "$M/eh-bin"; do
-    mkdir -p "$h/.config/fastsecrets" "$h/.config/age"
-    cp -R "$M/main/store" "$h/.config/fastsecrets/store"
-    cp "$M/key.txt" "$h/.config/age/key.txt"
+    mkdir -p "$h/.fastsecrets/store"
+    cp -R "$M/main/store" "$h/.fastsecrets/store/store"
+    cp "$M/key.txt" "$h/.fastsecrets/key.txt"
   done
-  EMPTY_MODE=1; O_HOME="$M/eh-oracle"; B_HOME="$M/eh-bin"; B_STATE="$M/eh-bin/.local/state/fastsecrets"
+  EMPTY_MODE=1; O_HOME="$M/eh-oracle"; B_HOME="$M/eh-bin"; B_STATE="$M/eh-bin/.fastsecrets/state"
   check_cw empty-env-vars-found 0 SFT_FOUND_A
   check_cw empty-env-vars-missing 1 SFT_MISSING_ZZ
   check_cw empty-env-vars-nul 0 SFT_V_NUL
@@ -355,7 +355,7 @@ run_access_log_cases() {
   local M="$1" i=0 v
   CTX_DIR="$M/main"; CTX_KEY="$M/key.txt"
   for v in "" "CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=0123456789abcdef" "CODEX_THREAD_ID=abcdefghijklmnop" \
-           "SECRETS_AGENT=1" "_SECRETS_AUDIT_OP=run"; do
+           "FASTSECRETS_AGENT=1" "SECRETS_AGENT=1" "_FASTSECRETS_AUDIT_OP=run"; do
     i=$((i+1))
     O_STATE="$M/al-o-$i"; B_STATE="$M/al-b-$i"
     # shellcheck disable=SC2206 # word-splitting the variant into VAR=value words is intended

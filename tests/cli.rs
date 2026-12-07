@@ -7,7 +7,7 @@ use common::{code, fixture, read, Sandbox};
 fn single_name_found_prints_raw_value_and_logs_access() {
     let s = Sandbox::new("found");
     s.scope("app.env.age", b"#@expires OTHER 1\nFOO=a=b c\r\nFOO=second\n");
-    let o = s.cmd().arg("get").arg("FOO").env("_SECRETS_AUDIT_OP", "run").output().unwrap();
+    let o = s.cmd().arg("get").arg("FOO").env("_FASTSECRETS_AUDIT_OP", "run").output().unwrap();
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(o.stdout, b"a=b c\r");
     let log = String::from_utf8(read(&s.state().join("access.log"))).unwrap();
@@ -123,14 +123,16 @@ fn empty_env_vars_mean_unset() {
     let o = s
         .cmd()
         .args(["get", "V"])
-        .env("SECRETS_DIR", "")
-        .env("AGE_KEY", "")
-        .env("SECRETS_STATE_DIR", "")
-        .env("XDG_STATE_HOME", "")
+        .env("FASTSECRETS_DIR", "")
+        .env("FASTSECRETS_KEY", "")
+        .env("FASTSECRETS_STATE_DIR", "")
         .output()
         .unwrap();
     assert_eq!((code(&o), o.stdout.as_slice()), (0, b"ok".as_slice()));
-    assert!(s.home().join(".local/state/fastsecrets/access.log").exists());
+    assert!(s.home().join(".fastsecrets/state/access.log").exists());
+    // The default state dir is in the new home folder, made private.
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(s.home().join(".fastsecrets/state")).unwrap().permissions().mode() & 0o777, 0o700);
 }
 
 #[test]
@@ -156,20 +158,20 @@ fn missing_identity_file() {
 
 #[test]
 fn identity_from_a_pipe() {
-    // AGE_KEY=/dev/stdin, as when a passphrase-wrapped key is decrypted on the fly: `age -d k.age | AGE_KEY=/dev/stdin ...`
+    // FASTSECRETS_KEY=/dev/stdin, as when a passphrase-wrapped key is decrypted on the fly: `age -d k.age | FASTSECRETS_KEY=/dev/stdin ...`
     use std::io::Write;
     let s = Sandbox::new("pipekey");
     s.scope("a.env.age", b"V=piped\n");
     let key = read(&s.key());
     let mut c = s.cmd();
-    c.arg("get").arg("V").env("AGE_KEY", "/dev/stdin")
+    c.arg("get").arg("V").env("FASTSECRETS_KEY", "/dev/stdin")
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut ch = c.spawn().unwrap();
     ch.stdin.take().unwrap().write_all(&key).unwrap();
     let o = ch.wait_with_output().unwrap();
     assert_eq!((code(&o), o.stdout.as_slice()), (0, b"piped".as_slice()), "{}", String::from_utf8_lossy(&o.stderr));
     // a directory is still not an identity
-    let o = s.cmd().arg("get").arg("V").env("AGE_KEY", s.home()).output().unwrap();
+    let o = s.cmd().arg("get").arg("V").env("FASTSECRETS_KEY", s.home()).output().unwrap();
     assert_eq!(code(&o), 1);
 }
 
@@ -257,7 +259,7 @@ fn deadline_fires_before_output() {
     let mut c = s
         .cmd()
         .args(["get", "V", "--deadline-ms", "200"])
-        .env("AGE_KEY", "/dev/stdin")
+        .env("FASTSECRETS_KEY", "/dev/stdin")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -320,7 +322,7 @@ fn a_reader_that_went_away_does_not_change_the_exit_code() {
     ] {
         assert_eq!(gone_err(args), want, "stderr gone: {args:?}");
     }
-    let o = s.cmd().args(["get", "FOO"]).env("AGE_KEY", "/nonexistent/key").stderr(dead_pipe()).output().unwrap();
+    let o = s.cmd().args(["get", "FOO"]).env("FASTSECRETS_KEY", "/nonexistent/key").stderr(dead_pipe()).output().unwrap();
     assert_eq!(code_or_signal(&o), 1, "stderr gone: no identity");
     for args in [&["help", "get"][..], &["--version"], &["get", "--help"]] {
         let o = s.cmd().args(args).stdout(dead_pipe()).output().unwrap();
@@ -335,14 +337,14 @@ fn trace_prints_phase_names_only_and_leaves_stdout_alone() {
     let s = Sandbox::new("trace");
     s.scope("a.env.age", b"TRACED=dummy-trace-value\n");
     let plain = s.get(&["TRACED"]);
-    let o = s.cmd().args(["get", "TRACED"]).env("SECRETS_FAST_TRACE", "1").output().unwrap();
+    let o = s.cmd().args(["get", "TRACED"]).env("FASTSECRETS_TRACE", "1").output().unwrap();
     assert_eq!((code(&o), o.stdout.as_slice()), (0, plain.stdout.as_slice()));
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.lines().count() > 5 && err.lines().all(|l| l.starts_with("trace: ")), "{err}");
     assert!(err.contains("[main] begin") && err.contains("value written") && err.contains("[main] end"), "{err}");
     assert!(!err.contains("dummy-trace-value"), "{err}");
     // only "1" turns it on
-    let o = s.cmd().args(["get", "TRACED"]).env("SECRETS_FAST_TRACE", "yes").output().unwrap();
+    let o = s.cmd().args(["get", "TRACED"]).env("FASTSECRETS_TRACE", "yes").output().unwrap();
     assert!(o.stderr.is_empty());
 }
 
@@ -727,7 +729,8 @@ fn run_only_is_never_printed_in_an_agent_shell() {
     s.scope("a.env.age", b"#@runonly RO\nRO=ro-value\nPLAIN=plain-value\n#@runonly OLD\n#@expires OLD 100\nOLD=x\n");
     let o = s.get(&["RO"]);
     assert_eq!((code(&o), o.stdout.as_slice()), (0, b"ro-value".as_slice()), "a person reads it");
-    for var in ["SECRETS_AGENT", "CLAUDECODE", "CODEX_THREAD_ID"] {
+    // SECRETS_AGENT alone is a marker too: the `secrets` CLI's opt-in, read and never set (D6).
+    for var in ["FASTSECRETS_AGENT", "SECRETS_AGENT", "CLAUDECODE", "CODEX_THREAD_ID"] {
         for names in [&["RO"][..], &["PLAIN", "RO"], &["RO", "PLAIN"]] {
             let o = s.cmd().arg("get").args(names).env(var, "1").output().unwrap();
             let err = String::from_utf8_lossy(&o.stderr);
@@ -737,7 +740,7 @@ fn run_only_is_never_printed_in_an_agent_shell() {
             assert!(!err.contains("PLAIN"), "only the run-only name is reported: {err}");
         }
     }
-    let agent = |names: &[&str]| s.cmd().arg("get").args(names).env("SECRETS_AGENT", "1").output().unwrap();
+    let agent = |names: &[&str]| s.cmd().arg("get").args(names).env("FASTSECRETS_AGENT", "1").output().unwrap();
     let o = agent(&["PLAIN"]);
     assert_eq!((code(&o), o.stdout.as_slice()), (0, b"plain-value".as_slice()), "other names are unaffected");
     // expiry is decided first: an expired run-only secret says expired
@@ -748,4 +751,21 @@ fn run_only_is_never_printed_in_an_agent_shell() {
     let log = String::from_utf8_lossy(&read(&s.state().join("access.log"))).into_owned();
     assert_eq!(log.matches("\tRO\t").count(), 1, "{log}");
     assert!(!log.contains("\tRO\tagent"), "{log}");
+}
+
+/// The trap check itself (plan T9): a changed decoy and a new file in a trap folder are
+/// both seen, and a sandbox dropped with them fails its test.
+#[test]
+fn the_trap_check_sees_a_change() {
+    let s = Sandbox::new("trapcheck");
+    assert_eq!(s.traps_now(), s.traps_at_start());
+    std::fs::write(s.home().join(".config/age/key.txt"), "changed").unwrap();
+    assert_ne!(s.traps_now(), s.traps_at_start());
+    let s2 = Sandbox::new("trapcheck2");
+    std::fs::write(s2.root.join("trap/old-state/new-file"), "x").unwrap();
+    assert_ne!(s2.traps_now(), s2.traps_at_start());
+    for s in [s, s2] {
+        let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(s)));
+        assert!(dropped.is_err(), "a changed trap went unnoticed");
+    }
 }

@@ -39,10 +39,10 @@ fn armored(bin: &[u8]) -> Vec<u8> {
 /// decrypt (mutations that cancelled out, harmless armor whitespace) is exactly the
 /// original plaintext. Never other bytes, never a part of them. A mutation may now also
 /// be refused by the store file policy (a changed entry type, a dropped entry).
-/// SECRETS_FAST_FUZZ_ITERS raises the round count.
+/// FASTSECRETS_FUZZ_ITERS raises the round count.
 #[test]
 fn random_mutations_never_yield_other_plaintext() {
-    let iters: usize = std::env::var("SECRETS_FAST_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
+    let iters: usize = std::env::var("FASTSECRETS_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
     let plain = fixture("vector.plain");
     let key = pq::parse_key_file(&fixture("pq-test.identity")).unwrap();
     let d = Decrypter::new(&key);

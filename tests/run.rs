@@ -256,8 +256,8 @@ fn run_is_logged_as_run_once_per_name() {
         assert_eq!(line.len(), 6, "{l}");
         assert_eq!(&line[1..4], ["run", name, "-"], "{l}");
     }
-    // the caller's _SECRETS_AUDIT_OP does not relabel a run
-    let o = s.cmd().args(["run", "--no-mask", "ALPHA", "--", "/usr/bin/true"]).env("_SECRETS_AUDIT_OP", "get").output().unwrap();
+    // the caller's _FASTSECRETS_AUDIT_OP does not relabel a run
+    let o = s.cmd().args(["run", "--no-mask", "ALPHA", "--", "/usr/bin/true"]).env("_FASTSECRETS_AUDIT_OP", "get").output().unwrap();
     assert_eq!(code(&o), 0);
     assert!(log(&s).lines().last().unwrap().contains("\trun\tALPHA\t"));
     assert!(!l.contains(ALPHA) && !l.contains(GAMMA));
@@ -284,13 +284,16 @@ fn the_command_inherits_only_the_requested_names() {
             .cmd()
             .arg("run")
             .args(extra)
-            .args(["ALPHA", "G=GAMMA", "SECRETS_MINE=TINY", "--", "/usr/bin/env"])
+            .args(["ALPHA", "G=GAMMA", "FASTSECRETS_REQ=TINY", "--", "/usr/bin/env"])
             .env("KEEP_ME", "1")
-            .env("SECRETS_AGENT", "")
-            .env("SECRETS_BACKEND", "age")
-            .env("SECRETS_FAST_AGE", "")
-            .env("_SECRETS_AUDIT_OP", "get")
-            .env("_SECRETS_LOCK_HELD", "1")
+            .env("FASTSECRETS_AGENT", "")
+            .env("FASTSECRETS_BACKEND", "age")
+            .env("_FASTSECRETS_AUDIT_OP", "get")
+            .env("_FASTSECRETS_LOCK_HELD", "1")
+            // Made-up names: the removal goes by prefix, not by a list of known names.
+            .env("FASTSECRETS_X", "made-up")
+            .env("_FASTSECRETS_X", "made-up")
+            .env("SECRETS_MINE", "the caller's own")
             .output()
             .unwrap();
         assert_eq!(code(&o), 0, "{}", show(&o.stderr));
@@ -304,9 +307,20 @@ fn the_command_inherits_only_the_requested_names() {
     };
     let env = env_of(&[]);
     let keys: Vec<&str> = env.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(keys, ["ALPHA", "G", "HOME", "KEEP_ME", "PATH", "SECRETS_AGENT", "SECRETS_MINE", "XDG_STATE_HOME"]);
+    // Plan D7: every FASTSECRETS_* and _FASTSECRETS_* is gone but FASTSECRETS_AGENT and the
+    // requested FASTSECRETS_REQ. The other tools' names (AGE_KEY, SECRETS_*, the old ones the
+    // sandbox points at traps) and SECRETS_MINE arrive exactly as the caller set them.
+    let old = common::old_names(&s.root);
+    let mut want: Vec<&str> = vec!["ALPHA", "FASTSECRETS_AGENT", "FASTSECRETS_REQ", "G", "HOME", "KEEP_ME", "PATH", "SECRETS_MINE"];
+    want.extend(old.iter().map(|(k, _)| *k));
+    want.sort();
+    assert_eq!(keys, want);
     let value = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str()).unwrap();
-    assert!(value("ALPHA") == ALPHA && value("G") == GAMMA && value("SECRETS_MINE") == "short");
+    assert!(value("ALPHA") == ALPHA && value("G") == GAMMA && value("FASTSECRETS_REQ") == "short");
+    assert_eq!((value("SECRETS_MINE"), value("FASTSECRETS_AGENT")), ("the caller's own", ""));
+    for (k, v) in &old {
+        assert_eq!(value(k), v.to_str().unwrap(), "{k}");
+    }
     let all: String = env.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
     for other in [BETA, REGEXY, UNI, LONGER, "expired-value"] {
         assert!(!all.contains(other), "a secret that was not asked for is in the environment");
@@ -320,7 +334,7 @@ fn the_command_inherits_only_the_requested_names() {
     // --keep-env passes this tool's settings on
     let kept = env_of(&["--keep-env"]);
     let keys: Vec<&str> = kept.iter().map(|(k, _)| k.as_str()).collect();
-    for k in ["AGE_KEY", "SECRETS_DIR", "SECRETS_STATE_DIR", "SECRETS_BACKEND", "_SECRETS_AUDIT_OP", "ALPHA", "G"] {
+    for k in ["FASTSECRETS_KEY", "FASTSECRETS_DIR", "FASTSECRETS_STATE_DIR", "FASTSECRETS_BACKEND", "_FASTSECRETS_AUDIT_OP", "FASTSECRETS_X", "ALPHA", "G"] {
         assert!(keys.contains(&k), "{k} missing with --keep-env: {keys:?}");
     }
 }
@@ -351,7 +365,7 @@ fn the_command_keeps_the_callers_umask_core_limit_and_sigpipe() {
 fn several_names_cost_one_decrypt_per_scope_and_the_index_is_written() {
     let s = sandbox("run-once");
     let decrypts = |args: &[&str]| -> usize {
-        let o = s.cmd().arg("run").args(args).env("SECRETS_FAST_TRACE", "1").output().unwrap();
+        let o = s.cmd().arg("run").args(args).env("FASTSECRETS_TRACE", "1").output().unwrap();
         assert_eq!(code(&o), 0, "{}", show(&o.stderr));
         String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.contains("age payload decrypted")).count()
     };
@@ -392,7 +406,7 @@ fn masked(s: &Sandbox, specs: &[&str], script: &str) -> Output {
 fn masking_hides_printed_values() {
     let s = sandbox("mask-basic");
     same(&out(&s, &["ALPHA", "--", "/bin/sh", "-c", "echo \"v=$ALPHA\""]), &format!("v={ALPHA}\n"), "no agent, no flag: untouched");
-    let o = s.cmd().args(["run", "ALPHA", "--", "/bin/sh", "-c", "echo \"v=$ALPHA\""]).env("SECRETS_AGENT", "1").output().unwrap();
+    let o = s.cmd().args(["run", "ALPHA", "--", "/bin/sh", "-c", "echo \"v=$ALPHA\""]).env("FASTSECRETS_AGENT", "1").output().unwrap();
     same(&o.stdout, "v=[secret:ALPHA]\n", "in an agent shell a printed secret is hidden");
     let o = s.cmd().args(["run", "--no-mask", "ALPHA", "--", "/bin/sh", "-c", "echo \"$ALPHA\""]).env("CLAUDECODE", "1").output().unwrap();
     same(&o.stdout, &format!("{ALPHA}\n"), "--no-mask turns it off");
@@ -812,7 +826,7 @@ fn an_env_file_with_anything_but_references_is_refused_and_nothing_runs() {
 fn run_only_runs_masked_and_refuses_no_mask_in_an_agent_shell() {
     let s = Sandbox::new("runonly");
     s.scope("a.env.age", format!("#@runonly RO\nRO={ALPHA}\nB={BETA}\n").as_bytes());
-    let agent = |args: &[&str]| s.cmd().arg("run").args(args).env("SECRETS_AGENT", "1").output().unwrap();
+    let agent = |args: &[&str]| s.cmd().arg("run").args(args).env("FASTSECRETS_AGENT", "1").output().unwrap();
     let o = agent(&["RO", "--", "/bin/sh", "-c", "printf '%s' \"$RO\""]);
     assert_eq!(code(&o), 0, "{}", show(&o.stderr));
     same(&o.stdout, "[secret:RO]", "masked by default");
@@ -828,4 +842,41 @@ fn run_only_runs_masked_and_refuses_no_mask_in_an_agent_shell() {
     let o = agent(&["--no-mask", "B", "--", "/usr/bin/true"]);
     assert_eq!(code(&o), 0, "--no-mask of a plain secret: {}", show(&o.stderr));
     same(&out(&s, &["--no-mask", "RO", "--", "/bin/sh", "-c", "printf '%s' \"$RO\""]), ALPHA, "a person's --no-mask");
+}
+
+/// Plan T9 and D6: a `fastsecrets` started inside `run` still knows an agent reads the
+/// output, and each marker alone turns agent mode on. The nested call finds the store at
+/// the defaults (this sandbox lives there), since `run` removed FASTSECRETS_DIR and the rest.
+#[test]
+fn a_nested_fastsecrets_inside_run_still_sees_agent_mode() {
+    let s = Sandbox::new("nested");
+    s.scope("a.env.age", b"#@runonly RO\nRO=ro-dummy-value\nP=plain-dummy\n");
+    let nested = |marker: Option<&str>| -> Output {
+        let mut c = s.cmd();
+        c.args(["run", "--no-mask", "P", "--", BIN, "get", "RO"]);
+        if let Some(m) = marker {
+            c.env(m, "1");
+        }
+        c.output().unwrap()
+    };
+    let o = nested(None);
+    assert_eq!((code(&o), o.stdout.as_slice()), (0, b"ro-dummy-value".as_slice()), "{}", show(&o.stderr));
+    for m in ["FASTSECRETS_AGENT", "SECRETS_AGENT", "CLAUDECODE"] {
+        let o = nested(Some(m));
+        assert_eq!(code(&o), 1, "{m}: {}", show(&o.stderr));
+        assert!(o.stdout.is_empty(), "{m}: the nested get printed a run-only value");
+        assert!(String::from_utf8_lossy(&o.stderr).contains("'RO' is run-only"), "{m}: {}", show(&o.stderr));
+    }
+}
+
+/// A variable of ours whose name no shell can unset: the native run strips it and the
+/// command runs (the bash run used for logins stops instead; tests/bash/test-names.sh).
+#[test]
+fn a_variable_of_ours_with_an_odd_name_is_stripped() {
+    let s = sandbox("run-odd-name");
+    let o = s.cmd().args(["run", "ALPHA", "--", "/usr/bin/env"]).env("FASTSECRETS_A.B", "1").output().unwrap();
+    assert_eq!(code(&o), 0, "{}", show(&o.stderr));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(out.lines().any(|l| l.starts_with("ALPHA=")), "the command ran");
+    assert!(!out.lines().any(|l| l.starts_with("FASTSECRETS_A.B=")), "the variable reached the command");
 }

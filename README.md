@@ -36,7 +36,7 @@ in a git repository you own. Each machine holds its own key (inside the Secure E
 on a Mac) and decrypts only the scopes it was encrypted to. Reads are a single native call
 with no daemon and no plaintext cache of their own, and `fastsecrets run` hands values to a
 program without ever printing them. No plaintext copy is kept anywhere by default. (On a
-Mac, `SECRETS_BACKEND=keychain` opts in to a login-keychain copy for other programs; see
+Mac, `FASTSECRETS_BACKEND=keychain` opts in to a login-keychain copy for other programs; see
 the security model.)
 
 <p align="center">
@@ -105,14 +105,14 @@ fastsecrets run OPENAI_API_KEY -- python app.py
 fastsecrets list
 ```
 
-`init` creates `~/.config/fastsecrets` (a git repository), a key at `~/.config/age/key.txt`
+`init` creates `~/.fastsecrets/store` (a git repository), a key at `~/.fastsecrets/key.txt`
 (a Secure Enclave key on a Mac with age-plugin-se, else a plain age key file, mode 600), the
 recipients list for the `all` scope, and a first commit. Nothing is copied into the login
-keychain unless you opt in with `SECRETS_BACKEND=keychain`. It never touches an existing store:
+keychain unless you opt in with `FASTSECRETS_BACKEND=keychain`. It never touches an existing store:
 run again, it reports there is nothing to do.
 
 To use the store from more machines, give it a private git remote
-(`git -C ~/.config/fastsecrets remote add origin URL && git -C ~/.config/fastsecrets push -u origin HEAD`)
+(`git -C ~/.fastsecrets/store remote add origin URL && git -C ~/.fastsecrets/store push -u origin HEAD`)
 and enroll each machine (below).
 
 ## Why it is fast, and why that is safe
@@ -185,7 +185,7 @@ chip on every read.
 | Linux | no | yes | no (Mac only) |
 | Copies of each secret | a second copy to keep in sync | one encrypted store | one encrypted store |
 
-The opt-in `SECRETS_BACKEND=keychain` stays available for programs that read secrets from
+The opt-in `FASTSECRETS_BACKEND=keychain` stays available for programs that read secrets from
 the Keychain: writes and `load` also copy values into the login keychain (see the security
 model). `get` and `run` never read that copy; only the bash side does, for `get --copy` and a
 `run` with a website login.
@@ -234,7 +234,7 @@ fastsecrets run --mask --env-file .fastsecrets -- npm test
   value separately; keep login specs out of a hot path.
 - **`--mask`** replaces any secret value the program prints with `[secret:NAME]`. It turns
   on by itself in a shell that sets a known agent variable (`CLAUDECODE`, `CODEX_THREAD_ID`,
-  `GEMINI_CLI`, `CURSOR_AGENT`, `OPENCODE`, `AI_AGENT`, ...) or `SECRETS_AGENT=1`; pass it
+  `GEMINI_CLI`, `CURSOR_AGENT`, `OPENCODE`, `AI_AGENT`, ...) or `FASTSECRETS_AGENT=1`; pass it
   anyway. That detection is an environment check, a guardrail and never a security
   boundary: a shell without those variables is not recognized. Masking is a guard against
   an accidental echo, not a security boundary: an encoded form (base64, URL-encoded) is not
@@ -273,7 +273,7 @@ rules for coding agents working on this repository, and `llms.txt` a short index
 
 | | Secure Enclave (Mac with age-plugin-se) | Software key (Linux, or `--file`) |
 |---|---|---|
-| Key file at `~/.config/age/key.txt` | a handle only this Mac's chip can use | the whole private key, mode 600 |
+| Key file at `~/.fastsecrets/key.txt` | a handle only this Mac's chip can use | the whole private key, mode 600 |
 | A copy of the key file (backup, synced folder, stolen disk image) | decrypts nothing anywhere else | decrypts every scope it is a recipient of |
 | Per-use prompt | none (`--access-control none`, so jobs and agents work unattended) | none |
 | Survives a new logic board or a new Mac | no: that is what the recovery key is for | yes, if you copy the file |
@@ -299,7 +299,7 @@ fastsecrets rm NAME [--scope S]                delete (people only; also: delete
 fastsecrets edit [--reencrypt] [--logins] [S]  edit a whole scope in $EDITOR (people only)
 fastsecrets purge                              drop secrets past their time limit (people only)
 fastsecrets login set|get|list|rm              website logins
-fastsecrets load [--no-pull] [--render PATH]   pull and verify; with SECRETS_BACKEND=keychain fill the login keychain
+fastsecrets load [--no-pull] [--render PATH]   pull and verify; with FASTSECRETS_BACKEND=keychain fill the login keychain
 fastsecrets sync install|remove|status|run     run load every hour (LaunchAgent or cron)
 fastsecrets verify [--offline]                 is this machine's copy sound and current?
 fastsecrets key [new [--file]]                 this machine's key
@@ -324,17 +324,17 @@ with a website login are handed to the bash scripts in
 
 | Variable | Default | What |
 |---|---|---|
-| `SECRETS_DIR` | `~/.config/fastsecrets` | the store (a git repository) |
-| `AGE_KEY` | `~/.config/age/key.txt` | this machine's key |
-| `SECRETS_STATE_DIR` | `${XDG_STATE_HOME:-~/.local/state}/fastsecrets` | access log, sync log, index |
-| `SECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
-| `SECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt` and `set --no-run-only` refused; run-only secrets never printed) |
-| `SECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
-| `SECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
-| `SECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
-| `SECRETS_COPY_SECONDS` | `30` | how long `--copy` leaves a value on the clipboard |
+| `FASTSECRETS_DIR` | `~/.fastsecrets/store` | the store (a git repository) |
+| `FASTSECRETS_KEY` | `~/.fastsecrets/key.txt` | this machine's key |
+| `FASTSECRETS_STATE_DIR` | `~/.fastsecrets/state` | access log, sync log, index |
+| `FASTSECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
+| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt` and `set --no-run-only` refused; run-only secrets never printed) |
+| `FASTSECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
+| `FASTSECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
+| `FASTSECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
+| `FASTSECRETS_COPY_SECONDS` | `30` | how long `--copy` leaves a value on the clipboard |
 | `SECRETS_FAST_AGE` | unset | absolute path of an `age` binary for key types the reader cannot use natively |
-| `SECRETS_FAST_TRACE` | unset | `1`: phase timings on stderr (names and times only) |
+| `FASTSECRETS_TRACE` | unset | `1`: phase timings on stderr (names and times only) |
 | `EDITOR` | `vi` | for `edit` |
 
 An empty value counts as unset.
@@ -373,7 +373,7 @@ history.
 
 ```bash
 # on the new machine: install fastsecrets and age, then
-git clone <your store remote> ~/.config/fastsecrets
+git clone <your store remote> ~/.fastsecrets/store
 # prints the public key of this machine
 fastsecrets key new
 
@@ -446,7 +446,7 @@ Protects against:
 
 Does NOT protect against:
 
-- **The macOS keychain cache (opt-in, off by default).** With `SECRETS_BACKEND=keychain` on a
+- **The macOS keychain cache (opt-in, off by default).** With `FASTSECRETS_BACKEND=keychain` on a
   Mac, every write (`set`, `rm`, `edit`) and every `load` or hourly sync copies each value of
   the scopes this Mac reads into the login keychain (items readable by any app, `-A`), for
   programs that read secrets from the keychain. Those copies are protected by the keychain,
@@ -475,7 +475,7 @@ Does NOT protect against:
   is refused in a recognized agent shell: an environment check, a guardrail and never a
   security boundary.
 - **An agent that sets out to delete.** Agent detection reads environment variables
-  (`CLAUDECODE`, `CODEX_THREAD_ID`, `SECRETS_AGENT`, ...). An agent can unset them, overwrite a
+  (`CLAUDECODE`, `CODEX_THREAD_ID`, `FASTSECRETS_AGENT`, ...). An agent can unset them, overwrite a
   value with `set` (allowed on purpose), or change the store's files and git history
   directly. The refusal catches a mistaken command and nothing more. The same holds for
   run-only secrets: an agent that unsets the variables, reads the opt-in keychain cache with

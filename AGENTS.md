@@ -18,7 +18,7 @@ Rules for coding agents that use fastsecrets or work on this repository.
 ## Working on this repository
 
 - Layout: the Rust crate at the root (`src/`, `tests/*.rs`) is the `fastsecrets` binary: `get` and `run` native, everything else handed to `libexec/fastsecrets/fastsecrets-<command>` (bash, 3.2 compatible). `DESIGN.md` is the reader's contract; section 9 is the hand-off.
-- Tests touch only temp dirs. Never read, copy, hash or list the real store (`~/.config/fastsecrets`), the real key (`~/.config/age/key.txt`), the keychain, or any real credential. Fixtures use dummy values; the two `tests/fixtures/*.identity` files are test keys that protect nothing.
+- Tests touch only temp dirs. Never read, copy, hash or list the real store (`~/.fastsecrets/store`), the real key (`~/.fastsecrets/key.txt`), the keychain, or any real credential. Fixtures use dummy values; the two `tests/fixtures/*.identity` files are test keys that protect nothing.
 - Run the tests that cover what you changed while iterating, the full set once at the end:
   - `CARGO_BUILD_JOBS=4 cargo test`
   - `tests/bash/run-all.sh` (sandbox only; needs age). `FASTSECRETS_TEST_SYSTEM=1` adds the keychain, clipboard and Secure Enclave tests, which touch the real keychain search list, the real clipboard and the chip: only with the machine owner's say-so.

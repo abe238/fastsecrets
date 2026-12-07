@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""run-tty.py SECRETS_FAST: `fastsecrets run --mask` in the foreground of a terminal.
+"""run-tty.py BINARY: `fastsecrets run --mask` in the foreground of a terminal.
 
 A keyboard Ctrl-C reaches the command by itself (the terminal signals the whole
 foreground group), so the filter must not send a second copy. Two checks on a
@@ -20,8 +20,8 @@ def main():
         subprocess.run(["age-keygen", "-o", f"{work}/k.txt"], check=True, stderr=subprocess.DEVNULL)
         pub = subprocess.run(["age-keygen", "-y", f"{work}/k.txt"], check=True, capture_output=True, text=True).stdout.strip()
         subprocess.run(["age", "-r", pub, "-o", f"{work}/s/store/a.env.age"], input=b"TTY_DUMMY=tty-dummy-value-1\n", check=True)
-        env = {"HOME": work, "PATH": "/usr/bin:/bin", "SECRETS_DIR": f"{work}/s", "AGE_KEY": f"{work}/k.txt",
-               "SECRETS_STATE_DIR": f"{work}/state"}
+        env = {"HOME": work, "PATH": "/usr/bin:/bin", "FASTSECRETS_DIR": f"{work}/s", "FASTSECRETS_KEY": f"{work}/k.txt",
+               "FASTSECRETS_STATE_DIR": f"{work}/state"}
         script = "trap 'echo got-int $TTY_DUMMY; exit 42' INT; echo ready; while :; do sleep 0.05; done"
         pid, fd = pty.fork()
         if pid == 0:
