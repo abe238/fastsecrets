@@ -616,7 +616,10 @@ pub fn run(args: Vec<OsString>) -> i32 {
 }
 
 /// The index header: macOS only, and only when every scope file could be read and hashed.
+// It hashes the key file's bytes, so it runs under the data-independent-timing mode.
+#[deny(let_underscore_drop)]
 fn index_header(cfg: &Config, scopes: &[Scope], key: &[u8]) -> Option<Vec<u8>> {
+    let _timing = pq::timing::Guard::enter();
     if !cfg!(target_os = "macos") {
         return None;
     }
@@ -737,5 +740,19 @@ mod tests {
         assert!(why.starts_with("scope bad: ") && why.contains("not an allowed post-quantum type"), "{why}");
         let log = std::fs::read_to_string(cfg.state_dir.join("fast.log")).unwrap();
         assert!(log.contains("refused bad: "), "{log}");
+    }
+
+    /// The index header hashes the key file's bytes: it takes the timing guard.
+    #[test]
+    fn index_header_takes_the_timing_guard() {
+        let dir = testutil::TempDir::new("index-guard");
+        let cfg = Config {
+            secrets_dir: dir.path().join("s"),
+            age_key: dir.path().join("k"),
+            state_dir: dir.path().join("state"),
+        };
+        let n = pq::timing::entered();
+        let _ = index_header(&cfg, &[], b"made-up key file bytes");
+        assert_eq!(pq::timing::entered(), n + 1);
     }
 }

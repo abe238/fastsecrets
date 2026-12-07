@@ -98,6 +98,15 @@ out="$(env 'FASTSECRETS_A.B=1' "$FS" run ALPHA -- /usr/bin/touch "$T/ran-ab" 2>&
 no "bash run: a variable of ours that cannot be removed is an error" test "$r" = 0
 no "and the command did not run" test -e "$T/ran-ab"
 has "and it says why" "$out" "could not be removed"
+# The check asks perl. On a machine with no perl an unmasked run still works: a PATH that
+# holds everything this one does except perl (links made by the test's own perl).
+mkdir "$T/noperl"
+perl -e 'my $to = shift; for my $d (split /:/, $ENV{PATH}) { for my $f (glob("$d/*")) {
+  my ($b) = $f =~ m{([^/]+)$}; next if $b eq "perl" or -e "$to/$b" or -l "$to/$b"; symlink $f, "$to/$b" } }' "$T/noperl"
+no "the PATH for this case has no perl" env PATH="$T/noperl" /bin/sh -c 'command -v perl'
+out="$(PATH="$T/noperl" "$FS" run --no-mask ALPHA -- /usr/bin/env 2>/dev/null)"; r=$?
+eq "bash run --no-mask with no perl: exit code" "$r" "0"
+has "bash run --no-mask with no perl: the command got the secret" "$out" "ALPHA=alpha-value-1"
 
 # ---- keychain item names (plan D8) ----
 # A stand-in `security` that keeps items as files in $KC_DIR (named by service) and logs

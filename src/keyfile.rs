@@ -27,7 +27,11 @@ pub fn is_pq_handle(d: &[u8]) -> bool {
 }
 
 /// The one post-quantum file key in `bytes`, or a one-line reason it is refused.
+// Under the data-independent-timing mode from start to end: the core's parser takes its
+// own guard, and `clearer` reads the key lines again after that guard is gone.
+#[deny(let_underscore_drop)]
 pub fn parse(bytes: &[u8]) -> Result<pq::FileKey, String> {
+    let _timing = pq::timing::Guard::enter();
     if bytes.len() > MAX_KEY_FILE {
         return Err("the key file is over 16 MiB".into());
     }
@@ -120,5 +124,18 @@ mod tests {
         big.truncate(MAX_KEY_FILE);
         assert!(parse(&big).is_ok());
         assert!(is_pq_handle(&[0u8, 2, 9, 9, 0, 1, 5]) && !is_pq_handle(&[0x30u8, 0x82, 1, 2]));
+    }
+
+    /// `parse` takes a timing guard of its own, around the core's: the refusal path reads
+    /// the key lines again in `clearer`, after the core's guard is gone.
+    #[test]
+    fn parse_takes_the_timing_guard() {
+        let file = b"AGE-SECRET-KEY-1MADEUPLINEFORTHISTESTNOKEYINSIDE\n";
+        let n = pq::timing::entered();
+        assert!(pq::parse_key_file(file).is_err());
+        let core = pq::timing::entered() - n;
+        let n = pq::timing::entered();
+        assert!(parse(file).is_err());
+        assert_eq!(pq::timing::entered() - n, core + 1);
     }
 }
