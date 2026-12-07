@@ -215,6 +215,90 @@ Ninth update, same day. Seven things, the bad ones first:
    Windows and macOS, and the advisory check; the new no-perl test ran there under bash 5.2
    for the first time. W4b, the chip read, is being built.
 
+Tenth update, same day. Eight things, the bad ones first:
+
+1. **The review of W4b found two real faults in the chip read. Both are fixed, before the
+   merge.** (a) When the binary could not work out its own version folder (its file was
+   removed while it ran), it looked for the helper at a path relative to the current
+   folder. A folder planted in a cloned repository could then have supplied the program
+   that is handed the ML-KEM key blob. My own read had found the same fault. Now only an
+   absolute path is ever tested or started, and an unresolved folder means "the chip
+   helper is not installed". (b) The binary's P-256 step loaded the chip key with no rule
+   against prompts. A key file that says "access control: none" over a key that in fact
+   needs Touch ID or a passcode could have put a prompt on the screen and held the read
+   until someone answered. Now the key is loaded with a context that forbids interaction.
+   Such a read fails at once with its own line ("the chip key needs a prompt (Touch ID or
+   a passcode), which is never shown"), is not tried a second time and writes no index.
+2. **A gap in the fix round, found in my read and closed by me** (`4f2c30d`). The helper's
+   answer was appended to its buffer before the length was checked. An answer longer than
+   allowed made the buffer move, and the bytes read so far, shared secrets among them,
+   stayed in freed memory without being zeroized. The comment in the code said the
+   opposite. The append is now capped at the buffer's first size; the new test failed
+   before the change and passes after it. Not tested end to end: a helper that answers
+   too long (the unit test covers the cap, the table of failing helpers has no such row).
+   The commit is my own and was merged before a second reader saw it. One independent
+   review ran after the merge: no fault that a caller can reach, the old behavior
+   confirmed with a probe, and the same gap named (nothing tests the cap where the
+   read loop uses it). Two optional hardenings are noted for the next change to that
+   file and not made now.
+3. **Two mistakes of mine.** My first full run of the W4b tests ran while the builder was
+   still committing, so its steps did not all test the same code. I counted it as
+   preliminary, and my run script now fails when the commit moves under it. And my report
+   to the owner said that nobody knew whether GitHub's Apple silicon machine has a chip,
+   although W0's evidence in this plan shows that it had one. Corrected in a second
+   message within the hour.
+4. **The first W4b builder broke two rules**, both reported to the owner: one bare `git
+   stash` and `git stash pop` (the shared stash list was empty afterwards), and two
+   commands run outside the sandbox wrapper, against a scratch home folder. No real store,
+   key or keychain was touched. The fix builder's brief repeated the rules, and its report
+   names no breach.
+5. **What the fix for 1(b) is proven by, and where the proof ends.** No key that needs a
+   prompt was made on the owner's Mac: that goes beyond what the owner granted, and a
+   question about it is open with the owner. The proof ran on GitHub's Apple silicon
+   macOS 26 machine (`evidence/w4b-prompt/`). A test-only tool made a chip key with the
+   user-presence flag. A control that loaded it with prompts allowed was still blocked
+   when it was killed after 3 seconds. The product's read with that key ended at once
+   with the fixed line, exit 1, no output and no index. The helper, asked directly,
+   failed. The key file with its true access-control line was refused before any helper
+   start. Where it ends: two runs on one kind of machine with nobody at it; the control loads
+   the key through CryptoKit while the product uses the Security framework's calls; no Mac
+   in use with Touch ID has run it. On the M5 the mechanism is covered only by a unit test
+   that the context is made and forbids interaction.
+6. **Speed: what the fix costs is not established.** The context is made on every chip
+   read and loads two more system frameworks. Three single readings of a good warm chip
+   read on the M5, each the median of 10 reads: 18.93 ms before the fix and 22.48 ms after
+   it (the fix builder's two runs), 19.98 ms after it (my final run). Single runs on a Mac
+   in use differ by more than that. T16 measures it, and the choice of build is made
+   there.
+7. **W4b is built, reviewed and merged** (ten commits, `a271d08` to `4f2c30d`; merge
+   `5acad10`). One independent review, six findings: the two faults of item 1, three
+   small findings and one note. Fixed: both faults, the helper's answer that was not
+   zeroized on every path, and the packaging refusals, which were proven with stand-ins
+   only (CI now proves them with the real test builds). Not fixed, my decision, each
+   named in 6.1, row W4b: the binary's P-256 step has no time limit of its own; the
+   helper is not ended when the reader is killed in the middle of a read; the watchdog's
+   narrow window; a link at the helper's path is followed. The rules decided while
+   building are in the same row.
+8. **State.** Item 0 of the ninth update still holds: this update states no T22 result.
+   The integration branch holds W0 to W3, W6a and W4b (`5acad10`). The full test set ran
+   once on the M5 on the final W4b commit, whose files are the merge's files, and passed:
+   156 tests of the main crate, 28 of the core, 14 of the assurance crate, 183
+   comparisons of the reader against the bash side, 16 bash test files (the keychain and
+   clipboard files skipped, see 5N), the install test (100 checks) and the agent test's
+   self-check; then the chip sets: 9 tests with the test-keys builds, 3 with the real
+   chip (among them the round trip with stock age 1.4.0 and plugin 0.3.0 in both
+   directions), and the packaging script refused both real test builds. CI passed on the
+   same commit, 14 jobs and the advisory check, with the chip job on both macOS 26
+   machines for the first time: "yes" on Apple silicon and "no: no Secure Enclave" on
+   Intel. CI passed on the merge commit as well, and the prompt test of item 5 passed
+   there a second time. For W4b, 28 throwaway chip keys were made on the M5 (two
+   builders and my two runs), all held in memory and pipes only, and 6 on GitHub's
+   machine (two CI runs). Still not shown: a chip read with nobody at the Mac (U19; the
+   chip key's protection class is "when unlocked", as the plugin's); that Homebrew
+   leaves the helper's signature valid (release step); README and DESIGN lines that W4b
+   made wrong wait for W8. W1b, the helper in the release and CI workflows, is being
+   built.
+
 ## 0. Read this first
 
 **What v3 got wrong (bad news first)**
@@ -1335,7 +1419,7 @@ version in its socket name.
 | W3 | Names and the home folder (5.1), Rust and bash together, by one builder. **Built, reviewed and merged** (`69876ad`), with the rules listed under 5.1 |
 | W6a | The per-version helper folder (D12), pulled forward from W6: W4b's packaging and W4c's socket name need it. **Built, reviewed and merged** (`9b4241c`). The helper scripts sit in `<prefix>/libexec/fastsecrets/<version>/`, and the binary runs only the folder of its own version, with no fallback. The installer writes the new folder first and switches the binary last, so a stopped install leaves the old version working; it still installs a 0.x release in the old layout, exactly as the installer of 0.6.0 did. Rules decided while building (mine): (1) After the switch the installer keeps the new folder and the folder of the version that was in use, so a command of that version that is still running, an open `edit` for example, finishes with its own helpers; every other version folder goes. Which version was in use is what the installed binary answers to `version` before the switch, not the newest file time: a folder left by an install that stopped before its switch can be the newest without ever having been in use. `setup-libexec` (after `cargo install`) cannot ask, because the old binary is gone by then; it keeps the folder written last and says so. (2) The binary must be the version of its helper folder. The installer checks it before any helper is written and before the switch (where the temporary folder allows no programs to run, it asks a copy placed next to the target and removes it), and the packaging script refuses a binary that runs and names another version. (3) Two installs in one prefix at the same time can remove each other's folder: the installer never removes the folder of the version the binary reports now, and ends with an error, not with success, when its own version is not what is in place at the end. (4) As root the installer does not run the file that is already at `bin/fastsecrets` (in a prefix another user can write to it is that user's file); it then keeps only the new folder. (5) `update` stops before any download when no binary sits three folders above its script, so it cannot install next to a source checkout. (6) The hourly job runs `<prefix>/bin/fastsecrets sync run`, a path that stays the same across versions; with Homebrew it is the `opt` path. Left for W6: a 0.6.0 hourly job made with Homebrew points at the old flat script and fails after `brew upgrade` until `sync install` is run again; the path in the cron line and in the job file is not escaped (as before); the call of the old binary's `version` has no time limit |
 | W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19). After W4b and W1b, because `key new` asks the helper |
-| W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code), with the failure rules of 5.4. What CI tests against (plan review, finding 6): the real helper and the real chip of GitHub's Apple silicon macOS 26 machine, which W0 showed can make a chip key. The job prints whether a chip is there and fails when it is not, so the chip tests can never be skipped without anyone seeing it. Where no chip exists (the Intel machine), the stand-in is the same Swift source built with a test-only compile flag that swaps the chip keys for software keys. That build exists only in CI, is never packaged, and a release smoke step shows the packaged helper refuses a software key. Added while writing the brief: the binary does the P-256 step itself against a chip blob, so on a machine with no chip the binary needs a stand-in too. It is a cargo feature of the main crate, off by default; a build without it refuses a helper that says "test keys" and refuses a software key, and the packaging script refuses to pack a binary built with the feature or a helper built with the flag. Packaging for the tarball and Homebrew. The binary hands the helper the variable `__CF_USER_TEXT_ENCODING` when its own environment lacks it (the helper started 1.9 ms faster with it in the spike: 3.7 ms against 5.5 ms). The spike is a working reference. Its code is not for merging |
+| W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code), with the failure rules of 5.4. What CI tests against (plan review, finding 6): the real helper and the real chip of GitHub's Apple silicon macOS 26 machine, which W0 showed can make a chip key. The job prints whether a chip is there and fails when it is not, so the chip tests can never be skipped without anyone seeing it. Where no chip exists (the Intel machine), the stand-in is the same Swift source built with a test-only compile flag that swaps the chip keys for software keys. That build exists only in CI, is never packaged, and a release smoke step shows the packaged helper refuses a software key. Added while writing the brief: the binary does the P-256 step itself against a chip blob, so on a machine with no chip the binary needs a stand-in too. It is a cargo feature of the main crate, off by default; a build without it refuses a helper that says "test keys" and refuses a software key, and the packaging script refuses to pack a binary built with the feature or a helper built with the flag. Packaging for the tarball and Homebrew. The binary hands the helper the variable `__CF_USER_TEXT_ENCODING` when its own environment lacks it (the helper started 1.9 ms faster with it in the spike: 3.7 ms against 5.5 ms). The spike is a working reference. Its code is not for merging. **Built, reviewed and merged** (`5acad10`), with these rules decided while building (mine): (1) The helper is started by its full path in the binary's own version folder and nowhere else, with no arguments, one environment variable and no descriptor beyond its own pipes; a path that is not absolute is never tested or started. (2) One helper start serves every entry of a file that carries this key's tag, four at most. (3) The helper has 5 seconds. A failure that could be different next time (it could not start, exited with an error, answered malformed bytes, the P-256 step failed, an entry did not open) is tried once more after 30 ms; a timeout, a missing helper, a helper of the other build, a key file the chip disagrees with, a software test key and a key that needs a prompt are not. (4) A chip failure is never "not for this key": the command stops with exit 1 and one line that names the cause and the helper's path, no index is written, and after one failure the chip is not asked again in that command. A helper that answers 32 wrong bytes counts as a failure too, because ML-KEM gives no error for a wrong answer. (5) With a chip key, every file of the store is checked against the refusal rules before the chip is asked for anything, so a refused file costs no chip call. (6) Both public halves are compared with the key file before any secret of the chip is used. (7) A chip key is never loaded in a way that could show a prompt, in the helper or in the binary; a key that needs the user fails at once (tenth update, item 5). (8) The chip key's protection class is the plugin's, "when unlocked, this device only", in one named constant in the helper. (9) The two test stand-ins (the cargo feature `insecure-test-keys-never-ship` and the helper's `--test-keys` build) each carry a marker in their bytes; the packaging script refuses either, and also an unsigned helper and a helper for a target that is not a Mac. CI proves the two refusals with the real test builds. Left open, from the review: the binary's P-256 step has no time limit of its own (a chip call that hangs there holds the read unless the caller passed `--deadline-ms`); the helper has no time limit of its own and is not ended when the reader is killed in the middle of a read (it ends when its chip call returns); the watchdog could signal a process number in the instant after the helper was collected (documented in the code with the way out); a link at the helper's path is followed (only someone who can already replace the helper can put one there). Also open: the stock round trip does not run in CI (W1b) |
 | W4c | The helper that stays running (5.9): the socket loop in the same Swift program, the client and the fallback in the binary, the `chip-helper` command and its text. After W4b |
 | W5 | Move the bash helpers onto the core. Carry a refusal through every command (5.3) |
 | W6 | `format`, `init`, the 0.x notice, and what W6a left open: a way for a 0.6.0 hourly job made with Homebrew to keep working after the upgrade (or a line in the notice that says to run `sync install` again), and escaping of the path in the cron line and the job file |
@@ -1347,7 +1431,7 @@ version in its socket name.
 The order the steps are built in (changed by the plan review, finding 7: four steps needed
 a later one): W0, W1, W2 with W2c, W2d and W3 at the same time (they share no file), the
 T22 series with the mode on, W6a, W4b, W1b, W4, W4c, the chip run of T16 with the choice
-of build, W5, W6, W7, W8, W8b, W9. Done so far: W0 to W3, W2c, W2d and W6a. In progress: W4b.
+of build, W5, W6, W7, W8, W8b, W9. Done so far: W0 to W3, W2c, W2d, W6a and W4b. In progress: W1b.
 
 Each step runs only its own tests while in progress. The full suite runs once on the final
 code. Tests write only to temporary folders, never to a real store, key or keychain.
@@ -1585,7 +1669,7 @@ run.
 
 | # | Item | Owner |
 |---|---|---|
-| U3b | Which Macs can hold a PQ chip key | Apple documents the feature from macOS 26.0. No list of hardware was found. The M5 Pro on macOS 27.2.1 can (tested, 3.1). GitHub's Apple silicon macOS 26 machine can, and its Intel macOS 26 machine, which has no chip, cannot and says so cleanly (W0, `evidence/w0-runners/`). A real Intel Mac with a T2 chip is not tested: in the product the helper answers on each Mac (D19) |
+| U3b | Which Macs can hold a PQ chip key | Apple documents the feature from macOS 26.0. No list of hardware was found. The M5 Pro on macOS 27.2.1 can (tested, 3.1). GitHub's Apple silicon macOS 26 machine can, and its Intel macOS 26 machine, which has no chip, cannot and says so cleanly (W0, `evidence/w0-runners/`). The product's own helper gave the same two answers in CI on 2026-12-07 (`evidence/w4b-prompt/`). A real Intel Mac with a T2 chip is not tested: in the product the helper answers on each Mac (D19) |
 | U4 | Shared test vectors for `mlkem768p256tagv2` | The spec is in the age specification at c2sp.org, under the tagged recipient types (the age 1.4.0 release notes point there). No shared vectors were found in the crate's test data. T19 requires independent vectors |
 | U7 | PQ read time in fastsecrets | T16. The spike measured a scratch copy of the reader, not the product (3.1) |
 | U10 | The core has never been built on Windows | T18 |

@@ -1,0 +1,12 @@
+2026-12-07T18:39:45.2540180Z Image: macos-26-arm64
+2026-12-07T18:42:21.8605520Z test chip_round_trip_failures_and_halves ... _chip answered: yes (exit Some(0))
+2026-12-07T18:43:09.7959180Z _chip answered: yes (exit Some(0))
+2026-12-07T18:43:09.8368920Z chip-prompt-key: made with the flag userPresence
+2026-12-07T18:43:12.8584780Z control: still blocked when killed after 3 s (exit None, 3.021167958s)
+2026-12-07T18:43:13.3405880Z chip keys made in this test: 1
+2026-12-07T18:43:13.3456900Z test a_key_that_needs_a_prompt_fails_at_once ... ok
+2026-12-07T18:43:13.3467700Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 3.63s
+the helper answers no (Intel):
+2026-12-07T18:41:29.0527780Z Image: macos-26
+2026-12-07T18:47:14.8171360Z _chip answered: no: no Secure Enclave
+2026-12-07T18:47:14.8543200Z test the_intel_mac_answers_no ... ok
