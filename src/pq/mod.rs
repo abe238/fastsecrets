@@ -383,10 +383,21 @@ pub fn generate_key() -> (Zeroizing<String>, String) {
 /// No timing guard here: the iterator is lazy, so a guard would end before any line is
 /// read; `parse_key_file` reads it under its own.
 pub fn key_file_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
-    text.split(|&b| b == b'\n').enumerate().filter_map(|(i, raw)| {
-        let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-        (!line.is_empty() && !line.starts_with(b"#")).then_some((i + 1, line))
-    })
+    all_key_file_lines(text).filter(|(_, line)| !line.is_empty() && !line.starts_with(b"#"))
+}
+
+/// The comment lines of a key file (those that start with `#`), with their 1-based line
+/// numbers, split exactly as `key_file_lines` splits: the two together see every line
+/// that is not blank, numbered the same way. A key file format that keeps facts in its
+/// comments (the chip key's `# access control:` line) reads them here.
+pub fn key_file_comments(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
+    all_key_file_lines(text).filter(|(_, line)| line.starts_with(b"#"))
+}
+
+/// The one line splitter both of the above use: a line ends at `\n` and one `\r` before it
+/// is dropped.
+fn all_key_file_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
+    text.split(|&b| b == b'\n').enumerate().map(|(i, raw)| (i + 1, raw.strip_suffix(b"\r").unwrap_or(raw)))
 }
 
 /// Reads a key file that holds one post-quantum file key (comments and blank lines

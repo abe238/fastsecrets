@@ -10,6 +10,10 @@ paths = [
   # (src/kat.rs, tests/harness/make-vectors.sh). They encrypt only tests/fixtures/vector.plain,
   # a dummy plaintext, and are published on purpose so anyone can re-check the vectors.
   '''tests/fixtures/[a-z0-9-]+\.identity''',
+  # The chip-entry vectors (src/chip.rs, tests/fixtures/chip-vectors/make.sh): made-up
+  # software keys and age-plugin-se's own published test entry, with their shared secrets
+  # and file keys. They open only those test files and protect nothing.
+  '''tests/fixtures/chip-vectors/[a-z0-9.-]+\.txt''',
   # Cargo's build output (gitignored, never committed): crate metadata of the RustCrypto
   # dependencies carries their documentation's example keys. Matters only for --no-git.
   '''^target/''',

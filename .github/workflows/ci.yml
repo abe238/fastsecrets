@@ -146,3 +146,84 @@ jobs:
         run: |
           cargo build --locked --release --manifest-path crates/assurance/Cargo.toml --bin timing
           crates/assurance/target/release/timing --control
+
+  # The post-quantum chip key (W4b): both builds of the chip helper (it needs the macOS 26
+  # SDK), set B with the test-keys build on both macOS 26 machines, set C with the real chip
+  # on Apple silicon, and on Intel (no Secure Enclave) the check that the helper says "no".
+  # Set C fails, never skips, when the machine cannot hold a key: a "no" here is a finding.
+  chip:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
+        with:
+          toolchain: stable
+      - name: the two helper builds
+        run: |
+          xcrun --show-sdk-version
+          scripts/build-chip-helper.sh "$RUNNER_TEMP/helpers/chip/_fastsecrets-chip"
+          scripts/build-chip-helper.sh "$RUNNER_TEMP/helpers/test/_fastsecrets-chip" --test-keys
+      - name: a build without the test feature refuses the test-keys helper
+        env:
+          FASTSECRETS_TEST_KEYS_HELPER: ${{ runner.temp }}/helpers/test/_fastsecrets-chip
+        run: cargo test --locked --test chip_decoys -- --ignored
+      # Its own target folder, so no later step finds a test-feature binary in target/debug.
+      - name: set B, the test-keys build
+        env:
+          CARGO_TARGET_DIR: target/test-keys
+          FASTSECRETS_TEST_KEYS_HELPER: ${{ runner.temp }}/helpers/test/_fastsecrets-chip
+        run: cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys
+      # scripts/package.sh refuses the real test builds (tests/install-local.sh proves the
+      # refusals with stand-ins only): the test-feature binary of set B, and the test-keys
+      # helper next to the plain binary built for the ignored chip_decoys test. Each must be
+      # refused for its own reason, and no tarball may be left.
+      - name: package.sh refuses the real test builds
+        run: |
+          case "$(uname -m)" in
+            arm64) t=aarch64-apple-darwin ;;
+            x86_64) t=x86_64-apple-darwin ;;
+            *) echo "unknown machine $(uname -m)"; exit 1 ;;
+          esac
+          out="$RUNNER_TEMP/pkg-refusals"
+          refused() { # refused LOG WANT ARGS...: package.sh must fail and print WANT
+            log="$1"; want="$2"; shift 2
+            rc=0
+            scripts/package.sh "$@" > "$log" 2>&1 || rc=$?
+            cat "$log"
+            if [ "$rc" -eq 0 ]; then echo "not refused: $*"; exit 1; fi
+            if ! grep -q -F "$want" "$log"; then echo "refused for another reason: $*"; exit 1; fi
+          }
+          refused "$RUNNER_TEMP/pkg1.txt" "built with the feature insecure-test-keys-never-ship" \
+            "$t" target/test-keys/debug/fastsecrets "$out"
+          refused "$RUNNER_TEMP/pkg2.txt" "test-keys build of the chip helper" \
+            "$t" target/debug/fastsecrets "$out" "$RUNNER_TEMP/helpers/test/_fastsecrets-chip"
+          if [ -e "$out/fastsecrets-$t.tar.gz" ]; then echo "a tarball was left"; exit 1; fi
+          echo "both refusals happened, for their own reasons, and no tarball was left"
+      - name: set C, the real chip (Apple silicon)
+        if: matrix.os == 'macos-26'
+        env:
+          FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
+        run: cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once
+      # A key that needs the user (made by the test-only tool tests/chip-prompt-key, never
+      # packaged) fails at once with no prompt: here, where no person's screen is involved.
+      # The tool is built with the helper's SDK and deployment target (scripts/build-chip-helper.sh),
+      # Apple silicon only.
+      - name: a key that needs a prompt fails at once (Apple silicon)
+        if: matrix.os == 'macos-26'
+        env:
+          FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
+          FASTSECRETS_TEST_PROMPT_KEYMAKER: ${{ runner.temp }}/chip-prompt-key
+        run: |
+          xcrun --sdk macosx swiftc -O -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macos14.0 \
+            -o "$FASTSECRETS_TEST_PROMPT_KEYMAKER" tests/chip-prompt-key/main.swift
+          codesign -s - -f "$FASTSECRETS_TEST_PROMPT_KEYMAKER"
+          cargo test --locked --test chip_real -- --exact a_key_that_needs_a_prompt_fails_at_once --ignored --nocapture
+      - name: the helper answers no (Intel, no Secure Enclave)
+        if: matrix.os == 'macos-26-intel'
+        env:
+          FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
+        run: cargo test --locked --test chip_real -- --ignored --nocapture --exact the_intel_mac_answers_no

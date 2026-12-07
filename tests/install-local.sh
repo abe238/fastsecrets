@@ -210,6 +210,47 @@ grep -q "reports version '9.9.9' but libexec/fastsecrets/VERSION is $VER" "$W/pk
 [ ! -e "$W/rel-wrong/fastsecrets-$T.tar.gz" ] && ok || bad "package.sh left a tarball"
 echo "install-local: ran package.sh with a binary that reports 9.9.9: refused"
 
+# package.sh refuses a test build: a binary built with the test feature and a test-keys chip
+# helper each carry a marker text (src/hidden.rs, chip-helper/main.swift); stand-ins hold it.
+# pkg_refused WHAT TEXT TARGET BINARY [HELPER]: package.sh exits nonzero, says TEXT, packs nothing.
+pkg_refused() {
+  local what="$1" text="$2"; shift 2
+  rm -rf "$W/rel-refused"
+  if "$R/scripts/package.sh" "$1" "$2" "$W/rel-refused" ${3+"$3"} 2>"$W/pkg.err" >/dev/null; then bad "package.sh packed $what"; else ok; fi
+  grep -q "$text" "$W/pkg.err" && ok || bad "package.sh, $what: another reason: $(cat "$W/pkg.err")"
+  [ ! -e "$W/rel-refused" ] && ok || bad "package.sh, $what: left an output folder"
+}
+printf '#!/bin/sh\n# FASTSECRETS-TEST-KEYS-BUILD\n' >"$W/tk-bin"; chmod 755 "$W/tk-bin"
+pkg_refused "a binary built with the test feature" "built with the feature insecure-test-keys-never-ship" "$T" "$W/tk-bin"
+echo "install-local: ran package.sh with a test-feature binary: refused"
+if [ "$(uname -s)" = Darwin ]; then
+  # A made-up helper: a copy of /usr/bin/true, which is signed. package.sh checks the
+  # signature and the marker, not what the program does.
+  cp /usr/bin/true "$W/helper"; chmod 755 "$W/helper"
+  cp "$W/helper" "$W/helper-tk"; printf 'FASTSECRETS-CHIP-TEST-KEYS-BUILD' >>"$W/helper-tk"
+  cp "$W/helper" "$W/helper-unsigned"; codesign --remove-signature "$W/helper-unsigned"
+  codesign -v "$W/helper" 2>/dev/null && ! codesign -v "$W/helper-unsigned" 2>/dev/null || bad "test setup: the signed and unsigned stand-in helpers"
+  pkg_refused "a test-keys chip helper" "test-keys build of the chip helper" "$T" "$BINARY" "$W/helper-tk"
+  pkg_refused "an unsigned chip helper" "is not signed" "$T" "$BINARY" "$W/helper-unsigned"
+  pkg_refused "a chip helper for Linux" "target x86_64-unknown-linux-musl takes none" x86_64-unknown-linux-musl "$BINARY" "$W/helper"
+  echo "install-local: ran package.sh with a test-keys, an unsigned and a Linux chip helper: refused"
+  # With a helper: it lands in the version folder, mode 755, byte for byte; and nothing else
+  # in the tarball changes.
+  "$R/scripts/package.sh" "$T" "$BINARY" "$W/rel-chip" "$W/helper" >/dev/null 2>"$W/pkg.err" && ok || bad "package.sh with a helper: $(cat "$W/pkg.err")"
+  sums "$W/rel-chip"
+  inst "$W/rel-chip" "$W/chip" 2>"$W/chip.err" && ok || bad "install with a helper: $(tail -1 "$W/chip.err")"
+  h="$W/chip/libexec/fastsecrets/$VER/_fastsecrets-chip"
+  cmp -s "$h" "$W/helper" && ok || bad "the installed helper is not the packed one"
+  [ "$(ls -l "$h" | cut -c1-10)" = "-rwxr-xr-x" ] && ok || bad "the installed helper's mode: $(ls -l "$h" | cut -c1-10)"
+  without="$(tar -tzf "$W/rel/fastsecrets-$T.tar.gz" | sort)"
+  with="$(tar -tzf "$W/rel-chip/fastsecrets-$T.tar.gz" | sort)"
+  [ "$(printf '%s\n%s\n' "$without" "fastsecrets-$T/libexec/fastsecrets/$VER/_fastsecrets-chip" | sort)" = "$with" ] \
+    && ok || bad "the tarball with a helper differs by more than the helper: $(printf '%s\n' "$with" | tr '\n' ' ')"
+  echo "install-local: ran package.sh and install.sh with a chip helper: installed, mode 755"
+else
+  SKIPS="$SKIPS chip-helper-packaging(a Mac only)"
+fi
+
 # A release-candidate name (a dash and letters): installed over another version, then replaced.
 Q="$W/rc"
 inst "$W/rel-0.0.2" "$Q" 2>/dev/null && inst "$W/rel-0.0.5-rc.1" "$Q" 2>"$W/rc.err" && ok || bad "rc: install of 0.0.5-rc.1: $(tail -1 "$W/rc.err")"

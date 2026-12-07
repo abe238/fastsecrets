@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use zeroize::Zeroizing;
 
+use crate::chipread;
 use crate::pq;
 
 pub enum Outcome {
@@ -20,6 +21,10 @@ pub enum Outcome {
     /// filler only, two fillers, over the header limit, a passphrase file): the whole
     /// command stops. This is the downgrade the policy exists to stop.
     Refused(String),
+    /// A read with a chip key failed (the helper, the chip, or an entry for this key that
+    /// did not open): the whole command stops at this file, and nothing of it is cached.
+    /// Never "not for this key" (chipread.rs says why).
+    ChipFailed(chipread::Fault),
 }
 
 pub struct ScopeResult {
@@ -32,12 +37,18 @@ pub struct ScopeResult {
 }
 
 pub struct Decrypter<'a> {
-    key: &'a pq::FileKey,
+    id: &'a dyn age::Identity,
+    /// Set for a chip key: asked after any result that is not plain text.
+    chip: Option<&'a dyn chipread::Failure>,
 }
 
 impl<'a> Decrypter<'a> {
     pub fn new(key: &'a pq::FileKey) -> Self {
-        Decrypter { key }
+        Decrypter { id: key.identity(), chip: None }
+    }
+
+    pub fn chip<I: age::Identity + chipread::Failure>(id: &'a I) -> Self {
+        Decrypter { id, chip: Some(id) }
     }
 
     /// The reasons are the core's own fixed text: `pq::check` limits what a file can put
@@ -45,14 +56,20 @@ impl<'a> Decrypter<'a> {
     pub fn decrypt(&self, ct: &[u8]) -> ScopeResult {
         let t0 = Instant::now();
         let done = |outcome, clean, undecided| ScopeResult { outcome, clean, undecided, ms: 0.0 };
-        let mut r = match pq::decrypt(ct, &[self.key.identity() as &dyn age::Identity]) {
-            pq::Opened::Plain(p) => {
+        let opened = pq::decrypt(ct, &[self.id]);
+        let failed = match &opened {
+            pq::Opened::Plain(_) => None,
+            _ => self.chip.and_then(|c| c.failure()),
+        };
+        let mut r = match (opened, failed) {
+            (_, Some(f)) => done(Outcome::ChipFailed(f), false, Some(f.reason().to_string())),
+            (pq::Opened::Plain(p), None) => {
                 crate::trace::mark("age payload decrypted");
                 done(Outcome::Plain(p), true, None)
             }
-            pq::Opened::NotForThisKey => done(Outcome::NotOurs, true, None),
-            pq::Opened::Refused(why) => done(Outcome::Refused(why.clone()), false, Some(why)),
-            pq::Opened::Error(why) => done(Outcome::Unreadable, false, Some(why.to_string())),
+            (pq::Opened::NotForThisKey, None) => done(Outcome::NotOurs, true, None),
+            (pq::Opened::Refused(why), None) => done(Outcome::Refused(why.clone()), false, Some(why)),
+            (pq::Opened::Error(why), None) => done(Outcome::Unreadable, false, Some(why.to_string())),
         };
         r.ms = t0.elapsed().as_secs_f64() * 1000.0;
         r

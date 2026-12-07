@@ -167,6 +167,8 @@ and <version> is its version (for 'cargo install':
 use until now and removes the older ones. The release tarball and Homebrew
 include the scripts already. They need bash, git and age
 (https://age-encryption.org) on this machine.
+It cannot install the chip helper (_fastsecrets-chip, not built in): after
+'cargo install', keys are file keys.
 ";
 
 /// Writes `EMBEDDED` next to this binary. Each file goes to a temp name, then is renamed

@@ -437,7 +437,16 @@ fn a_key_file_with_anything_but_one_post_quantum_key_reads_nothing() {
     big.resize((1 << 24) + 1, b'\n');
     let rows: Vec<(&str, Vec<u8>, &str)> = vec![
         ("a classic key", classic.clone(), "line 3: a classic key; this version reads post-quantum keys only"),
-        ("a post-quantum chip key", pq_chip, "line 1: a post-quantum chip key, which this build does not read yet"),
+        // On a Mac the chip key parser refuses its made-up 2-byte halves.
+        (
+            "a post-quantum chip key",
+            pq_chip,
+            if cfg!(target_os = "macos") {
+                "line 1: the chip key's wrapped P-256 key is 2 bytes, outside 32 to 4096"
+            } else {
+                "line 1: a chip key works only on the Mac that made it"
+            },
+        ),
         ("a classic chip key", classic_chip, "line 1: a classic chip key; this version reads post-quantum keys only"),
         ("two keys", [&good[..], second.as_bytes()].concat(), "a second key; a key file holds one key"),
         ("a classic key next to ours", [&good[..], &classic[..]].concat(), "a second key; a key file holds one key"),

@@ -7,8 +7,13 @@ apply to the derived parts and are reproduced below.
 
 1. age-plugin-se (https://github.com/remko/age-plugin-se), MIT License.
    src/p256tag.rs and src/se_macos.rs port parts of the identity side of age-plugin-se
-   0.3.0 (HPKE DHKEM(P-256) unwrap, Secure Enclave key loading). The test fixtures named
-   *-plugin-*.age were made with age-plugin-se 0.2.1 and 0.3.0.
+   0.3.0 (HPKE DHKEM(P-256) unwrap, Secure Enclave key loading). For the post-quantum
+   chip key (mlkem768p256tagv2), src/chipkey.rs ports its key file layout, src/chip.rs
+   its tag, the joining of the two shared secrets and the opening of the entry, and the
+   chip helper (chip-helper/main.swift, shipped as _fastsecrets-chip) its Secure Enclave
+   ML-KEM-768 key making, loading and decapsulation, all from age-plugin-se 0.3.0. The
+   test fixtures named *-plugin-*.age were made with age-plugin-se 0.2.1 and 0.3.0, and
+   tests/fixtures/chip-vectors/plugin-0.3.0-test.txt is the test entry of its test suite.
 
 2. age (https://github.com/FiloSottile/age), BSD 3-Clause License.
    src/pq/armor.rs ports Go age's armor/armor.go and the armor detection in
@@ -20,7 +25,7 @@ crates in Cargo.lock are dependencies, used under their own licenses, and are no
 copied here.
 
 ----------------------------------------------------------------------------------------
-age-plugin-se license (as shipped with age-plugin-se 0.2.1)
+age-plugin-se license (LICENSE at tag v0.3.0; the same text shipped with 0.2.1)
 ----------------------------------------------------------------------------------------
 
 MIT License

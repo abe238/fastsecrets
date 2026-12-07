@@ -52,6 +52,11 @@ macro_rules! out {
 
 pub mod audit;
 pub mod bech32;
+pub mod chip;
+#[cfg(target_os = "macos")]
+pub mod chip_macos;
+pub mod chipkey;
+pub mod chipread;
 pub mod decrypt;
 pub mod handoff;
 mod hidden;
@@ -150,6 +155,9 @@ fn arm_watchdog(ms: u64) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(ms));
         if WATCHDOG.compare_exchange(ARMED, FIRED, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            // A chip helper still running would outlive this process.
+            #[cfg(target_os = "macos")]
+            chip_macos::kill_running();
             let _ = std::io::stderr().write_all(b"fastsecrets get: deadline exceeded\n");
             // SAFETY: immediate exit; nothing has been written to stdout.
             unsafe { libc::_exit(1) };
@@ -286,6 +294,9 @@ struct Ctx<'a> {
     now: i64,
     /// Set when a scope could not be decided and nothing may be answered (fail closed).
     refused: RefCell<Option<String>>,
+    /// Set when a read with a chip key failed: the scope's label and why. The command
+    /// stops there (no further scope is tried, nothing is answered or cached).
+    chip_failed: RefCell<Option<(String, chipread::Fault)>>,
 }
 
 impl Ctx<'_> {
@@ -295,13 +306,38 @@ impl Ctx<'_> {
             None => ScopeResult { outcome: Outcome::Unreadable, clean: false, undecided: None, ms: 0.0 },
         };
         if let Some(why) = &r.undecided {
-            let what = if matches!(r.outcome, Outcome::Refused(_)) { "refused" } else { "unreadable" };
+            let what = match r.outcome {
+                Outcome::Refused(_) => "refused",
+                Outcome::ChipFailed(_) => "chip read failed",
+                _ => "unreadable",
+            };
             audit::fast(&self.cfg.state_dir, &format!("{what} {}: {why}", s.label), r.ms, self.names);
         }
         if let Outcome::Refused(why) = &r.outcome {
             self.refused.borrow_mut().get_or_insert_with(|| format!("scope {}: {why}", s.label));
         }
+        if let Outcome::ChipFailed(f) = r.outcome {
+            self.chip_failed.borrow_mut().get_or_insert_with(|| (s.label.clone(), f));
+        }
         r
+    }
+
+    /// A chip key only, before the full scan (plan 5.3 rule 2, strict reading): every
+    /// scope's bytes pass the policy check before any chip call. True when one is refused
+    /// (recorded as `decrypt` records it). A file that is no readable age header is left
+    /// for the scan, which skips it as unreadable without asking the chip.
+    fn refuse_before_chip(&self) -> bool {
+        for s in &self.scopes {
+            let Some(b) = &s.bytes else { continue };
+            if let Ok(h) = pq::inspect(b) {
+                if let Err(why) = pq::check(&h) {
+                    audit::fast(&self.cfg.state_dir, &format!("refused {}: {why}", s.label), 0.0, self.names);
+                    self.refused.borrow_mut().get_or_insert_with(|| format!("scope {}: {why}", s.label));
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Warm read from a valid index. None means "do a full scan instead".
@@ -346,6 +382,10 @@ impl Ctx<'_> {
         let mut all_clean = true;
         for s in &self.scopes {
             let r = self.decrypt(s);
+            if matches!(r.outcome, Outcome::ChipFailed(_)) {
+                // A hung helper costs one time limit, not one per scope.
+                return (Vec::new(), None);
+            }
             all_clean &= r.clean;
             if let Outcome::Plain(mut p) = r.outcome {
                 store::strip_nul(&mut p);
@@ -490,7 +530,23 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
         .collect();
     trace::mark("scopes read");
 
-    let ctx = Ctx { cfg: &cfg, dec: Decrypter::new(&key), scopes, names, now: util::now_secs(), refused: RefCell::new(None) };
+    // A chip key: the identity that asks the helper and the chip, only when an entry
+    // carries this Mac's tag. A file key: the path it always had.
+    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::new()));
+    let dec = match (&chip_id, key.file()) {
+        (Some(id), _) => Decrypter::chip(id),
+        (None, Some(k)) => Decrypter::new(k),
+        (None, None) => unreachable!("a key is a file key or a chip key"),
+    };
+    let ctx = Ctx {
+        cfg: &cfg,
+        dec,
+        scopes,
+        names,
+        now: util::now_secs(),
+        refused: RefCell::new(None),
+        chip_failed: RefCell::new(None),
+    };
 
     let header = index_header(&cfg, &ctx.scopes, &key_bytes);
     trace::mark("index header (hashes, canonical dir)");
@@ -503,11 +559,15 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     trace::mark(if warm.is_some() { "warm read done" } else { "warm read not used" });
     let (answers, new_body) = match warm {
         Some(a) => (a, None),
-        None if ctx.refused.borrow().is_some() => (Vec::new(), None),
+        None if ctx.refused.borrow().is_some() || ctx.chip_failed.borrow().is_some() => (Vec::new(), None),
+        None if chip_id.is_some() && ctx.refuse_before_chip() => (Vec::new(), None),
         None => ctx.full(),
     };
     if let Some(why) = ctx.refused.take() {
         return Err(refuse(cmd, names, &why));
+    }
+    if let Some((label, f)) = ctx.chip_failed.take() {
+        return Err(fail_all(cmd, names, &chipread::message(f, Some(&label), &chipread::helper_shown())));
     }
     let total_scopes = ctx.scopes.len();
     drop(ctx);
@@ -665,7 +725,7 @@ mod tests {
     fn warm_read_decrypts_only_the_indexed_scope() {
         let dir = testutil::TempDir::new("warm");
         let (text, recipient) = pq::generate_key();
-        let kf = keyfile::parse(text.as_bytes()).unwrap();
+        let keyfile::Key::File(kf) = keyfile::parse(text.as_bytes()).unwrap() else { panic!("a file key") };
         let me: age::pq::Recipient = recipient.parse().unwrap();
         let cfg = Config {
             secrets_dir: dir.path().join("s"),
@@ -677,6 +737,7 @@ mod tests {
             cfg: &cfg,
             dec: Decrypter::new(&kf),
             refused: RefCell::new(None),
+            chip_failed: RefCell::new(None),
             scopes: vec![
                 Scope { file: "a.env.age".into(), label: "a".into(), bytes: Some(enc(&me, b"FOO=1\n")) },
                 Scope { file: "b.env.age".into(), label: "b".into(), bytes: Some(b"not age".to_vec()) },
@@ -713,7 +774,7 @@ mod tests {
     fn warm_read_of_a_refused_scope_gives_no_answer_and_records_the_refusal() {
         let dir = testutil::TempDir::new("warm-refused");
         let (text, recipient) = pq::generate_key();
-        let kf = keyfile::parse(text.as_bytes()).unwrap();
+        let keyfile::Key::File(kf) = keyfile::parse(text.as_bytes()).unwrap() else { panic!("a file key") };
         let me: age::pq::Recipient = recipient.parse().unwrap();
         let cfg = Config {
             secrets_dir: dir.path().join("s"),
@@ -725,6 +786,7 @@ mod tests {
             cfg: &cfg,
             dec: Decrypter::new(&kf),
             refused: RefCell::new(None),
+            chip_failed: RefCell::new(None),
             scopes: vec![
                 Scope { file: "a.env.age".into(), label: "a".into(), bytes: Some(enc(&me, b"FOO=1\n")) },
                 Scope { file: "bad.env.age".into(), label: "bad".into(), bytes: Some(testutil::fixture("x25519-go-age-1.4.0.age")) },

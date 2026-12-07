@@ -8,11 +8,33 @@
 # binary's hand-off expect: <prefix>/bin next to <prefix>/libexec/fastsecrets/<version>,
 # one folder per version, so a binary only ever runs its own helpers (plan D12). Used by
 # the release workflow, and locally to test install.sh against a file:// URL.
+#
+# scripts/package.sh TARGET BINARY OUTDIR HELPER - the same, with the chip helper
+# (scripts/build-chip-helper.sh) as libexec/fastsecrets/<version>/_fastsecrets-chip. Without
+# HELPER the tarball has none: a machine without the macOS 26 SDK can still pack and test.
 set -eu
-[ $# -eq 3 ] || { echo "usage: $0 TARGET BINARY OUTDIR" >&2; exit 2; }
-target="$1"; binary="$2"; out="$3"
+[ $# -eq 3 ] || [ $# -eq 4 ] || { echo "usage: $0 TARGET BINARY OUTDIR [HELPER]" >&2; exit 2; }
+target="$1"; binary="$2"; out="$3"; helper="${4:-}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$binary" ] || { echo "package: no binary at $binary" >&2; exit 1; }
+# Test builds never ship. Each says so in its own bytes (src/hidden.rs `_chip`,
+# chip-helper/main.swift), so this check needs neither to run on this machine.
+if grep -q -a -F "FASTSECRETS-TEST-KEYS-BUILD" "$binary"; then
+  echo "package: $binary is built with the feature insecure-test-keys-never-ship (it reads software test keys); never ship it" >&2; exit 1
+fi
+if [ -n "$helper" ]; then
+  [ -f "$helper" ] || { echo "package: no helper at $helper" >&2; exit 1; }
+  case "$target" in
+    *-apple-darwin) ;;
+    *) echo "package: the chip helper is for a Mac; target $target takes none" >&2; exit 1 ;;
+  esac
+  if grep -q -a -F "FASTSECRETS-CHIP-TEST-KEYS-BUILD" "$helper"; then
+    echo "package: $helper is the test-keys build of the chip helper (--test-keys); never ship it" >&2; exit 1
+  fi
+  # macOS runs no unsigned code on Apple silicon: an unsigned helper packs a release whose
+  # chip reads all fail. No codesign here (not a Mac) is a refusal too.
+  codesign -v "$helper" 2>/dev/null || { echo "package: $helper is not signed (codesign -v failed)" >&2; exit 1; }
+fi
 version="$(cat "$here/libexec/fastsecrets/VERSION")"
 # The version becomes a folder name: a digit first, and nothing that could make it a path.
 case "$version" in
@@ -49,6 +71,10 @@ for f in "$here"/libexec/fastsecrets/*; do
   cp "$f" "$lib/$n"
   case "$n" in VERSION|_fastsecrets-lib) chmod 644 "$lib/$n" ;; *) chmod 755 "$lib/$n" ;; esac
 done
+if [ -n "$helper" ]; then
+  cp "$helper" "$lib/_fastsecrets-chip"
+  chmod 755 "$lib/_fastsecrets-chip"
+fi
 cp "$here/LICENSE-APACHE" "$here/NOTICE" "$here/README.md" "$d/"
 (cd "$work" && tar -czf "$out/fastsecrets-$target.tar.gz" "fastsecrets-$target")
 echo "$out/fastsecrets-$target.tar.gz"
