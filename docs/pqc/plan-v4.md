@@ -58,6 +58,55 @@ Sixth update, same day. Five things, the bad one first:
 4. **W2 is built**: the core crate and the assurance crate (known answers, cross-check,
    timing test). The core is not a second published crate (5.7).
 
+Seventh update, same day. Five things, the bad one first:
+
+0. **T22 on the M5: still failed, and the diagnosis did not pin the cause.** Two runs, read
+   by a rule committed before the first (`crates/assurance/results/DIAGNOSIS.md`, and the
+   readings in `DIAGNOSIS-READINGS-m5-2026-12-07.md`). What both runs agree on: the
+   comparison of one fixed ciphertext against random ones fails without Apple's
+   data-independent-timing mode (max |t| 5.567 and 15.035, threshold 4.5) and is clean with
+   it (1.340 and 2.533). What they disagree on: in run 1 two fixed ciphertexts differed
+   from each other (10.997), which by the rule means the time depends on the ciphertext; in
+   run 2, on a calmer Mac, they did not (2.409), which taken alone has the shape of the
+   processor treating a repeated computation differently, though the direct sign of that
+   was seen in neither run. By the rule's letter the label is the first cause, and it rests
+   on run 1 alone. Both causes lead to the same next step, a new step W2d (6.1): the core
+   switches that mode on around every secret-key operation, and T22 is run again with it,
+   by a rule committed first. The mode cost about 0.5 microseconds per unwrap. T22 stays
+   failed until that series passes. No attack was tried and none is claimed, and nothing is
+   claimed from these runs about the `ml-kem` crate or about 0.6.0. The Linux series is
+   still not run (it needs a machine and the owner's yes), and it matters more now:
+   processors without such a mode get no help from W2d (U21).
+1. **W2c is built, reviewed and merged** into the integration branch (commits `985a8cf`,
+   `9c78955`, `9dff30a`, `60d2749`, `9545249`; merge `ff82c8f`; CI green on Linux, Windows
+   and macOS). The reader opens store files only through the core, the classic reader code
+   is gone, the four hidden operations are in the binary, and the test stores are
+   post-quantum. One review, six findings, all fixed: key files read as stock age reads
+   them (item 2); a recipients file may hold any bytes in a comment; a scope name shown on
+   the terminal has its control bytes replaced; an error result carries a fixed text; four
+   missing tests added (a warm read of a refused scope, a stale index, a file cut inside
+   its payload, `run` with a stale index); comments and notices name the files as they are
+   now. **Known gap until W5, stated so it is not found later:** `get --copy` and `run`
+   with a website login still go through the bash side, which reads with stock `age -d`
+   and makes no policy check. Nothing is released before W5.
+2. **Key files are read exactly as stock age reads them** (decision, mine): a comment may
+   hold any bytes, and a space or tab around a key, a line of spaces, a byte-order mark or
+   a second carriage return make the line no key. Compared with age 1.3.2 and 1.4.0 on 12
+   cases: the reader differed on 7 before the fix and on none after. The trade-off: a key
+   file that a looser reader would have accepted is refused with a line number, and in
+   return fastsecrets and stock age never disagree about which key a file holds.
+3. **W4b needs one thing the plan did not name** (plan change, 6.1 and T19): the binary
+   does the P-256 step itself, so on a machine with no chip the binary needs a test
+   stand-in as well as the helper. It is a cargo feature, off by default, and the
+   packaging script refuses a binary or a helper that carries it.
+4. **Three rules for the chip read** (mine; 5.4). An entry that carries this Mac's tag and
+   does not open after the chip was asked is a failed read, never "not for this key". That
+   is a change from 0.6.0, which called such an entry "not ours". A helper failure stops
+   the whole command at the first file. With a chip key, every scope passes the policy
+   check before the first chip call.
+
+W2d and W3 are being built at the same time, each in its own worktree, from `ff82c8f`.
+
 ## 0. Read this first
 
 **What v3 got wrong (bad news first)**
@@ -441,6 +490,14 @@ with a chip key the unwrap happens in the chip. Someone who can push files into 
 git remote would also need precise timings of your reads, which a git remote does not give
 them. The realistic exposure is small. It is still tested (T22), because "small" is an
 argument and T22 is a measurement.
+
+**The measurement, so far.** T22 failed on the M5, and two diagnosis runs showed the
+difference only with the processor's data-independent-timing mode off (6.3, T22). Apple
+documents that mode for constant-time cryptographic code. From W2d on, the core switches
+it on around every secret-key operation where the processor has it: Apple silicon, and
+arm64 Linux if a primary source confirms that a user program may set it. Intel and AMD
+processors have no such switch a program can set. The README states that limit (W8), and
+the Linux run of T22 is what measures those machines (U21).
 
 **What an outside audit would still add.** A person paid to read the pinned ML-KEM, X-Wing
 and HPKE code for what tests do not find: subtle timing leaks, misuse of randomness, and how
@@ -879,6 +936,33 @@ its chip calls, and the spike had none of them):
 - **Never remembered.** A helper failure is never written to the index as "not ours". A
   passing fault must not become a lasting wrong "not found".
 
+Three more rules, decided while writing the W4b brief:
+
+- **A tagged entry that does not open is a failed read.** ML-KEM gives no error for a
+  wrong ciphertext, so a helper that answers 32 wrong bytes looks exactly like an entry
+  for someone else. An entry that carries this Mac's tag, for which the chip was asked,
+  and that does not open is therefore never "not for this key": one more try, then the
+  read ends. (If several entries carry the tag and one opens, the file is open.) This
+  changes what 0.6.0 did. 0.6.0 called such an entry "not ours", left it out of the index
+  and named it in its log, which was sound there because the key exchange ran inside the
+  reader and could not answer wrongly without an error. It gives nobody new power: whoever
+  can put such a file into the store can already stop every command with a classic file
+  (5.3 item 3).
+- **It stops the whole command at the first file.** Exit 1, one line that names the
+  helper, no value printed, no child started, no index written, no further scope tried. A
+  hung helper costs one time limit, not one per scope.
+- **Policy first, for every scope.** With a chip key, every scope's bytes pass the policy
+  check before the first chip call. A store that holds a refused file never starts the
+  helper. A file-key read keeps the path it has.
+
+More than 4 entries with this Mac's tag: the first 4 in file order are tried and the rest
+are ignored, as in 0.6.0.
+
+For machines with no chip, the tests need a stand-in on both sides: the helper built with
+a test-only compile flag, and the binary built with a cargo feature that is off by
+default. A build without the feature refuses a helper that says "test keys", and the
+packaging script refuses to pack either (W4b, T19).
+
 `write_file` in the core creates files with the default mode and is for store files only.
 The key file writer in W4 creates its file itself, with exclusive create and mode 600 (B4).
 
@@ -1108,11 +1192,12 @@ version in its socket name.
 | W0 | Chip key, step one: the spike. It answers the four questions in 3.1 with numbers. The read-time question was answered on 2026-12-07 (3.1, `spike-chip-read/`). The round trip with stock age 1.4.0 and plugin 0.3.0 passed the same day, 23 of 23 checks, after one fix to the key file reading (`evidence/w0-roundtrip/`). The build on the release machines and the "no" of a machine without a chip were shown with a probe (`evidence/w0-runners/`). Still to do, added by the plan review: one chip read each from a background job, over SSH, with the screen locked and after sleep, per read and with the helper that stays running, using the spike's programs (U19); and whether those three kinds of caller carry the variable `__CF_USER_TEXT_ENCODING` (its name only, never a value). The background job is a temporary one that is removed in the same script. Both need the owner's yes, and the locked screen and the sleep need the owner at the Mac. It is required work, with no go or no-go at the end |
 | W1 | Release workflow: a tag with a `-` is a pre-release and skips the Homebrew tap and crates.io. The Mac build moves to a macOS 26 image so the helper can be built. **Done** on branch `claude/pqc-w1-release`, and T1 passed (`evidence/w1-t1/`) |
 | W1b | After W4b: the helper is built, signed ad hoc and packaged in both workflows (release and CI), with a smoke step that runs the helper's "can this Mac hold a key" question on both Mac targets. A check before the release is created, for plain tags only: the tap token can reach the tap and crates.io hands out a publish token. T1's run C showed why: the GitHub release was public and "latest" before the tap step ran and failed, and a candidate tag exercises neither |
-| W2 | Crypto core crate: feature set, D3, D4, D14, the four operations, test files, the assurance gates (T20 to T22) and the one-day swap check (2.8). **Built** on branches `claude/pqc-w2-core` and `claude/pqc-w2-assurance`. The swap check's answer is no: `aws-lc-rs` takes only the expanded key form, and an age key holds the seed. Then CI jobs: the assurance tests, the core on Windows (T18), the advisory check (T17). Then W2c, the part of W2 that changes the reader: the core's files move into `src/` (D22), the reader opens files only through the core and its classic code is deleted (D2, D3, 5.2 item 5), the four hidden operations are in the binary (5.4), and the test stores are made with post-quantum keys |
+| W2 | Crypto core crate: feature set, D3, D4, D14, the four operations, test files, the assurance gates (T20 to T22) and the one-day swap check (2.8). **Built** on branches `claude/pqc-w2-core` and `claude/pqc-w2-assurance`. The swap check's answer is no: `aws-lc-rs` takes only the expanded key form, and an age key holds the seed. Then CI jobs: the assurance tests, the core on Windows (T18), the advisory check (T17). Then W2c, the part of W2 that changes the reader: the core's files move into `src/` (D22), the reader opens files only through the core and its classic code is deleted (D2, D3, 5.2 item 5), the four hidden operations are in the binary (5.4), and the test stores are made with post-quantum keys. **W2c is built and merged** into `claude/pqc-1.0-integration` (`ff82c8f`), after one review with six findings, all fixed. Until W5 the bash side still reads with stock age and makes no policy check |
+| W2d | Added after the T22 diagnosis: the data-independent-timing mode around every secret-key operation of the core, on Apple silicon, and on arm64 Linux if a primary source confirms that a user program may set it. The earlier state of the thread is put back when the operation returns. The timing harness measures with the mode on and says so, and has an option to measure without it. Then T22 again, by a rule committed before the first run |
 | W3 | Names and the home folder (5.1), Rust and bash together, by one builder |
 | W6a | The per-version helper folder (D12), pulled forward from W6: W4b's packaging and W4c's socket name need it |
 | W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19). After W4b and W1b, because `key new` asks the helper |
-| W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code), with the failure rules of 5.4. What CI tests against (plan review, finding 6): the real helper and the real chip of GitHub's Apple silicon macOS 26 machine, which W0 showed can make a chip key. The job prints whether a chip is there and fails when it is not, so the chip tests can never be skipped without anyone seeing it. Where no chip exists (the Intel machine), the stand-in is the same Swift source built with a test-only compile flag that swaps the chip keys for software keys. That build exists only in CI, is never packaged, and a release smoke step shows the packaged helper refuses a software key. Packaging for the tarball and Homebrew. The binary hands the helper the variable `__CF_USER_TEXT_ENCODING` when its own environment lacks it (the helper started 1.9 ms faster with it in the spike: 3.7 ms against 5.5 ms). The spike is a working reference. Its code is not for merging |
+| W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code), with the failure rules of 5.4. What CI tests against (plan review, finding 6): the real helper and the real chip of GitHub's Apple silicon macOS 26 machine, which W0 showed can make a chip key. The job prints whether a chip is there and fails when it is not, so the chip tests can never be skipped without anyone seeing it. Where no chip exists (the Intel machine), the stand-in is the same Swift source built with a test-only compile flag that swaps the chip keys for software keys. That build exists only in CI, is never packaged, and a release smoke step shows the packaged helper refuses a software key. Added while writing the brief: the binary does the P-256 step itself against a chip blob, so on a machine with no chip the binary needs a stand-in too. It is a cargo feature of the main crate, off by default; a build without it refuses a helper that says "test keys" and refuses a software key, and the packaging script refuses to pack a binary built with the feature or a helper built with the flag. Packaging for the tarball and Homebrew. The binary hands the helper the variable `__CF_USER_TEXT_ENCODING` when its own environment lacks it (the helper started 1.9 ms faster with it in the spike: 3.7 ms against 5.5 ms). The spike is a working reference. Its code is not for merging |
 | W4c | The helper that stays running (5.9): the socket loop in the same Swift program, the client and the fallback in the binary, the `chip-helper` command and its text. After W4b |
 | W5 | Move the bash helpers onto the core. Carry a refusal through every command (5.3) |
 | W6 | `format`, `init`, per-version helper folders, the hourly job through the binary, the 0.x notice |
@@ -1122,8 +1207,9 @@ version in its socket name.
 | W9 | Release candidate on your machines (section 7), then 1.0.0 |
 
 The order the steps are built in (changed by the plan review, finding 7: four steps needed
-a later one): W0, W1, W2 with W2c, W3, W6a, W4b, W1b, W4, W4c, the chip run of T16 with
-the choice of build, W5, W6, W7, W8, W8b, W9.
+a later one): W0, W1, W2 with W2c, W2d and W3 at the same time (they share no file), the
+T22 series with the mode on, W6a, W4b, W1b, W4, W4c, the chip run of T16 with the choice
+of build, W5, W6, W7, W8, W8b, W9.
 
 Each step runs only its own tests while in progress. The full suite runs once on the final
 code. Tests write only to temporary folders, never to a real store, key or keychain.
@@ -1165,10 +1251,10 @@ code. Tests write only to temporary folders, never to a real store, key or keych
 | T16 | Speed gates from `DESIGN.md` hold with PQ file keys: Mac p50 under 10 ms, Linux p50 and p99 under 5 ms, warm, cold and near the size limit. In addition a file-key read is at most 1 ms slower at p50 than 0.6.0, measured on the same machine in the same run; a larger gap needs the owner's sign-off. A chip-key read has its own gate, accepted on 2026-12-07 (relayed by the project's assistant): a post-quantum chip read is at most 4 ms slower at p50 than a 0.6.0 chip read on the same Mac in the same run. The comparison that counts is against the released 0.6.0 binary, which is the default build. "Back to back" as the way to measure, and the like-for-like comparison of builds, are my additions and were not part of the relayed answer. Measured in the spike on the M5, back to back, against the 0.6.0 default build at 11.6 ms: 14.4 ms with the default build (2.8 ms slower) and 15.3 ms with the on-demand build (3.7 ms slower, tight against the gate). Like for like, the on-demand pair is 15.3 ms against 12.6 ms (3.1). The same comparison is also run with 2 seconds of rest between reads and recorded. In the spike the gap after rest was 3.0 ms with the default build and 2.8 ms with the on-demand build. A gap above 4 ms after rest in the product goes to the owner before release. Chip reads are measured with the option of 5.9 off and on, in both Mac builds, with and without the variable `__CF_USER_TEXT_ENCODING` in the environment. The release ships the build that meets the gate against the released 0.6.0 with the option off, which in the spike is the default build. A file-key read never starts the helper. The README states only measured numbers. How the chip gate is measured (plan review, findings 8 and 9, because the gate could not be measured as first written): with a harness made from the spike's `bench.py` and committed as a test asset, which starts each read as a fresh program, interleaves the rows and passes the key over a pipe. At least 300 reads per row back to back, and at least 150 per row with 2 seconds of rest and the row order shuffled. The 1-minute load average is at most 9 at the start and the end of a run that counts; a run on a busier Mac is recorded and labeled, and does not count. The store has the shape a real chip store has: a chip key and a recovery key, two entries. The baseline is the released 0.6.0 binary from its release tarball in a scratch folder, with a throwaway classic chip key: the spike's 11.6 ms came from a fresh build of the 0.6.0 source, so the gate's own baseline has no chip measurement yet. The cells that gate: default build, back to back, with the variable set, option off. Every other cell (on-demand build, after rest, variable missing, option on) is recorded, and the after-rest gap goes to the owner if it is above 4 ms. The tie-break between the builds: the default build ships if it meets the gate. Without the variable the order of the two builds was reversed in the spike (15.9 ms against 14.9 ms), so W0 first finds out which callers carry it. The product does one thing the spike did not, comparing the ML-KEM public half the chip reports with the key file (T19), and that cost counts inside the gate |
 | T17 | The dependency advisory check passes in CI, on every push and on a weekly schedule. Builds use the committed lock file as is |
 | T18 | The crypto core's tests pass on a Windows runner |
-| T19 | The chip key's release bar, required for 1.0.0: a key made in the chip with access control "none", and a key file that says anything else, or a key that would need a prompt, is refused with no prompt shown (5.2); round trips with stock age 1.4.0 and plugin 0.3.0 in both directions; independent vectors for the joining step; in CI the real helper against the real chip of the machine that has one, and the flagged build where there is none (W4b); at most 4 tries per file, in one helper start; each of the three fallback cases gives a file key and a one-line reason, while a helper that is installed but will not start or fails stops `key new` with exit 1, makes no key and names `--file` (D19). The helper's "no" is tested on macOS 15 on both chips and on the Intel macOS 26 machine; macOS 14 is not tested (U20). Four cases for a per-read helper that fails (5.4): it exits with an error, answers short, answers garbage, never answers. Each time the read ends with exit 1 inside the time limit, nothing is written to the index as "not ours", and the next read with a good helper works. One read from a background job and one over SSH succeed with nobody at the Mac (U19); the helper is a separate program, the main binary links no Swift, and a file-key read does not start the helper (checked with a logging decoy); the helper does the ML-KEM step only, and the binary does the P-256 step while the helper starts; both public halves the chip reports are checked against the key file before a result is used; the read time is measured on the M5 and meets the chip gate in T16; packaging for the tarball and Homebrew; `cargo install` (no helper, clear message); `verify` fails for a chip key without a recovery key |
+| T19 | The chip key's release bar, required for 1.0.0: a key made in the chip with access control "none", and a key file that says anything else, or a key that would need a prompt, is refused with no prompt shown (5.2); round trips with stock age 1.4.0 and plugin 0.3.0 in both directions; independent vectors for the joining step; in CI the real helper against the real chip of the machine that has one, and the flagged build where there is none (W4b; "the flagged build" is the helper with its test flag and the binary with its test feature, and a test shows the packaging script refuses both); at most 4 tries per file, in one helper start; each of the three fallback cases gives a file key and a one-line reason, while a helper that is installed but will not start or fails stops `key new` with exit 1, makes no key and names `--file` (D19). The helper's "no" is tested on macOS 15 on both chips and on the Intel macOS 26 machine; macOS 14 is not tested (U20). Four cases for a per-read helper that fails (5.4): it exits with an error, answers short, answers garbage, never answers. Each time the read ends with exit 1 inside the time limit, nothing is written to the index as "not ours", and the next read with a good helper works. One read from a background job and one over SSH succeed with nobody at the Mac (U19); the helper is a separate program, the main binary links no Swift, and a file-key read does not start the helper (checked with a logging decoy); the helper does the ML-KEM step only, and the binary does the P-256 step while the helper starts; both public halves the chip reports are checked against the key file before a result is used; the read time is measured on the M5 and meets the chip gate in T16; packaging for the tarball and Homebrew; `cargo install` (no helper, clear message); `verify` fails for a chip key without a recovery key |
 | T20 | The NIST vectors for ML-KEM-768 and the Wycheproof set pass against the exact pinned `ml-kem` version in our CI |
 | T21 | Random keys and files round-trip between fastsecrets and stock Go age in both directions, many times. ML-KEM-768 agrees with `aws-lc-rs` crosswise: one side makes the key, the other wraps, the first unwraps, and the secrets match. That cross-check lives in its own test crate, outside the core crate, so the core's Windows test set (T18) needs no C build |
-| T22 | A statistical timing test of the unwrap step shows no dependence on the secret, on the M5 and on a Linux machine, before release. The result is recorded. A failure blocks the release. **Failed on the M5 on 2026-12-07.** The first run was just over the threshold (4.618). A confirmation rule was committed before any further run: five runs of 1,000,000 and one of 10,000,000, and any run at or above 4.5 means the finding stands. The five short runs stayed below 2.9. The 10,000,000 run reached 6.359 in the comparison of one fixed ciphertext against random ones, in the fastest fifth of the measurements, and 1.961 in the comparison of valid against rejected ciphertexts. Open until diagnosed: the direction and shape of the difference, a null control at the same count, two fixed ciphertexts against each other (which separates a dependence on the ciphertext's bytes from the processor learning a repeated computation), the same with Apple's data-independent-timing mode on, and the Linux series. If the timing mode removes the difference, the reader switches it on for its own unwrap and T22 is run again with it |
+| T22 | A statistical timing test of the unwrap step shows no dependence on the secret, on the M5 and on a Linux machine, before release. The result is recorded. A failure blocks the release. **Failed on the M5 on 2026-12-07.** The first run was just over the threshold (4.618). A confirmation rule was committed before any further run: five runs of 1,000,000 and one of 10,000,000, and any run at or above 4.5 means the finding stands. The five short runs stayed below 2.9. The 10,000,000 run reached 6.359 in the comparison of one fixed ciphertext against random ones, in the fastest fifth of the measurements, and 1.961 in the comparison of valid against rejected ciphertexts. The diagnosis (two runs on 2026-12-07, read by a rule committed before the first): a null control, two fixed ciphertexts against each other, one fixed against random ones, and the last again with Apple's data-independent-timing mode on. Fixed against random failed without the mode in both runs (5.567 and 15.035) and was clean with it in both (1.340 and 2.533). Two fixed ciphertexts against each other failed in run 1 (10.997) and not in run 2 (2.409), so the cause is not pinned: by the rule's letter it is a dependence on the ciphertext, and that label rests on run 1 alone. **Still failed.** Next: W2d switches the mode on in the core, and the series is run again with it by a rule committed first (five runs of 1,000,000, two of 10,000,000, and one of 10,000,000 without the mode for comparison). A failure with the mode on blocks the release. The Linux series is not run yet; it needs a machine and the owner's yes, and it is the only measurement for processors that have no such mode (U21) |
 | T23 | The `rekey` drill: in one command a test store moves to a new set of keys, the old key opens nothing written after it, stock age agrees, and a scope this machine cannot read is named |
 | T24 | The helper that stays running (5.9), required for 1.0.0. Every case below runs in CI against the real helper and the real chip of the machine that has one (W4b), and against the flagged build where there is none; the cases that need a hung or lying helper use the flagged build. The M5 runs the whole list once with a chip key. Off by default: after any command there is no helper process, no socket, no marker file, no lock file and no `run` folder. On: the first chip read starts exactly one helper, and so do 20 first reads started at the same moment; every read returns the same bytes as with the option off (the differential test, both ways). Off again: the helper is gone, the socket, the marker, the lock file and the `run` folder are gone, reads work. A connection from another user is closed with no answer (a second user where the test machine has one, and a unit test of the check everywhere). A `run` folder that is a link, belongs to someone else or is open to group or others: the option behaves as off and `status` says why. A request without the wrapped keys is refused. A helper that answers after 300 ms: the read still succeeds through the per-read path, and the helper and its socket are still there afterwards (slow is not broken). A helper that answers garbage, and a socket nobody listens on: the read still succeeds through the per-read path, and the socket file is removed. 50 reads at the same moment on a warm helper: all 50 return the right value, and the same helper and socket are there afterwards. A helper whose socket file was removed exits within 10 seconds, the next read after that starts a fresh one, and at no moment do two helpers run. Idle exit, with a short time passed in by the test. A helper from another version is never used. On the end signal the socket is removed. `on` and `off` refuse in a recognized agent shell, `status` answers. No value, key or secret appears in any output, and the helper writes no file but its socket and lock. On the M5, with the owner's say-so: with the screen locked, a read with the option on gives the same result as with it off, and the result is recorded. Added by the plan review. The start (finding 2): with the option on and no helper running, `v="$(fastsecrets get NAME)"` returns in under 2 seconds while the helper it started is still alive; a helper started from inside `fastsecrets run` has no variable in its environment but `__CF_USER_TEXT_ENCODING`; and a helper started by `run` without masking is no child of the command. The lifecycle (finding 12): a helper killed with signal 9 leaves no lock behind and the next read starts a fresh one; a helper whose program file was replaced exits at its next request; a request that takes longer than 5 seconds makes the helper exit by its own timer; a fifth key is served and at most 4 handles are held; `on` on a file-key Mac and on Linux says there is no chip key and changes nothing; the binary refuses a helper that runs as another user (a unit test of the check); `status` shows the reason for the last fallback. Nobody at the Mac (U19), on the M5 with the owner's say-so: a read from a background job, over SSH, and after sleep and wake gives the same result with the option on as with it off |
 
@@ -1318,9 +1404,19 @@ exits after 10 minutes without a read. The measured read times with it on and of
 T16. That it adds no protection and takes none away from the key: the key still cannot
 leave the chip. Not claimed: any security benefit, any number from the spike.
 
+**The timing result (T22).** Nothing about it goes into the README, the release notes, a
+post or a message to anyone outside the project before the owner decides whether and how
+to tell the maintainers of the `ml-kem` crate. Telling them is the owner's step. What can
+be said from the runs is narrow: on one M5, the recorded comparison of one fixed
+ciphertext against random ones fails without the data-independent-timing mode and is
+clean with it; the cause is not pinned; no attack was tried. The result files and this
+plan are on pushed branches of the public repository. New timing results stay on the
+build machine until the owner has answered.
+
 ## 10. Not verified, sorted
 
-Twenty-one items (v4's U3 is split in two, and U16 to U20 were added on 2026-12-07).
+Twenty-two items (v4's U3 is split in two, U16 to U20 were added on 2026-12-07, and U21
+after the T22 diagnosis the same day).
 Relabeling is not checking: an item is "settled" only where a source was read or a test was
 run.
 
@@ -1347,7 +1443,7 @@ run.
 | U13 | Stock age 1.3.0, the first version with PQ keys, was not run | The README names only versions the tests ran against, 1.3.2 and 1.4.0. It does not name 1.3.0 |
 | U20 | Nothing was tested on macOS 14. GitHub offers no macOS 14 machine and none is at hand | The README names macOS 15 as the oldest system 1.0.0 was tested on. The helper keeps its macOS 14 deployment target, and the README does not claim macOS 14 works. If the owner has a macOS 14 Mac, one run of the helper's question there closes it |
 
-### 10.3 Owned by a named test or work step (7)
+### 10.3 Owned by a named test or work step (8)
 
 | # | Item | Owner |
 |---|---|---|
@@ -1358,6 +1454,7 @@ run.
 | U17 | Read time after the Mac sat idle. Only a 2-second rest was measured (3.1, finding 6). It made every chip read 9 to 10 ms slower, 0.6.0's included. Why was not traced, and a longer idle was not measured | T16, which now records reads after a rest |
 | U18 | What a chip key handle that stays loaded does while the screen is locked or the Mac sleeps. The spike's running helper was timed only while hot, on an unlocked Mac | T24, the locked case on the M5. W0 tries it first with the spike's programs, because a bad answer changes 5.9 |
 | U19 | Whether a post-quantum chip read works with nobody at the Mac: from a background job, over SSH, with the screen locked, after sleep and wake. The hourly job reads every scope, so with a chip key as the default this must work. 0.6.0's classic chip read is gated that way; the ML-KEM step through the Swift helper was only ever run from a shell on an unlocked Mac | W0 (the fifth question), then T19 and T24. Needs the owner's yes for a temporary background job, and the owner at the Mac for the lock and the sleep |
+| U21 | The timing of the software ML-KEM unwrap on any processor but the M5: Intel and AMD, which have no data-independent-timing switch a program can set, and arm64 Linux, where W2d sets the mode only if a primary source confirms a user program may. Nothing was measured there. On the M5 the cause of the difference is not pinned either (T22) | T22 on a Linux machine, which needs a machine and the owner's yes. W2d for the mode itself. Until the Linux run exists, the README claims no timing result for those processors |
 
 ### 10.4 Open (1)
 
