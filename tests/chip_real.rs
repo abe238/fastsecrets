@@ -318,8 +318,9 @@ const NEEDS_PROMPT: &str = "the chip key needs a prompt (Touch ID or a passcode)
 /// keygen --pq --access-control any-biometry-or-passcode`). Neither: the test fails.
 /// With the tool, a control runs first: the key loaded WITHOUT the mechanism (a plain
 /// LAContext) must still be blocked when killed after 3 seconds (a prompt nobody answers).
-/// If it succeeds, or fails at once as not interactive, this machine cannot tell a working
-/// mechanism from an ignored one, and the test fails with "CANNOT PROVE HERE:".
+/// If it ends before that in any way (success, a not-interactive error, any other error),
+/// this machine cannot tell a working mechanism from an ignored one, and the test fails
+/// with "CANNOT PROVE HERE:".
 #[test]
 #[ignore = "makes a chip key that needs a prompt: only with the owner at the Mac, or on CI; see its comment"]
 fn a_key_that_needs_a_prompt_fails_at_once() {
@@ -357,9 +358,11 @@ fn a_key_that_needs_a_prompt_fails_at_once() {
             s(&ctl.stdout).trim().to_string()
         };
         println!("{line} (exit {:?}, {:?})", ctl.code, ctl.took);
-        let not_interactive = ["NSOSStatusErrorDomain -25308", "com.apple.LocalAuthentication -1004", "CryptoTokenKit -9"];
-        if !ctl.killed && (line == "control: succeeded" || not_interactive.iter().any(|e| line == format!("control: failed {e}"))) {
-            panic!("CANNOT PROVE HERE: the control (no mechanism) did not block: {line}; this machine cannot tell a working mechanism from an ignored one");
+        // Strict: only "still blocked when killed" proves anything. Any end before the limit
+        // (success, a not-interactive error, any other error, a failure of the tool itself)
+        // means this machine cannot tell a working mechanism from an ignored one.
+        if !ctl.killed {
+            panic!("CANNOT PROVE HERE: the control (no mechanism) ended at once instead of blocking: {line:?}, exit {:?}; this machine cannot tell a working mechanism from an ignored one", ctl.code);
         }
         let none = made.key_file();
         let other = zeroize::Zeroizing::new(none.replace("# access control: none", other_line));

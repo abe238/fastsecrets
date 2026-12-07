@@ -529,3 +529,17 @@ impl Ecdh for SeKey {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pieces of the no-prompt mechanism load, and a context with interaction not
+    /// allowed is made and read back. Touches no chip and no key.
+    #[test]
+    fn a_context_that_forbids_prompts_is_made() {
+        let au = auth().expect("LocalAuthentication, CryptoTokenKit and the Objective-C runtime load");
+        assert!(no_prompt_context(au).is_some());
+        assert!(api().is_ok());
+    }
+}
