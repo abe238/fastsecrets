@@ -28,9 +28,19 @@ sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else sh
 # ask. There the two build facts come from whoever built the program: T22_RUSTC and
 # T22_COMMIT, and T22_BUILT says where and for which target it was built. An empty value
 # stops the script before it writes anything: a header with a blank line reads as complete.
-rustc_v="${T22_RUSTC:-$(rustc --version 2>/dev/null)}"
-commit="${T22_COMMIT:-$(git -C "$here" rev-parse --short HEAD 2>/dev/null)}"
-[ -n "$rustc_v" ] && [ -n "$commit" ] || { echo "record-timing: no compiler version or no commit here; set T22_RUSTC and T22_COMMIT" >&2; exit 2; }
+if [ -n "${T22_RUSTC:-}${T22_COMMIT:-}${T22_BUILT:-}" ]; then
+  # All three or none, and the header says they were given: a value left over in the
+  # environment must not replace what this machine knows about its own build unseen.
+  [ -n "${T22_RUSTC:-}" ] && [ -n "${T22_COMMIT:-}" ] && [ -n "${T22_BUILT:-}" ] || { echo "record-timing: set T22_RUSTC, T22_COMMIT and T22_BUILT together, or none of them" >&2; exit 2; }
+  rustc_v="$T22_RUSTC"; commit="$T22_COMMIT"; built="$T22_BUILT (compiler version and commit as given by the builder)"
+else
+  rustc_v="$(rustc --version 2>/dev/null)"; commit="$(git -C "$here" rev-parse --short HEAD 2>/dev/null)"; built=""
+fi
+[ -n "$rustc_v" ] && [ -n "$commit" ] || { echo "record-timing: no compiler version or no commit here; set T22_RUSTC, T22_COMMIT and T22_BUILT" >&2; exit 2; }
+# The hash is a header line too, and a pipeline that ends in cut succeeds with nothing.
+bin_sha="$(sha256 "$bin")"
+case "$bin_sha" in *[!0-9a-f]*|"") echo "record-timing: could not hash the timing program" >&2; exit 2 ;; esac
+[ "${#bin_sha}" -eq 64 ] || { echo "record-timing: could not hash the timing program" >&2; exit 2; }
 {
   echo "T22 timing run, fastsecrets-assurance"
   echo "date: $(date -u '+%Y-%m-%d %H:%M UTC')"
@@ -38,8 +48,8 @@ commit="${T22_COMMIT:-$(git -C "$here" rev-parse --short HEAD 2>/dev/null)}"
   echo "os: $os"
   echo "rustc: $rustc_v"
   echo "harness commit: $commit"
-  [ -z "${T22_BUILT:-}" ] || echo "built: $T22_BUILT"
-  echo "timing program sha256: $(sha256 "$bin")"
+  [ -z "$built" ] || echo "built: $built"
+  echo "timing program sha256: $bin_sha"
   [ -z "$nomode" ] || echo "option: --no-timing-mode (a comparison run, measured without the timing mode)"
   echo "load average at start (1, 5, 15 min): $(load)"
   echo
