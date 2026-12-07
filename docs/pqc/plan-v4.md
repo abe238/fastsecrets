@@ -26,9 +26,8 @@ throwaway chip keys held in memory, and a private scratch repository for T1. Not
 merged to main, tagged or released. Evidence for each step is under `evidence/`. W0's round
 trip with the stock tools is done and settles U16: the wrapped key layout was as assumed,
 the comment lines above it were not (5.2, `evidence/w0-roundtrip/`). A council review, at
-most three rounds, is the last step before the release candidate (W8b). That step reached me
-through the project's assistant as the owner's standing instruction. The owner's own message
-was not attached.
+most three rounds, is the last step before the release candidate (W8b). The owner asked for
+that step in their own words on 2026-12-07.
 
 ## 0. Read this first
 
@@ -985,7 +984,7 @@ version in its socket name.
 | W6 | `format`, `init`, per-version helper folders, the hourly job through the binary, the 0.x notice |
 | W7 | `verify` and `rekey` (5.8) |
 | W8 | README, the upgrade page, packaging, measured numbers, the notice that 0.x ends |
-| W8b | Final review, before the release candidate: the council (two outside models, then one consolidation that checks every claim against the files) on the full diff against main, the evidence and this plan. A scan for personal data and secrets runs before anything is sent. Confirmed problems are fixed and the council runs again at the end of that round, at most three rounds in all. After the third round the work stops, even if problems remain, and exactly what is left is reported. Each round's raw reviews, the verdict on every finding and the fixes are kept under `evidence/council/`. Relayed by the project's assistant as the owner's standing instruction |
+| W8b | Final review, before the release candidate: the council (two outside models, then one consolidation that checks every claim against the files) on the full diff against main, the evidence and this plan. A scan for personal data and secrets runs before anything is sent. Confirmed problems are fixed and the council runs again at the end of that round, at most three rounds in all. After the third round the work stops, even if problems remain, and exactly what is left is reported. Each round's raw reviews, the verdict on every finding and the fixes are kept under `evidence/council/`. The owner's instruction, in their own words (2026-12-07): the council skill on the M5, one consolidation that confirms the review, and if problems remain another round of fixes with a council at its end, three rounds at most |
 | W9 | Release candidate on your machines (section 7), then 1.0.0 |
 
 Each step runs only its own tests while in progress. The full suite runs once on the final
