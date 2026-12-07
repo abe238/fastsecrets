@@ -14,7 +14,8 @@ Date: 2026-12-06. Replaces `plan-v2.md`. Built from the owner's 13 notes on v2
 3. A Mac chip key that is post-quantum is possible, but nobody has measured how slow it is
    or built it into a Rust binary. That is a spike, with a pass bar, before any promise.
 4. The ML-KEM code under the `age` Rust crate has never had an outside audit (its own README
-   says so). No audited Rust alternative was found. Section 2.3 says what we do about it.
+   says so), and after this week it carries the post-quantum claim on its own (2.5). No
+   audited Rust alternative was found. Section 2.3 says what we do about it.
 
 **The plan in six lines**
 
@@ -120,9 +121,11 @@ What I researched under the hood:
 Alternatives for the ML-KEM layer: `libcrux-ml-kem` (parts formally verified, still version
 0.0.x), `aws-lc-rs` (a C library underneath), `fips203`. Using any of them means forking the
 `age` crate or writing our own file format. Both are worse than the risk they remove. What
-protects us instead: the hybrid (a bug in the ML-KEM code alone does not open a file to
-today's attackers), tests against the independent Go implementation and the shared test
-vectors, exact version pins, and an advisory check in CI.
+protects us instead: tests against the independent Go implementation and the shared test
+vectors, exact version pins, an advisory check in CI, and the ability to swap (3.3). The
+curve lock in the hybrid is a backstop we no longer count on (2.5). This table and the date
+of the crate release come from a research pass. I read the `ml-kem` warning myself, not the
+other pages (U14).
 
 ### 2.4 Note 6: posture and pin, in plain words
 
@@ -168,11 +171,13 @@ So is it the best available? Yes. Section 3.2 has the options and why.
 
 **Nothing is asked of you.** In plain words:
 
-- "Hybrid" means every file is locked twice per machine. An attacker must break both locks.
+- "Hybrid" means every file is locked twice per machine: an ML-KEM lock, which is the one we
+  count on, and a curve lock, which is now a backstop (2.5).
 - Each machine adds about 1.5 KB to the top of each file. fastsecrets limits that area to
   64 KB so a read stays fast and a broken file cannot make it use lots of memory.
-- Result: at most 41 machines or people per scope. Going over gives a clear error when you
-  write. It can never produce a file that cannot be read.
+- Result: at most 41 keys per scope, counting every machine, every person and the recovery
+  key. Going over gives a clear error when you write. It can never produce a file that
+  cannot be read.
 - The limit is our own number. If anyone ever needs more than 41 on one scope, we raise it.
   The other way out is to split the scope.
 
@@ -233,7 +238,7 @@ scope. The list of allowed lock types is one constant, and the store carries a f
 |---|---|---|---|
 | D1 | One release: 1.0.0, tested first as release candidates. The 0.7 to 0.9 ladder is gone | Your notes 1, 2, 7 | No gradual rollout |
 | D2 | The `age` crate is built with default features off. Classic key code is not compiled in | "Cannot" is stronger than "does not" | 1.0.0 can never read a 0.x store |
-| D3 | Allowed lock types: `mlkem768x25519`, plus `mlkem768p256tagv2` if chip keys ship. A file with any other type is refused, even when one of our keys would open it | Such a file is readable by a classic attacker | None for honest stores |
+| D3 | Allowed lock types: `mlkem768x25519`, plus `mlkem768p256tagv2` if chip keys ship. A file with any other type is refused, even when one of our keys would open it. The one exception is the random filler entry that age adds on purpose, whose type ends in `-grease` | Such a file is readable by a classic attacker | None for honest stores |
 | D4 | Recipients must start with `age1pq1` (or `age1tagpq1` with chip keys). A write stops on any other line and names it | Catches a pasted old key at once | None |
 | D5 | Names: see section 5.1. 1.0.0 never reads `SECRETS_DIR`, `AGE_KEY` or any other name the `secrets` tool uses, with one exception in D6 | Your notes 11, 13 | 0.x settings do not carry over |
 | D6 | `SECRETS_AGENT=1` still counts as "an AI agent is here", next to `CLAUDECODE` and the other outside signals. Our own flag is `FASTSECRETS_AGENT` | Ignoring a signal that an agent is present would make fastsecrets less careful. Reading it cannot affect the other tool | One foreign name is still read. Say the word and it goes |
@@ -245,7 +250,7 @@ scope. The list of allowed lock types is one constant, and the store carries a f
 | D12 | The binary and its helpers refuse to run together when their versions differ | The installer replaces files one at a time | None |
 | D13 | The bash helpers stay for 1.0.0 on Mac and Linux, with every crypto step moved into the binary. New commands are written in Rust only | Launch now. The Windows gap shrinks instead of growing | Windows 1.1.0 starts read-only (section 8) |
 | D14 | Header limit stays 64 KB: 41 recipients per scope, checked on write | Section 2.6 | Split a scope beyond 41 |
-| D15 | The recovery file's lock strength is pinned (scrypt work factor 18) instead of auto-tuned | Stock `age` on any machine must be able to open it | About one second to unlock, by design |
+| D15 | The recovery file's lock strength is pinned (scrypt work factor 18) instead of auto-tuned | Stock `age` on any machine must be able to open it | Unlock time is fixed by the factor, not tuned per machine. Not measured yet |
 | D16 | Dropped from v2: posture file, pin, `accept-classic`, the second key file, dual identities, migration commands, stamps, sealed keys, handing files to an outside `age`, `init --classic` | Nothing left for them to do | None |
 
 ## 5. Design of 1.0.0
@@ -284,7 +289,8 @@ agent list in `src/audit.rs`, as well as every helper under `libexec/`.
 1. Store layout is unchanged: `store/<scope>.env.age`, the logins files, `recipients/`,
    `audit-seals/`, plus the new `format` file.
 2. Reading: the header is checked before any key is tried. Every lock type must be on the
-   allowed list (D3). Random filler entries that age adds on purpose are ignored.
+   allowed list (D3). Filler entries (type ending in `-grease`) are ignored by every check
+   and count.
 3. Writing: recipients are checked (D4), the 64 KB limit is checked (D14), then the file is
    written by the native core.
 4. A refused file gets its own exit status and a one-line reason.
@@ -302,7 +308,9 @@ One hidden command group in the binary replaces every outside call:
 | `age-plugin-se keygen` (key, init) | removed, or the chip path from C1 |
 | the `age` presence check in 12 commands | removed |
 
-The helpers call the binary that sits next to them, by full path. They never look on `PATH`.
+The binary hands its own full path to each helper it launches, and the helper calls back
+through that path. Nothing is looked up on `PATH`. This holds for every install layout
+(tarball, Homebrew, cargo).
 
 ### 5.5 Recovery
 
@@ -362,13 +370,13 @@ code. Tests write only to temporary folders, never to a real store, key or keych
 | Test | Passes when |
 |---|---|
 | T1 | With no `age` on `PATH`, the whole suite passes. With a fake `age` that logs every call, the log is empty |
-| T2 | A file with a classic lock, a mixed file and a file with an unknown lock are each refused, with their own exit status |
+| T2 | A file with a classic lock, a mixed file and a file with an unknown lock are each refused, with their own exit status. A file with a `-grease` entry is accepted |
 | T3 | A recipients file holding an old `age1...` key, an SSH key or an `age1se1` key stops the write and names the line |
 | T4 | The shared age test vectors for the PQ hybrid pass |
 | T5 | A store written by fastsecrets opens with stock `age` (1.3.0 or later) and the key. A file written by stock `age` to the same recipients opens in fastsecrets |
 | T6 | The recovery file opens with stock `age` and the passphrase, and then opens every scope |
-| T7 | With `SECRETS_DIR`, `AGE_KEY` and the other old names pointing at trap folders, 1.0.0 works and nothing in the traps is read, created or changed |
-| T8 | Keychain cleanup removes only `fastsecrets:` items. A bare-name item placed by the test survives |
+| T7 | With `SECRETS_DIR`, `AGE_KEY` and the other old names pointing at trap folders, 1.0.0 works and nothing in the traps is read, created or changed. `SECRETS_AGENT` is tested apart: set alone, it turns agent mode on (D6) and changes nothing else |
+| T8 | In a throwaway keychain file made by the test, cleanup removes only `fastsecrets:` items. A bare-name item placed by the test survives |
 | T9 | A 0.x store folder gets the refusal text and is byte-for-byte unchanged afterward |
 | T10 | 41 recipients write and read. 42 stops on write with the cap message |
 | T11 | `key new` refuses to overwrite, refuses a path inside a store or a git work tree, and sets the modes |
@@ -390,12 +398,17 @@ This is a one-time move of your values. It is done by hand and needs no new code
    ciphertext.
 4. `fastsecrets recovery init`. Store the file and the passphrase in two different places.
 5. Paste each scope back with `fastsecrets edit`.
-6. On each other machine: install, `fastsecrets key new`, add its key on the first machine,
-   `fastsecrets edit --reencrypt`, then `fastsecrets load` and `fastsecrets verify`.
+6. On each other machine: install, move its old store aside the same way, clone the new
+   remote into `~/.config/fastsecrets`, and run `fastsecrets key new`. Add its key on the
+   first machine and run `fastsecrets edit --reencrypt` there. Then run `fastsecrets load`
+   and `fastsecrets verify` on the new machine.
 7. Delete the plain text from step 1.
 8. Over the next weeks, replace the secrets that live long (API keys, tokens). The old
    ciphertext sat in a git remote under classic keys, and age's own guidance is to treat such
    data as readable one day, whatever is done to it now.
+
+Leave `~/.config/age/key.txt` and `~/.config/secrets` alone on every machine. The `secrets`
+tool still uses them, and 1.0.0 never reads them.
 
 I will not do any of this. It touches your real store and keys.
 
@@ -434,6 +447,7 @@ I will not do any of this. It touches your real store and keys.
 | U11 | The 41 figure was measured for file keys. A chip key's entry is a little larger | T10 with chip recipients |
 | U12 | That `update` on 0.6.0 skips pre-releases relies on GitHub's "latest release" rule | Check with the first release candidate |
 | U13 | v3 has had no council review | A council pass on v3, if you want one |
+| U14 | The alternatives in 2.3 (`libcrux-ml-kem`, `aws-lc-rs`, `fips203`), their versions, and the release date of the `age` crate come from a research pass, not from pages I read | Read each project's page before quoting them in the README |
 
 ## 11. What changed against each of your notes
 
