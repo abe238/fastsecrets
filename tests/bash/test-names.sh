@@ -99,14 +99,35 @@ no "bash run: a variable of ours that cannot be removed is an error" test "$r" =
 no "and the command did not run" test -e "$T/ran-ab"
 has "and it says why" "$out" "could not be removed"
 # The check asks perl. On a machine with no perl an unmasked run still works: a PATH that
-# holds everything this one does except perl (links made by the test's own perl).
+# holds everything this one does except perl (links made by the test's own perl; readdir,
+# not glob, which would split a folder name that holds a space).
 mkdir "$T/noperl"
-perl -e 'my $to = shift; for my $d (split /:/, $ENV{PATH}) { for my $f (glob("$d/*")) {
-  my ($b) = $f =~ m{([^/]+)$}; next if $b eq "perl" or -e "$to/$b" or -l "$to/$b"; symlink $f, "$to/$b" } }' "$T/noperl"
+perl -e 'my $to = shift; for my $d (split /:/, $ENV{PATH}) { opendir(my $h, $d) or next;
+  for my $b (sort readdir $h) { next if $b eq "." or $b eq ".." or $b eq "perl" or -e "$to/$b" or -l "$to/$b";
+  symlink "$d/$b", "$to/$b" } }' "$T/noperl"
 no "the PATH for this case has no perl" env PATH="$T/noperl" /bin/sh -c 'command -v perl'
-out="$(PATH="$T/noperl" "$FS" run --no-mask ALPHA -- /usr/bin/env 2>/dev/null)"; r=$?
+# Valid names of ours (FASTSECRETS_DIR and the rest, set by lib.sh, plus an internal one)
+# are removed and the command runs.
+out="$(PATH="$T/noperl" _FASTSECRETS_X=1 "$FS" run --no-mask ALPHA -- /usr/bin/env 2>/dev/null)"; r=$?
 eq "bash run --no-mask with no perl: exit code" "$r" "0"
 has "bash run --no-mask with no perl: the command got the secret" "$out" "ALPHA=alpha-value-1"
+ours="$(printf '%s\n' "$out" | sed -n 's/^\(_\{0,1\}FASTSECRETS_[A-Za-z0-9_]*\)=.*/\1/p' | sort | tr '\n' ' ')"
+eq "bash run --no-mask with no perl: none of this tool's variables reach the command" "$ours" ""
+# With no perl, env and awk look instead: a name this bash may not list (bash 5 does not;
+# 3.2 lists it and its unset fails) still stops the run.
+rm -f "$T/ran-ab"
+out="$(PATH="$T/noperl" env 'FASTSECRETS_A.B=1' "$FS" run --no-mask ALPHA -- /usr/bin/touch "$T/ran-ab" 2>&1)"; r=$?
+no "bash run with no perl: a variable of ours that cannot be removed is an error" test "$r" = 0
+no "and the command did not run" test -e "$T/ran-ab"
+has "and it says why" "$out" "could not be removed"
+# The stated limit, pinned as a decision: the look reads lines, so another program's value
+# with a line that starts with FASTSECRETS_ also stops the run.
+rm -f "$T/ran-ml"
+out="$(PATH="$T/noperl" OTHER_TOOL_NOTE="first line
+FASTSECRETS_LOOKALIKE=x" "$FS" run --no-mask ALPHA -- /usr/bin/touch "$T/ran-ml" 2>&1)"; r=$?
+no "bash run with no perl: a value with a line that looks like ours is refused" test "$r" = 0
+no "and the command did not run" test -e "$T/ran-ml"
+has "and it says why" "$out" "could not be removed"
 
 # ---- keychain item names (plan D8) ----
 # A stand-in `security` that keeps items as files in $KC_DIR (named by service) and logs

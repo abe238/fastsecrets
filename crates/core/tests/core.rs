@@ -343,7 +343,8 @@ fn recipients_file() {
         ("repeated", format!("{a}\n{b}\n\n{a}\n"), "line 4: the same recipient as line 1", a),
         ("repeated chip", format!("{chip}\n{chip}\n"), "line 2: the same recipient as line 1", chip.as_str()),
         ("upper case repeat", format!("{a}\n{}\n", a.to_uppercase()), "line 2:", a),
-        ("damaged", format!("{}x\n", &a[..a.len() - 1]), "line 1: not a valid", a),
+        // A last character that differs from the one there: about one key in 32 ends in x.
+        ("damaged", format!("{}{}\n", &a[..a.len() - 1], if a.ends_with('x') { "q" } else { "x" }), "line 1: not a valid", a),
         ("a secret key pasted", format!("{a}\n{secret_line}\n"), "line 2:", secret_line.as_str()),
         // The classic tag recipient of the age crate's own tests (public test data).
         ("old chip key", "age1tag1qt8lw0ual6avlwmwatk888yqnmdamm7xfd0wak53ut6elz5c4swx2yqdj4e\n".into(), "line 1:", "age1tag1qt8lw0ual6avlwmwatk888"),
