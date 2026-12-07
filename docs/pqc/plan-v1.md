@@ -1,9 +1,9 @@
 # fastsecrets: full post-quantum plan (draft v1, for adversarial review)
 
 Date: 2026-12-06. Author: Claude (Fable 5.2). Status: draft for review by the astra-agy-council, then
-consolidation, then Abe's annotation. Nothing is built yet.
+consolidation, then the owner's annotation. Nothing is built yet.
 
-## 0. Decisions already made by Abe (not up for review, but attack their consequences)
+## 0. Decisions already made by the owner (not up for review, but attack their consequences)
 
 - fastsecrets moves fully to post-quantum (PQ) now. No staged dual-mode period for new stores.
 - On Macs the default for new stores becomes a **software PQ key** (age `age1pq1...`, hybrid
@@ -52,7 +52,7 @@ consolidation, then Abe's annotation. Nothing is built yet.
 | macOS | `age1pq1` software key | see the two options below |
 | Recovery (all) | `age1pq1` software key | passphrase-locked age file (scrypt), as today |
 
-macOS at-rest options. Abe chose software PQ keys; the open question for review is how the file is held:
+macOS at-rest options. The owner chose software PQ keys; the open question for review is how the file is held:
 
 - **M-plain (what "option C" literally says).** `$AGE_KEY` is a plain `AGE-SECRET-KEY-PQ-1...` file,
   mode 600. Simple, identical to Linux, works on every Mac including Intel and pre-26 macOS.
@@ -71,7 +71,7 @@ macOS at-rest options. Abe chose software PQ keys; the open question for review 
     use today's key. No worse than today, and in memory the PQ key is exposed for the read's duration.
   - Fallback to M-plain when there is no enclave (Intel without T2, VMs, CI) or with `--file`.
 - Not proposed: a PQ Secure Enclave recipient (`age1tagpq1`). It keeps the no-copy property end to end
-  but needs macOS 26+, CryptoKit (Swift) in the native reader, and Abe ruled it out for now. Leave room
+  but needs macOS 26+, CryptoKit (Swift) in the native reader, and the owner ruled it out for now. Leave room
   for it as a later key kind.
 
 Reviewers: attack M-sealed versus M-plain. Is the sealed file worth its complexity? Does the in-memory
@@ -100,7 +100,7 @@ PQ key or the local classic wrap undermine the claim "post-quantum"? What should
 
 - Minimum for writes in a `pq` store: age 1.3.0 (first with `age1pq1`). Recommended and tested default:
   latest (1.4.0 today). The installer and `verify` say so; `fastsecrets update` does not touch age.
-- Abe's Macs currently pin age 1.3.2 for the sibling `secrets` tool. Because every key in a `pq`
+- The owner's Macs currently pin age 1.3.2 for the sibling `secrets` tool. Because every key in a `pq`
   fastsecrets store is native `age1pq1`, no plugin and no `p256tagv2` skew is involved, so fastsecrets
   works on 1.3.2 and 1.4.0 alike. Reviewers: is "works with 1.3.x, recommends latest" right, or should
   1.0.0 require 1.4.0? Or should fastsecrets stop depending on an installed age at all (3.6)?
@@ -229,5 +229,5 @@ Reviewers: is DPAPI wrapping sound? What is missed? Is WSL-only an acceptable 0.
 
 One consolidated plan a build agent can execute: decisions on the open questions with reasons, an
 ordered work breakdown per release (0.7.0 to 1.0.0) with acceptance tests, the migration runbook for
-Abe's own fastsecrets store (three Macs and a Linux server), and a short list of questions only Abe
+the owner's own fastsecrets store (three Macs and a Linux server), and a short list of questions only the owner
 can answer.
