@@ -113,9 +113,9 @@ hands it to the command with masking on. The shell is recognized by its environm
 variables: a guardrail against a mistake, never a security boundary.
 
 environment (empty means unset):
-  SECRETS_DIR        default $HOME/.config/fastsecrets
-  AGE_KEY            default $HOME/.config/age/key.txt
-  SECRETS_STATE_DIR  default ${XDG_STATE_HOME:-$HOME/.local/state}/fastsecrets
+  FASTSECRETS_DIR        default $HOME/.fastsecrets/store
+  FASTSECRETS_KEY        default $HOME/.fastsecrets/key.txt
+  FASTSECRETS_STATE_DIR  default $HOME/.fastsecrets/state
 ";
 
 pub struct Config {
@@ -125,19 +125,16 @@ pub struct Config {
 }
 
 impl Config {
-    /// Bash `${VAR:-default}` for every variable.
+    /// Bash `${VAR:-default}` for every variable. Only fastsecrets' own names are read:
+    /// 1.0.0 shares nothing with the `secrets` CLI or a 0.x store (plan D5), so the names
+    /// and default folders 0.x used have no effect here.
     pub fn from_env() -> Config {
         let home = std::env::var_os("HOME").unwrap_or_default().into_vec();
         let with_home = |suffix: &str| PathBuf::from(OsString::from_vec([home.as_slice(), suffix.as_bytes()].concat()));
-        let state_base = env_nonempty("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| with_home("/.local/state"));
         Config {
-            secrets_dir: env_nonempty("SECRETS_DIR").map(PathBuf::from).unwrap_or_else(|| with_home("/.config/fastsecrets")),
-            age_key: env_nonempty("AGE_KEY").map(PathBuf::from).unwrap_or_else(|| with_home("/.config/age/key.txt")),
-            state_dir: env_nonempty("SECRETS_STATE_DIR").map(PathBuf::from).unwrap_or_else(|| {
-                let mut p = state_base.into_os_string();
-                p.push("/fastsecrets");
-                PathBuf::from(p)
-            }),
+            secrets_dir: env_nonempty("FASTSECRETS_DIR").map(PathBuf::from).unwrap_or_else(|| with_home("/.fastsecrets/store")),
+            age_key: env_nonempty("FASTSECRETS_KEY").map(PathBuf::from).unwrap_or_else(|| with_home("/.fastsecrets/key.txt")),
+            state_dir: env_nonempty("FASTSECRETS_STATE_DIR").map(PathBuf::from).unwrap_or_else(|| with_home("/.fastsecrets/state")),
         }
     }
 }
@@ -457,7 +454,7 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     let cfg = Config::from_env();
     trace::mark("args, hygiene, config");
 
-    // Any readable non-directory, as `age -i` takes it: a pipe (AGE_KEY=/dev/stdin) is valid, not only a regular file.
+    // Any readable non-directory, as `age -i` takes it: a pipe (FASTSECRETS_KEY=/dev/stdin) is valid, not only a regular file.
     if !std::fs::metadata(&cfg.age_key).is_ok_and(|m| !m.is_dir()) {
         return Err(fail_all(cmd, names, &format!("no age identity at {}", cfg.age_key.display())));
     }
@@ -600,7 +597,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         let written = !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed) && fd1.write_all(&out).is_ok();
         trace::mark("value written");
         if written {
-            let op = env_nonempty("_SECRETS_AUDIT_OP").map(|v| v.into_vec()).unwrap_or_else(|| b"get".to_vec());
+            let op = env_nonempty("_FASTSECRETS_AUDIT_OP").map(|v| v.into_vec()).unwrap_or_else(|| b"get".to_vec());
             audit::access(&read.cfg.state_dir, &op, &names);
             trace::mark("access log appended");
             0

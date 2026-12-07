@@ -9,18 +9,19 @@ mk_store
 # ---- the guard: a store that is not the real one must never reach the login keychain ----
 # A separate one-secret store with a name no real secret has, and a private state dir
 # (so nothing real could be pruned), in case the guard itself is what is broken.
-item="SECRETS_GUARD_TEST_$$"
-_cleanup_hooks="security delete-generic-password -a \"\$USER\" -s $item >/dev/null 2>&1"
+# Items carry the service name fastsecrets:NAME (plan D8).
+item="FASTSECRETS_GUARD_TEST_$$"
+_cleanup_hooks="security delete-generic-password -a \"\$USER\" -s fastsecrets:$item >/dev/null 2>&1"
 mkdir -p "$T/g/store" "$T/g/recipients"
 printf '# me\n%s\n' "$ME" >"$T/g/recipients/all.txt"
 printf '%s=guard-value\n' "$item" | age -R "$T/g/recipients/all.txt" -o "$T/g/store/all.env.age"
-out="$(SECRETS_DIR="$T/g" SECRETS_STATE_DIR="$T/g-state" SECRETS_BACKEND=keychain "$FS" load --no-pull 2>&1)"; r=$?
+out="$(FASTSECRETS_DIR="$T/g" FASTSECRETS_STATE_DIR="$T/g-state" FASTSECRETS_BACKEND=keychain "$FS" load --no-pull 2>&1)"; r=$?
 eq "loading a sandbox store into the login keychain is refused" "$r" "1"
 has "and it says why" "$out" "refusing to load"
-no "nothing reached the login keychain" security find-generic-password -a "$USER" -s "$item"
+no "nothing reached the login keychain" security find-generic-password -a "$USER" -s "fastsecrets:$item"
 
 mk_keychain
-kc_has() { security find-generic-password -a "$USER" -s "$1" "$SECRETS_KEYCHAIN"; }
+kc_has() { security find-generic-password -a "$USER" -s "fastsecrets:$1" "$FASTSECRETS_KEYCHAIN"; }
 
 out="$(S load --no-pull 2>&1)"
 has "load fills the keychain" "$out" "loaded 3 secrets"
@@ -35,8 +36,11 @@ has "a second load rewrites nothing" "$out" "0 written, 3 unchanged"
 printf 'alpha-2' | S set ALPHA --scope all >/dev/null 2>&1
 eq "an edit refreshes this machine's keychain at once" "$(S get ALPHA)" "alpha-2"
 printf 'keep' | S set KEEP --scope mac >/dev/null 2>&1   # a scope may not be emptied
+# Another tool's item under the bare name (the `secrets` CLI's naming), in the same keychain.
+security add-generic-password -A -a "$USER" -s GAMMA -w "another-tools-item" "$FASTSECRETS_KEYCHAIN"
 yes "rm" S rm GAMMA --yes
 no "a removed secret is pruned from the keychain" kc_has GAMMA
+yes "the prune touched only fastsecrets: items" security find-generic-password -a "$USER" -s GAMMA "$FASTSECRETS_KEYCHAIN"
 rc "and get no longer finds it" 1 S get GAMMA
 
 # Values that break naive quoting, through `security -i` and back.
@@ -65,7 +69,7 @@ no "a value is never an argument to security" grep -qF 'argv-canary-value-77' "$
 printf 'argv-canary-nön-ascii "q" \\b' | PATH="$T/rec:$PATH" "$FS" set CANARY2 --scope mac >/dev/null 2>&1
 no "nor a non-ASCII value with quotes and backslashes" grep -qF 'argv-canary-n' "$T/argv.log"
 eq "which still round-trips" "$(S get CANARY2)" 'argv-canary-nön-ascii "q" \b'
-yes "the wrapper would have seen a value passed as an argument" grep -q 'add-generic-password' <(PATH="$T/rec:$PATH" security add-generic-password -A -a "$USER" -s WRAPCHECK -w wrap-check-value "$SECRETS_KEYCHAIN" 2>&1; cat "$T/argv.log")
+yes "the wrapper would have seen a value passed as an argument" grep -q 'add-generic-password' <(PATH="$T/rec:$PATH" security add-generic-password -A -a "$USER" -s WRAPCHECK -w wrap-check-value "$FASTSECRETS_KEYCHAIN" 2>&1; cat "$T/argv.log")
 # Too long for one `security -i` line: kept out of the keychain, served from the store.
 big="argv-canary-long-$(head -c 4000 /dev/urandom | base64 | tr -d '\n' | head -c 4000)"
 printf '%s' "$big" | PATH="$T/rec:$PATH" "$FS" set BIG --scope mac >/dev/null 2>&1
@@ -78,8 +82,8 @@ yes "verify does not call it missing" S verify --offline
 # ---- an edit that could not refresh the keychain ----
 # The stale marker stands in for "the refresh failed" (over ssh the keychain is locked).
 printf 'fresh-in-store' | S set STALEME --scope mac >/dev/null 2>&1
-security delete-generic-password -a "$USER" -s STALEME "$SECRETS_KEYCHAIN" >/dev/null 2>&1
-security add-generic-password -A -a "$USER" -s STALEME -w "old-in-keychain" "$SECRETS_KEYCHAIN"
+security delete-generic-password -a "$USER" -s fastsecrets:STALEME "$FASTSECRETS_KEYCHAIN" >/dev/null 2>&1
+security add-generic-password -A -a "$USER" -s fastsecrets:STALEME -w "old-in-keychain" "$FASTSECRETS_KEYCHAIN"
 eq "normally the keychain answers" "$(S get STALEME)" "old-in-keychain"
 : >"$T/state/stale"
 eq "with the stale marker the store answers" "$(S get STALEME)" "fresh-in-store"
@@ -123,8 +127,8 @@ has "verify notes it could not check the keychain" "$(PATH="$T/shim:$PATH" "$FS"
 
 # ---- verify compares the keychain with the store ----
 has "verify sees the keychain matches" "$(S verify --offline 2>&1)" "match the store"
-security delete-generic-password -a "$USER" -s ALPHA "$SECRETS_KEYCHAIN" >/dev/null 2>&1
-security add-generic-password -A -a "$USER" -s ALPHA -w "an-old-value" "$SECRETS_KEYCHAIN"
+security delete-generic-password -a "$USER" -s fastsecrets:ALPHA "$FASTSECRETS_KEYCHAIN" >/dev/null 2>&1
+security add-generic-password -A -a "$USER" -s fastsecrets:ALPHA -w "an-old-value" "$FASTSECRETS_KEYCHAIN"
 out="$(S verify --offline 2>&1)"; r=$?
 eq "verify fails on a stale keychain value" "$r" "1"
 has "and names the problem" "$out" "hold a different value"

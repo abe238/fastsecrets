@@ -4,7 +4,7 @@
 #
 # Made here, on a machine with age and the repo: a post-quantum key, a dummy store (the same
 # scopes differential.sh uses), and expected.tsv holding, per case, the exit code and the
-# sha256 of stdout as given by the bash oracle (SECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get; one
+# sha256 of stdout as given by the bash oracle (FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get; one
 # call per name for multi-name cases). DUMMY VALUES ONLY; the key protects nothing real.
 #
 # On the Linux box:   OUTDIR/run.sh /path/to/fastsecrets [N]
@@ -81,8 +81,8 @@ no-readable-scope secrets-none 1 SFT_FOUND_A
 missing-store secrets-missing 1 SFT_FOUND_A'
 
 oracle() {  # STORE NAME -> stdout, exit code
-  env -i HOME="$WORK" PATH="$TOOLPATH" SECRETS_BACKEND=age SECRETS_DIR="$OUT/$1" \
-    AGE_KEY="$OUT/key.txt" SECRETS_STATE_DIR="$WORK/state" "$ORACLE" "$2" 2>/dev/null
+  env -i HOME="$WORK" PATH="$TOOLPATH" FASTSECRETS_BACKEND=age FASTSECRETS_DIR="$OUT/$1" \
+    FASTSECRETS_KEY="$OUT/key.txt" FASTSECRETS_STATE_DIR="$WORK/state" "$ORACLE" "$2" 2>/dev/null
 }
 
 : >"$OUT/expected.tsv"
@@ -135,7 +135,7 @@ pass=0; fail=0
 while IFS="$(printf '\t')" read -r id store rc want names; do
   # shellcheck disable=SC2086 # names are space-separated words by construction
   set -- $names
-  env SECRETS_DIR="$here/$store" AGE_KEY="$here/key.txt" SECRETS_STATE_DIR="$tmp/state" \
+  env FASTSECRETS_DIR="$here/$store" FASTSECRETS_KEY="$here/key.txt" FASTSECRETS_STATE_DIR="$tmp/state" \
     "$BIN" get "$@" >"$tmp/out" 2>"$tmp/err"; got=$?
   gs="$(sha "$tmp/out")"
   if [ "$got" = "$rc" ] && [ "$gs" = "$want" ]; then pass=$((pass+1)); echo "PASS  $id"

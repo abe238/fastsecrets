@@ -6,7 +6,7 @@ Nothing here is done yet. The repository is local and private until every box is
 
 - The repository is public, at `github.com/abe238/fastsecrets`, with a fresh history.
 - License: Apache-2.0 only (`LICENSE-APACHE`; `NOTICE` keeps the third-party credits).
-- Default backend is `age`; the macOS keychain copy is opt-in with `SECRETS_BACKEND=keychain`.
+- Default backend is `age`; the macOS keychain copy is opt-in with `FASTSECRETS_BACKEND=keychain`.
 - First public version: 0.4.0.
 - The Homebrew formula is pushed to the tap by the owner session, not by a token in this
   repository. The release workflow needs no secret and attaches `fastsecrets.rb` to the release.

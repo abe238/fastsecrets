@@ -4,14 +4,18 @@
 # SANDBOX ONLY. Nothing in this suite reads or writes the real store, the real key, the
 # real state dir or the macOS keychain, and nothing snapshots them either:
 #   - HOME itself is moved into a fresh temp dir, so a path a test forgets to name still
-#     resolves inside it; SECRETS_DIR, AGE_KEY and the state dir are set inside it too;
+#     resolves inside it; FASTSECRETS_DIR, FASTSECRETS_KEY and the state dir are set inside it too;
 #   - the backend is 'age', so no read or write goes to a keychain;
 #   - launchctl, crontab, security, osascript, pbcopy, pbpaste and sudo are replaced on
 #     PATH by stubs that fail, so a path that would reach the login session, the
 #     keychain, the clipboard or root cannot (the one absolute path, /usr/bin/dscl in
 #     'export', sits behind a terminal check that no test passes);
 #   - the tests that need the real keychain search list, the real clipboard or the
-#     Secure Enclave chip are skipped unless FASTSECRETS_TEST_SYSTEM=1.
+#     Secure Enclave chip are skipped unless FASTSECRETS_TEST_SYSTEM=1;
+#   - traps (plan T9): a made-up 0.x store, key and state sit at the old default folders
+#     under this HOME and at trap folders that every old variable name points to. 1.0.0
+#     never reads an old name or opens an old folder, so finish() fails the test file
+#     unless every trap is byte for byte as it was made.
 # The bash scripts are tested directly through a stand-in dispatcher ($FS) that does
 # what the fastsecrets binary does for a non-native command: exec the sibling script.
 # The binary's own hand-off is tested by `cargo test` (tests/frontdoor.rs).
@@ -23,15 +27,58 @@ TEST_NAME="$(basename "$0" .sh)"
 
 T="$(mktemp -d)"
 export HOME="$T/home"; mkdir -p "$HOME"
-unset SECRETS_DIR AGE_KEY SECRETS_STATE_DIR XDG_STATE_HOME XDG_CONFIG_HOME GIT_CONFIG_GLOBAL \
-      SECRETS_KEYCHAIN SECRETS_ALLOW_KEYCHAIN SECRETS_AGENT EDITOR VISUAL
+unset FASTSECRETS_DIR FASTSECRETS_KEY FASTSECRETS_STATE_DIR XDG_CONFIG_HOME GIT_CONFIG_GLOBAL \
+      FASTSECRETS_KEYCHAIN FASTSECRETS_ALLOW_KEYCHAIN EDITOR VISUAL
 # A test must behave the same whether a person or an agent runs it.
-unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT AI_AGENT CODEX_THREAD_ID CODEX_SHELL CODEX_SANDBOX \
-      CODEX_CI GEMINI_CLI CURSOR_AGENT OPENCODE
-export SECRETS_BACKEND=age
-export SECRETS_DIR="$HOME/.config/fastsecrets" AGE_KEY="$HOME/.config/age/key.txt" SECRETS_STATE_DIR="$T/state"
-export SECRETS_PASTEBOARD="fastsecrets-test-$$" SECRETS_COPY_SECONDS=2 SECRETS_LOCK_WAIT=30
+unset FASTSECRETS_AGENT SECRETS_AGENT CLAUDECODE CLAUDE_CODE_ENTRYPOINT AI_AGENT CODEX_THREAD_ID \
+      CODEX_SHELL CODEX_SANDBOX CODEX_CI GEMINI_CLI CURSOR_AGENT OPENCODE
+export FASTSECRETS_BACKEND=age
+export FASTSECRETS_DIR="$HOME/.fastsecrets/store" FASTSECRETS_KEY="$HOME/.fastsecrets/key.txt" FASTSECRETS_STATE_DIR="$T/state"
+export FASTSECRETS_PASTEBOARD="fastsecrets-test-$$" FASTSECRETS_COPY_SECONDS=2 FASTSECRETS_LOCK_WAIT=30
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
+# ---- traps (plan T9) -------------------------------------------------------------
+# Every name 0.x read points at a trap folder, or holds a value that would change the
+# outcome if it were read (a backend that does not exist, a lock said to be held, ...).
+# SECRETS_AGENT is not here: 1.0.0 reads it on purpose, as an agent marker (plan D6).
+TRAP="$T/trap"
+export SECRETS_DIR="$TRAP/old-store" AGE_KEY="$TRAP/old-key.txt" SECRETS_STATE_DIR="$TRAP/old-state" \
+       XDG_STATE_HOME="$TRAP/xdg-state" SECRETS_BACKEND="$TRAP/not-a-backend" SECRETS_KEYCHAIN="$TRAP/old.keychain-db" \
+       SECRETS_ALLOW_KEYCHAIN=1 SECRETS_PASTEBOARD="$TRAP/pasteboard" SECRETS_COPY_SECONDS=1 SECRETS_LOCK_WAIT=1 \
+       SECRETS_FAST_TRACE=1 _SECRETS_AUDIT_OP=trap-op _SECRETS_LOCK_HELD=1 _SECRETS_RUN_MASKED=1 \
+       _SECRETS_KEEP_EXPIRED=1 _SECRETS_KIND=trap _SECRETS_OP=trap-op
+# A made-up 0.x store, key and state, at the old default folders and at the traps.
+for d in "$HOME/.config/fastsecrets" "$TRAP/old-store"; do
+  mkdir -p "$d/store" "$d/recipients"
+  printf 'made-up decoy, not age\n' >"$d/store/all.env.age"
+  printf '# decoy\nage1decoy\n' >"$d/recipients/all.txt"
+done
+for f in "$HOME/.config/age/key.txt" "$TRAP/old-key.txt"; do
+  mkdir -p "$(dirname "$f")"; printf '# decoy key, protects nothing\nAGE-SECRET-KEY-DECOY\n' >"$f"
+done
+for d in "$HOME/.local/state/fastsecrets" "$TRAP/old-state" "$TRAP/xdg-state/fastsecrets"; do
+  mkdir -p "$d"
+  printf '2020-01-01T00:00:00Z\tget\tDECOY_FROM_0X\t-\t1:decoy\t/decoy\n' >"$d/access.log"
+  printf 'fastsecrets-index 2\ndecoy\n' >"$d/fast-index"
+done
+# Every trap folder and file: path, mode, size, modification time and a file's sha256. A
+# folder's modification time changes when anything is added to it or removed from it.
+_trap_snapshot() {
+  perl -MDigest::SHA -MTime::HiRes=lstat -e '
+    sub walk { my ($p) = @_; my @s = lstat($p) or do { print "$p missing\n"; return };
+      my $sum = -f _ ? Digest::SHA->new(256)->addfile($p)->hexdigest : "";
+      printf "%s %o %d %.6f %s\n", $p, $s[2], $s[7], $s[9], $sum;
+      if (-d _) { opendir(my $h, $p) or die; walk("$p/$_") for sort grep { !/^\.\.?$/ } readdir $h } }
+    walk($_) for @ARGV' "$TRAP" "$_trap_home/.config" "$_trap_home/.local"
+}
+_trap_home="$HOME"  # fixed here: a test may move HOME later
+_traps_at_start="$(_trap_snapshot)"
+_check_traps() {
+  local now; now="$(_trap_snapshot)"
+  if [ "$now" = "$_traps_at_start" ]; then pass
+  else fail "an old variable or an old default folder was used (plan T9): $(diff <(printf '%s\n' "$_traps_at_start") <(printf '%s\n' "$now") | head -5)"; fi
+}
+
 # A person's Terminal is a UTF-8 locale; launchd and cron are C. Run in the UTF-8 one,
 # where bash matches character ranges by collation and the bugs were.
 unset LC_ALL LC_COLLATE LC_CTYPE
@@ -90,15 +137,16 @@ hasnt() { case "$2" in *"$3"*) fail "$1: '$3' should not appear" ;; *) pass ;; e
 S() { "$FS" "$@"; }
 # The store lock is a kernel lock on a file. lock_busy: is someone holding it right now?
 # hold_lock SECONDS: hold it, as a running edit would.
-lock_busy() { ! perl -e 'use Fcntl ":flock"; open(my $f, ">>", $ARGV[0]) or exit 0; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)' "$SECRETS_DIR/.edit.lock"; }
-hold_lock() { exec perl -e 'use Fcntl ":flock"; open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; sleep $ARGV[1]' "$SECRETS_DIR/.edit.lock" "$1"; }
+lock_busy() { ! perl -e 'use Fcntl ":flock"; open(my $f, ">>", $ARGV[0]) or exit 0; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)' "$FASTSECRETS_DIR/.edit.lock"; }
+hold_lock() { exec perl -e 'use Fcntl ":flock"; open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; sleep $ARGV[1]' "$FASTSECRETS_DIR/.edit.lock" "$1"; }
 # E EDITOR SCOPE: an interactive edit, on a pseudo-terminal as a person would run it.
 E() { local ed="$1"; shift; python3 -I "$TESTS/pty.py" -- env EDITOR="$ed" "$FS" edit "$@"; }
 
 _cleanup_hooks=""
 finish() {
   eval "$_cleanup_hooks"
-  [ -n "${SECRETS_KEYCHAIN:-}" ] && security delete-keychain "$SECRETS_KEYCHAIN" >/dev/null 2>&1
+  _check_traps
+  [ -n "${FASTSECRETS_KEYCHAIN:-}" ] && security delete-keychain "$FASTSECRETS_KEYCHAIN" >/dev/null 2>&1
   rm -rf "${T:?}"
   echo "$TEST_NAME: $PASS passed, $FAIL failed"
   [ "$FAIL" = 0 ]
@@ -108,38 +156,38 @@ trap 'rm -rf "${T:?}"' EXIT
 # A store with two scopes, a bare "origin", and a key for a second machine:
 #   all  -> this machine + the server      mac -> this machine only
 mk_store() {
-  mkdir -p "$HOME/.config/age" "$SECRETS_DIR/store" "$SECRETS_DIR/recipients"
-  chmod 700 "$HOME/.config/age"
-  age-keygen -o "$AGE_KEY" 2>/dev/null
+  mkdir -p "$HOME/.fastsecrets" "$FASTSECRETS_DIR/store" "$FASTSECRETS_DIR/recipients"
+  chmod 700 "$HOME/.fastsecrets"
+  age-keygen -o "$FASTSECRETS_KEY" 2>/dev/null
   age-keygen -o "$T/server.key" 2>/dev/null
-  ME="$(age-keygen -y "$AGE_KEY")"; SERVER="$(age-keygen -y "$T/server.key")"
-  printf '# me\n%s\n# server\n%s\n' "$ME" "$SERVER" >"$SECRETS_DIR/recipients/all.txt"
-  printf '# me\n%s\n' "$ME" >"$SECRETS_DIR/recipients/mac.txt"
-  printf 'ALPHA=alpha-value-1\nBETA=beta value with spaces\n' | age -R "$SECRETS_DIR/recipients/all.txt" -o "$SECRETS_DIR/store/all.env.age"
-  printf 'GAMMA=gamma-value-3\n' | age -R "$SECRETS_DIR/recipients/mac.txt" -o "$SECRETS_DIR/store/mac.env.age"
-  printf '.edit.lock\n' >"$SECRETS_DIR/.gitignore"
-  git -C "$SECRETS_DIR" init -q
-  git -C "$SECRETS_DIR" add .
-  git -C "$SECRETS_DIR" commit -qm init
+  ME="$(age-keygen -y "$FASTSECRETS_KEY")"; SERVER="$(age-keygen -y "$T/server.key")"
+  printf '# me\n%s\n# server\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/all.txt"
+  printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/mac.txt"
+  printf 'ALPHA=alpha-value-1\nBETA=beta value with spaces\n' | age -R "$FASTSECRETS_DIR/recipients/all.txt" -o "$FASTSECRETS_DIR/store/all.env.age"
+  printf 'GAMMA=gamma-value-3\n' | age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age"
+  printf '.edit.lock\n' >"$FASTSECRETS_DIR/.gitignore"
+  git -C "$FASTSECRETS_DIR" init -q
+  git -C "$FASTSECRETS_DIR" add .
+  git -C "$FASTSECRETS_DIR" commit -qm init
   git init -q --bare "$T/origin.git"
-  git -C "$SECRETS_DIR" remote add origin "$T/origin.git"
-  git -C "$SECRETS_DIR" push -q -u origin main 2>/dev/null
+  git -C "$FASTSECRETS_DIR" remote add origin "$T/origin.git"
+  git -C "$FASTSECRETS_DIR" push -q -u origin main 2>/dev/null
 }
 
 # Run a command as the second machine: its own clone, key and state.
-mk_server() { git clone -q "$T/origin.git" "$T/server/.config/fastsecrets" 2>/dev/null; }
-as_server() { SECRETS_DIR="$T/server/.config/fastsecrets" AGE_KEY="$T/server.key" SECRETS_STATE_DIR="$T/server-state" "$@"; }
+mk_server() { git clone -q "$T/origin.git" "$T/server/.fastsecrets/store" 2>/dev/null; }
+as_server() { FASTSECRETS_DIR="$T/server/.fastsecrets/store" FASTSECRETS_KEY="$T/server.key" FASTSECRETS_STATE_DIR="$T/server-state" "$@"; }
 
 # What is in a scope, decrypted with this machine's key.
-plain() { age -d -i "$AGE_KEY" "$SECRETS_DIR/store/$1.${2:-env}.age"; }
+plain() { age -d -i "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/store/$1.${2:-env}.age"; }
 
 # A throwaway keychain file, so the real `security` code paths run without touching the
 # login keychain. macOS only.
 mk_keychain() {
-  export SECRETS_KEYCHAIN="$T/test.keychain-db" SECRETS_BACKEND=keychain
-  security create-keychain -p test "$SECRETS_KEYCHAIN"
-  security set-keychain-settings "$SECRETS_KEYCHAIN"
-  security unlock-keychain -p test "$SECRETS_KEYCHAIN"
+  export FASTSECRETS_KEYCHAIN="$T/test.keychain-db" FASTSECRETS_BACKEND=keychain
+  security create-keychain -p test "$FASTSECRETS_KEYCHAIN"
+  security set-keychain-settings "$FASTSECRETS_KEYCHAIN"
+  security unlock-keychain -p test "$FASTSECRETS_KEYCHAIN"
 }
 
 # Drive a command through a pseudo-terminal, answering each prompt that ends in a colon.

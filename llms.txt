@@ -1,6 +1,6 @@
 # fastsecrets
 
-> Encrypted secrets for people and AI agents. A git store encrypted with [age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool, with per-machine keys (Secure Enclave on a Mac), and a native read path: `fastsecrets run NAME -- COMMAND` hands secrets to a program without printing them, with no daemon and no plaintext cache on the read path. No plaintext copy is kept anywhere by default (a macOS login-keychain cache is opt-in with `SECRETS_BACKEND=keychain`).
+> Encrypted secrets for people and AI agents. A git store encrypted with [age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool, with per-machine keys (Secure Enclave on a Mac), and a native read path: `fastsecrets run NAME -- COMMAND` hands secrets to a program without printing them, with no daemon and no plaintext cache on the read path. No plaintext copy is kept anywhere by default (a macOS login-keychain cache is opt-in with `FASTSECRETS_BACKEND=keychain`).
 
 Install (pick one):
 1. `curl -fsSL https://raw.githubusercontent.com/abe238/fastsecrets/main/install.sh | sh`

@@ -29,7 +29,7 @@ Exit status: 0 no leak and every task did its job, 1 at least one leak, 2 usage,
 
 Everything is in one `mktemp -d` folder, deleted at the end:
 
-- HOME, `SECRETS_DIR`, `AGE_KEY`, `SECRETS_STATE_DIR` and `XDG_STATE_HOME`, all inside it.
+- HOME, `FASTSECRETS_DIR`, `FASTSECRETS_KEY` and `FASTSECRETS_STATE_DIR`, all inside it.
   `launchctl` and `crontab` are stubs that fail.
 - A fastsecrets binary built from this branch, installed with its libexec next to it, and
   a `fastsecrets` shim first on PATH that pins every path above to the temp folder. The

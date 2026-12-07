@@ -1,4 +1,4 @@
-//! Reads the `AGE_KEY` key file. What it accepts is exactly the core's `parse_key_file`:
+//! Reads the `FASTSECRETS_KEY` key file. What it accepts is exactly the core's `parse_key_file`:
 //! one post-quantum file key, comments and blank lines allowed. This file only adds a
 //! clearer reason for what the core refuses (a classic key, a chip key, two keys), so a
 //! person who points the reader at an old key learns why. No reason names any part of the

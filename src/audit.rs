@@ -32,21 +32,28 @@ fn cut8(v: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The variables that mark an AI agent's shell, in the order `_agent_shell` in
+/// libexec/fastsecrets/_fastsecrets-lib lists them (a unit test keeps the two equal).
+/// SECRETS_AGENT is the `secrets` CLI's opt-in; it is only read, as one more marker, and
+/// never set or removed (plan D6).
+pub const AGENT_MARKERS: &[&str] = &[
+    "FASTSECRETS_AGENT",
+    "SECRETS_AGENT",
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "AI_AGENT",
+    "CODEX_THREAD_ID",
+    "CODEX_SHELL",
+    "CODEX_SANDBOX",
+    "CODEX_CI",
+    "GEMINI_CLI",
+    "CURSOR_AGENT",
+    "OPENCODE",
+];
+
 /// `_agent_shell` in libexec/fastsecrets/_fastsecrets-lib: true inside an AI agent's shell.
 pub fn agent_shell() -> bool {
-    any_set(&[
-        "SECRETS_AGENT",
-        "CLAUDECODE",
-        "CLAUDE_CODE_ENTRYPOINT",
-        "AI_AGENT",
-        "CODEX_THREAD_ID",
-        "CODEX_SHELL",
-        "CODEX_SANDBOX",
-        "CODEX_CI",
-        "GEMINI_CLI",
-        "CURSOR_AGENT",
-        "OPENCODE",
-    ])
+    any_set(AGENT_MARKERS)
 }
 
 /// `_agent_tag`, exactly.
@@ -101,9 +108,14 @@ pub fn logical_cwd() -> Vec<u8> {
     std::env::current_dir().map(|p| p.into_os_string().into_vec()).unwrap_or_default()
 }
 
-/// The state dir, created 0700 if missing.
+/// The state dir as a real folder, created 0700 if missing (its missing parents too, such
+/// as `~/.fastsecrets`). A symbolic link at the state dir itself is never followed: a link
+/// planted there must not send the access log or the index somewhere else. `mkdir` never
+/// follows a link at the last component, and the check after it catches a link that
+/// appeared in between. `_private_dir` in the bash library applies the same rule.
 pub fn ensure_dir(dir: &Path) -> bool {
-    dir.is_dir() || DirBuilder::new().recursive(true).mode(0o700).create(dir).is_ok()
+    let real_dir = |d: &Path| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir());
+    real_dir(dir) || (DirBuilder::new().recursive(true).mode(0o700).create(dir).is_ok() && real_dir(dir))
 }
 
 fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
@@ -166,6 +178,39 @@ mod tests {
         assert_eq!(cut8(b"0123456789"), b"01234567");
         assert_eq!(cut8(b"abc"), b"abc");
         assert_eq!(cut8(b"0123456789\nxy\n\n"), b"01234567\nxy");
+    }
+
+    /// The bash side decides agent mode for every helper command, this side for `get` and
+    /// `run`: one list on one side only would mask on one path and not the other.
+    #[test]
+    fn agent_markers_match_the_bash_list() {
+        let lib = include_str!("../libexec/fastsecrets/_fastsecrets-lib");
+        let start = lib.find("_agent_shell() {").expect("_agent_shell in the bash library");
+        let line = lib[start..].lines().nth(1).unwrap();
+        let bash: Vec<&str> =
+            line.split("${").skip(1).map(|v| v.split(":-").next().unwrap()).collect();
+        assert_eq!(bash, AGENT_MARKERS, "{line}");
+    }
+
+    /// Plan 5.1 rule 5: the state dir and a missing `~/.fastsecrets` above it are made 0700,
+    /// and a link at the state dir is refused, not followed.
+    #[test]
+    fn state_dir_is_private_and_never_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = crate::testutil::TempDir::new("ensure-dir");
+        let state = t.path().join(".fastsecrets/state");
+        assert!(ensure_dir(&state));
+        for d in [&state, &t.path().join(".fastsecrets")] {
+            assert_eq!(std::fs::metadata(d).unwrap().permissions().mode() & 0o777, 0o700, "{}", d.display());
+        }
+        let elsewhere = t.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        let link = t.path().join(".fastsecrets/linked");
+        std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+        assert!(!ensure_dir(&link));
+        access(&link, b"get", &[b"NAME".to_vec()]);
+        fast(&link, "slow read", 1.0, &[b"NAME".to_vec()]);
+        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "a log was written through the link");
     }
 
     #[test]

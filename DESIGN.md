@@ -9,8 +9,8 @@ never touches the macOS keychain, git, or the store files (read only).
 Targets: Mac p50 < 10 ms, Linux server p50 and p99 < 5 ms. Gate definition in section 7.
 
 ## 0. Hard rules for anyone building or testing this
-- Never read the real store (`~/.config/fastsecrets/store`), real identity (`~/.config/age/key.txt`), real state
-  dir (`~/.local/state/fastsecrets`) or the keychain. Tests build their own temp store, temp keys, temp state dir.
+- Never read the real store (`~/.fastsecrets/store/store`), real identity (`~/.fastsecrets/key.txt`), real state
+  dir (`~/.fastsecrets/state`) or the keychain. Tests build their own temp store, temp keys, temp state dir.
 - Never print a secret value, a private key or an ECDH result. Fixtures use dummy values only.
 - Tests write only to temp dirs. Do not commit, push, or install anything.
 - Temporary Secure Enclave keys for tests: `age-plugin-se keygen --access-control none --recipient-type tag -o $TMP/k.txt`
@@ -37,14 +37,14 @@ Targets: Mac p50 < 10 ms, Linux server p50 and p99 < 5 ms. Gate definition in se
 
 ## 2. Parity with `libexec/fastsecrets/fastsecrets-get` `_from_store` (the bash store path is the oracle)
 Environment, with EMPTY treated as UNSET (bash `${VAR:-default}`):
-`SECRETS_DIR` (default `$HOME/.config/fastsecrets`), `AGE_KEY` (default `$HOME/.config/age/key.txt`),
-state dir = `SECRETS_STATE_DIR` or `$XDG_STATE_HOME/fastsecrets` or `$HOME/.local/state/fastsecrets`.
-`SECRETS_BACKEND` is ignored (documented difference: this tool always reads the store).
+`FASTSECRETS_DIR` (default `$HOME/.fastsecrets/store`), `FASTSECRETS_KEY` (default `$HOME/.fastsecrets/key.txt`),
+state dir = `FASTSECRETS_STATE_DIR` or `$HOME/.fastsecrets/state`.
+`FASTSECRETS_BACKEND` is ignored (documented difference: this tool always reads the store).
 - NAME: non-empty, bytes in `[A-Za-z0-9_]`, first byte not a digit. Else exit 2.
-- Scopes: entries of `$SECRETS_DIR/store/` whose name ends in `.env.age` and does NOT start with `.`,
+- Scopes: entries of `$FASTSECRETS_DIR/store/` whose name ends in `.env.age` and does NOT start with `.`,
   byte-sorted (bash glob order in the C locale). None at all: exit 1.
 - Read each scope file ONCE into memory; hash and decrypt the same bytes.
-- Decrypt each scope with the identities in `AGE_KEY` (all non-comment, non-empty lines). A scope with no
+- Decrypt each scope with the identities in `FASTSECRETS_KEY` (all non-comment, non-empty lines). A scope with no
   stanza for our identities is "not ours": skipped. If no scope is readable: exit 1.
 - Plaintext is raw bytes. Split on `\n` only (keep `\r`). No UTF-8 requirement anywhere.
 - Match: the FIRST line whose bytes start with `NAME=`; value = rest of that line. Bash captures values via
@@ -63,7 +63,7 @@ state dir = `SECRETS_STATE_DIR` or `$XDG_STATE_HOME/fastsecrets` or `$HOME/.loca
 - Empty value after NUL removal: exit 1.
 - Access log, best effort (failure never fails a read): for each successfully printed name append one line
   to `$STATE_DIR/access.log`: `UTC-time \t op \t name \t agent-tag \t PPID:parent-basename \t cwd \n`,
-  time `%Y-%m-%dT%H:%M:%SZ`, op = `$_SECRETS_AUDIT_OP` or `get`, control characters replaced by `?`,
+  time `%Y-%m-%dT%H:%M:%SZ`, op = `$_FASTSECRETS_AUDIT_OP` or `get`, control characters replaced by `?`,
   agent tag exactly as `_agent_tag` in `libexec/fastsecrets/_fastsecrets-lib`. Rotate to `access.log.1` when > 1 MiB.
   The reader never reads or writes access-log seals (`audit-seals/` in the store): bash commands that
   hold the store lock add them (`set`, `rm`, `login`, `purge` in the commit they push; `load` after a pull
@@ -166,7 +166,7 @@ planted earlier on PATH could have read the ciphertext and returned anything. No
   MAC or payload, a malformed recognized stanza): unreadable, skipped, exactly as bash skips a scope
   `age -d` fails on. Other scopes still answer. Such a store is never cached in the index.
 - `SECRETS_FAST_AGE=/absolute/path/to/age` (empty means unset) turns the first three cases into a
-  delegation: `SECRETS_FAST_AGE -d -i "$AGE_KEY"`, ciphertext on stdin, stdout captured in memory. It
+  delegation: `SECRETS_FAST_AGE -d -i "$FASTSECRETS_KEY"`, ciphertext on stdin, stdout captured in memory. It
   must be an absolute path to an executable regular file; anything else fails closed. PATH is never
   searched. The child runs with `PATH` set to the directory of that binary and nothing else, so age
   finds a plugin (`age-plugin-se`) only when it sits next to it (Homebrew: both in `/opt/homebrew/bin`).
@@ -185,7 +185,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   recorded a scope with only `p256tagv2` or `piv-p256` stanzas for us as "not ours") is never trusted.
   Written via a unique temp file
   (`fast-index.tmp.<pid>.<random>`, O_CREAT|O_EXCL|O_NOFOLLOW, 0600) then `rename`.
-- Header binds: canonical `SECRETS_DIR`, SHA-256 of the `AGE_KEY` bytes, and the byte-sorted list of
+- Header binds: canonical `FASTSECRETS_DIR`, SHA-256 of the `FASTSECRETS_KEY` bytes, and the byte-sorted list of
   `(scope filename, SHA-256 of its ciphertext)` pairs. Body: per readable scope, the de-duplicated set of
   names that have a `NAME=` line (empty values included). No values, no expiry data.
 - Warm read: hash the identity and every scope file; header must match exactly. Then:
@@ -235,7 +235,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
    truncated multi-chunk payloads, v1/v2 relabeling. A seeded mutation test (4000 rounds by default)
    asserts no panic and that a changed file never yields plaintext.
 2. Differential sandbox test (`tests/harness/differential.sh`): temp HOME, temp store, temp keys, temp state
-   dirs for each tool. Oracle: `SECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get NAME` (multi-name oracle = one bash
+   dirs for each tool. Oracle: `FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get NAME` (multi-name oracle = one bash
    call per name). Compare exit code AND stdout bytes (sha256) separately. Cases: found; not found;
    invalid names; duplicate across scopes incl. empty-valued duplicate; two `NAME=` lines in one scope;
    expired / not expired / non-numeric then numeric expiry / indented expiry; empty value; value with `=`,
@@ -245,7 +245,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
    one missing. On macOS run the whole matrix twice: X25519 key and a temporary Secure Enclave key
    (the second needs FASTSECRETS_TEST_SYSTEM=1). Sandbox only: nothing outside the temp dir is read.
 3. Your own store, read-only, on your own machines: every name, exit code and sha256 equal between
-   `SECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get` and `fastsecrets get`, both with temp state dirs.
+   `FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get` and `fastsecrets get`, both with temp state dirs.
 4. Timing (`tests/harness/bench.sh`), n >= 300 per case, p50/p95/p99/max and load average reported:
    - GATE Mac: warm index, one name, fresh process each call: p50 < 10 ms.
    - GATE Linux server: one name: p50 and p99 < 5 ms.
@@ -283,7 +283,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 - Unmasked (the default outside an agent shell): this process becomes COMMAND with `execve`. No parent that
   held a value stays alive; the pid COMMAND runs under is the pid that was started.
   - Environment: the caller's, plus the requested variables (the last SPEC for a variable wins), minus
-    `AGE_KEY` and every `SECRETS_*` / `_SECRETS_*` variable (a requested `SECRETS_X` stays). `SECRETS_AGENT`
+    every `FASTSECRETS_*` / `_FASTSECRETS_*` variable (a requested `FASTSECRETS_X` stays). `FASTSECRETS_AGENT`
     is kept: it is the caller's "an agent reads this output" flag and a nested call must still mask.
     `--keep-env` keeps them all. Consequence to know: with the store or key location overridden, a COMMAND
     that calls `fastsecrets` itself falls back to the default locations unless `--keep-env` is given.
@@ -329,10 +329,10 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   starts, and the value waits in the pipe until somebody reads it: COMMAND should read N and close it
   first. The "does not fit" message does not state the value's length.
 - Masking is off unless `--mask` is given or an agent variable is set. A tool wrapper that starts this
-  command with a clean environment must pass `--mask` or `SECRETS_AGENT=1`.
+  command with a clean environment must pass `--mask` or `FASTSECRETS_AGENT=1`.
 - Run-only names (section 2) run as any other name, masked. In an agent shell `--no-mask` with a run-only
   name is refused after the read and before anything starts: exit 1, one line per such name. The bash
-  `fastsecrets-run` decides masking before its reads and passes `_SECRETS_RUN_MASKED=1` to its own
+  `fastsecrets-run` decides masking before its reads and passes `_FASTSECRETS_RUN_MASKED=1` to its own
   `fastsecrets-get` calls (never to COMMAND), which then serve a run-only name; `--copy` never does.
 - Differences from `libexec/fastsecrets/fastsecrets-run`: always reads the store (no keychain); a website
   login SPEC (`VAR=login:SITE`) hands the whole command to `fastsecrets-run` (section 9); masking is streaming and
@@ -376,5 +376,5 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 - Tests: `tests/frontdoor.rs` (a copied binary in a temp prefix with stand-in scripts: arguments, a
   symlinked binary, a missing folder with a decoy on PATH, unknown names, SIGPIPE, `setup-libexec`, and
   `init`, `set`, `get`, `run` and a login `run` on a fresh temp HOME with a software key, and the
-  destructive commands refused with `SECRETS_AGENT=1` or `CLAUDECODE=1` while `set` still works, except
+  destructive commands refused with `FASTSECRETS_AGENT=1` or `CLAUDECODE=1` while `set` still works, except
   after a machine was removed from the recipients list).

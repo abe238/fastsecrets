@@ -36,7 +36,7 @@ for c in security launchctl crontab osascript pbcopy pbpaste sudo; do
   printf '#!/bin/sh\nexit 1\n' >"$W/stubs/$c"; chmod +x "$W/stubs/$c"
 done
 printf '[user]\n\tname = fastsecrets test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n' >"$W/gitconfig"
-E=(env -i HOME="$W/home" PATH="$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" TMPDIR="$W" SECRETS_BACKEND=age
+E=(env -i HOME="$W/home" PATH="$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" TMPDIR="$W" FASTSECRETS_BACKEND=age
    GIT_CONFIG_GLOBAL="$W/gitconfig" GIT_CONFIG_NOSYSTEM=1)
 SH="sh"; command -v dash >/dev/null 2>&1 && SH="$(command -v dash)"
 

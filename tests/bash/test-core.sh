@@ -52,11 +52,11 @@ eq "a 6000 character value survives" "$(S get LONG)" "$long"
 
 # ---- duplicate across scopes ----
 plain mac >"$T/m"; printf 'ALPHA=shadow\n' >>"$T/m"
-age -R "$SECRETS_DIR/recipients/mac.txt" -o "$SECRETS_DIR/store/mac.env.age" "$T/m"
+age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
 no "a name in two scopes is refused by get" S get ALPHA
 has "and get says why" "$(S get ALPHA 2>&1)" "more than one readable scope"
 no "and refused by load" S load --no-pull
-git -C "$SECRETS_DIR" checkout -q store/mac.env.age
+git -C "$FASTSECRETS_DIR" checkout -q store/mac.env.age
 
 # ---- rm ----
 yes "rm finds the scope" S rm DELTA --yes
@@ -97,13 +97,13 @@ chmod +x "$T"/ed-*
 out="$(EDITOR="$T/ed-add" "$FS" edit all 2>&1 </dev/null)"; r=$?
 eq "an editor with no terminal is refused" "$r" "1"
 has "and says what to use instead" "$out" "fastsecrets set NAME"
-out="$(SECRETS_AGENT=1 pty -- env EDITOR="$T/ed-add" "$FS" edit all 2>&1)"; r=$?
+out="$(FASTSECRETS_AGENT=1 pty -- env EDITOR="$T/ed-add" "$FS" edit all 2>&1)"; r=$?
 eq "an editor in an agent's shell is refused" "$r" "1"
 no "and neither changed anything" S get EDITED
 yes "edit through an editor" E "$T/ed-add" all
 eq "the edit landed" "$(S get EDITED)" "by-editor"
 yes "an edit that changes nothing exits 0" E "$T/ed-noop" all
-before="$(shasum "$SECRETS_DIR/store/all.env.age")"
+before="$(shasum "$FASTSECRETS_DIR/store/all.env.age")"
 no "a line that is not KEY=value is refused" E "$T/ed-bad" all
 # A line that fails is often a value pasted where a name should be. Never quote it.
 printf '#!/bin/bash\necho "sk-live-PASTED-BY-MISTAKE-123" >>"$1"\n' >"$T/ed-paste"; chmod +x "$T/ed-paste"
@@ -122,26 +122,26 @@ out="$(printf 'x' | S set ALPHA --scope mac 2>&1)"; r=$?
 eq "a name that already lives in another scope is refused" "$r" "1"
 has "and says where it is" "$out" "already exists in the 'all' scope"
 eq "the original is untouched" "$(S get ALPHA)" "alpha-NEW"
-eq "a refused edit leaves the ciphertext untouched" "$(shasum "$SECRETS_DIR/store/all.env.age")" "$before"
+eq "a refused edit leaves the ciphertext untouched" "$(shasum "$FASTSECRETS_DIR/store/all.env.age")" "$before"
 rc "an unknown option is a usage error" 2 S edit --nope
 no "a scope with no recipients file is refused" S edit nosuch
-eq "nothing is left beside the store" "$(find "$SECRETS_DIR/store" -type f ! -name '*.age' | wc -l | tr -d ' ')" "0"
+eq "nothing is left beside the store" "$(find "$FASTSECRETS_DIR/store" -type f ! -name '*.age' | wc -l | tr -d ' ')" "0"
 no "the lock is released" lock_busy
-yes "everything was committed" test -z "$(git -C "$SECRETS_DIR" status --porcelain)"
-yes "and pushed" test "$(git -C "$SECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
+yes "everything was committed" test -z "$(git -C "$FASTSECRETS_DIR" status --porcelain)"
+yes "and pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
 
 # ---- reencrypt after a recipients change ----
 age-keygen -o "$T/third.key" 2>/dev/null
-printf '# third\n%s\n' "$(age-keygen -y "$T/third.key")" >>"$SECRETS_DIR/recipients/all.txt"
+printf '# third\n%s\n' "$(age-keygen -y "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/all.txt"
 no "a recipients change with no re-encrypt is refused, not ignored" E "$T/ed-noop" all
-no "the new key cannot read yet" age -d -i "$T/third.key" "$SECRETS_DIR/store/all.env.age"
+no "the new key cannot read yet" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "re-encrypt" S edit --reencrypt all
-yes "the new key can read after the re-encrypt" age -d -i "$T/third.key" "$SECRETS_DIR/store/all.env.age"
+yes "the new key can read after the re-encrypt" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 eq "the content is unchanged by a re-encrypt" "$(S get ALPHA)" "alpha-NEW"
 # Removing this machine from a scope must be refused: it would lock itself out.
-grep -v "$ME" "$SECRETS_DIR/recipients/mac.txt" >"$T/r"; printf '# other\n%s\n' "$SERVER" >>"$T/r"; cp "$T/r" "$SECRETS_DIR/recipients/mac.txt"
+grep -v "$ME" "$FASTSECRETS_DIR/recipients/mac.txt" >"$T/r"; printf '# other\n%s\n' "$SERVER" >>"$T/r"; cp "$T/r" "$FASTSECRETS_DIR/recipients/mac.txt"
 no "encrypting yourself out of a scope is refused" S edit --reencrypt mac
-git -C "$SECRETS_DIR" checkout -q recipients/mac.txt
+git -C "$FASTSECRETS_DIR" checkout -q recipients/mac.txt
 
 # ---- load (the store-only path) ----
 out="$(S load 2>&1)"
@@ -166,31 +166,31 @@ no "the server does not see a new secret before it syncs" as_server "$FS" get SY
 as_server "$FS" load >/dev/null 2>&1
 eq "the server sees it after 'fastsecrets load'" "$(as_server "$FS" get SYNCED)" "from-main-machine"
 # An edit on the server reaches this machine too.
-yes "the server can edit the scope it reads" bash -c "printf 'from-server' | SECRETS_DIR='$T/server/.config/fastsecrets' AGE_KEY='$T/server.key' SECRETS_STATE_DIR='$T/server-state' '$FS' set SRV --scope all"
+yes "the server can edit the scope it reads" bash -c "printf 'from-server' | FASTSECRETS_DIR='$T/server/.fastsecrets/store' FASTSECRETS_KEY='$T/server.key' FASTSECRETS_STATE_DIR='$T/server-state' '$FS' set SRV --scope all"
 S load >/dev/null 2>&1
 eq "this machine sees the server's edit" "$(S get SRV)" "from-server"
 
 # ---- a machine that can pull but not push ----
-git -C "$T/server/.config/fastsecrets" remote set-url --push origin "$T/no-such-remote.git"
-head_before="$(git -C "$T/server/.config/fastsecrets" rev-parse HEAD)"
+git -C "$T/server/.fastsecrets/store" remote set-url --push origin "$T/no-such-remote.git"
+head_before="$(git -C "$T/server/.fastsecrets/store" rev-parse HEAD)"
 out="$(printf 'x' | as_server "$FS" set RO --scope all 2>&1)"; r=$?
 eq "an edit on a read-only machine is refused" "$r" "1"
 has "and it says why" "$out" "cannot push"
-eq "and it committed nothing" "$(git -C "$T/server/.config/fastsecrets" rev-parse HEAD)" "$head_before"
-yes "and it left the checkout clean" test -z "$(git -C "$T/server/.config/fastsecrets" status --porcelain)"
+eq "and it committed nothing" "$(git -C "$T/server/.fastsecrets/store" rev-parse HEAD)" "$head_before"
+yes "and it left the checkout clean" test -z "$(git -C "$T/server/.fastsecrets/store" status --porcelain)"
 yes "so the read-only machine can still sync" as_server "$FS" load
 
 # ---- an edit is all or nothing ----
-state() { git -C "$SECRETS_DIR" rev-parse HEAD; git -C "$SECRETS_DIR" status --porcelain; shasum "$SECRETS_DIR"/store/*; }
+state() { git -C "$FASTSECRETS_DIR" rev-parse HEAD; git -C "$FASTSECRETS_DIR" status --porcelain; shasum "$FASTSECRETS_DIR"/store/*; }
 before="$(state)"
 # The commit is refused (a hook says no; a new machine with no git identity does the same).
-printf '#!/bin/sh\nexit 1\n' >"$SECRETS_DIR/.git/hooks/commit-msg"; chmod +x "$SECRETS_DIR/.git/hooks/commit-msg"
+printf '#!/bin/sh\nexit 1\n' >"$FASTSECRETS_DIR/.git/hooks/commit-msg"; chmod +x "$FASTSECRETS_DIR/.git/hooks/commit-msg"
 out="$(printf 'v' | S set NOCOMMIT --scope mac 2>&1)"; r=$?
 eq "a refused commit fails the edit" "$r" "1"
 has "and says it was undone" "$out" "undone"
 eq "and leaves the store exactly as it was" "$(state)" "$before"
 no "the value is not served" S get NOCOMMIT
-rm -f "$SECRETS_DIR/.git/hooks/commit-msg"
+rm -f "$FASTSECRETS_DIR/.git/hooks/commit-msg"
 # The push is refused after the preflight passed (the remote moved, or dropped).
 printf '#!/bin/sh\nexit 1\n' >"$T/origin.git/hooks/pre-receive"; chmod +x "$T/origin.git/hooks/pre-receive"
 out="$(printf 'v' | S set NOPUSH --scope mac 2>&1)"; r=$?
@@ -200,11 +200,11 @@ eq "and leaves no local commit and no change" "$(state)" "$before"
 no "the value is not served" S get NOPUSH
 out="$(printf 'pw' | S login set first.example --user u 2>&1)"; r=$?
 eq "a refused push of a brand new file fails too" "$r" "1"
-no "and the new file is not left behind" test -e "$SECRETS_DIR/store/mac.logins.age"
+no "and the new file is not left behind" test -e "$FASTSECRETS_DIR/store/mac.logins.age"
 eq "still exactly as it was" "$(state)" "$before"
 rm -f "$T/origin.git/hooks/pre-receive"
 yes "and the next edit works" bash -c "printf 'v' | '$FS' set AFTERUNDO --scope mac"
-yes "in step with the remote again" test "$(git -C "$SECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
+yes "in step with the remote again" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
 
 # ---- a signal in the middle of an edit ----
 printf '#!/bin/bash\nsleep 30\n' >"$T/ed-slow"; chmod +x "$T/ed-slow"
@@ -226,16 +226,16 @@ eq "and changes nothing" "$(state)" "$before"
 # The pre-push hook stalls the push; TERM arrives in the middle. The edit must finish
 # publishing (or undo), never stop half way.
 # (The hook also runs for the dry-run preflight; it stalls on its second call, the real push.)
-printf '#!/bin/sh\nif [ -e "%s/preflight-done" ]; then touch "%s/pushing"; sleep 3; else touch "%s/preflight-done"; fi\n' "$T" "$T" "$T" >"$SECRETS_DIR/.git/hooks/pre-push"
-chmod +x "$SECRETS_DIR/.git/hooks/pre-push"
+printf '#!/bin/sh\nif [ -e "%s/preflight-done" ]; then touch "%s/pushing"; sleep 3; else touch "%s/preflight-done"; fi\n' "$T" "$T" "$T" >"$FASTSECRETS_DIR/.git/hooks/pre-push"
+chmod +x "$FASTSECRETS_DIR/.git/hooks/pre-push"
 ( printf 'v' | S set MIDPUSH --scope mac >/dev/null 2>&1 ) & e=$!
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$T/pushing" ] && break; sleep 0.5; done
 yes "the push was under way when the signal was sent" test -e "$T/pushing"
 pkill -TERM -f "$BIN/fastsecrets-edit mac" 2>/dev/null; wait "$e" 2>/dev/null
-rm -f "$SECRETS_DIR/.git/hooks/pre-push"
+rm -f "$FASTSECRETS_DIR/.git/hooks/pre-push"
 eq "a signal during the push does not stop it half way" "$(S get MIDPUSH 2>/dev/null)" "v"
-yes "local and remote agree afterwards" test "$(git -C "$SECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
-yes "and nothing is left uncommitted" test -z "$(git -C "$SECRETS_DIR" status --porcelain -- store recipients)"
+yes "local and remote agree afterwards" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
+yes "and nothing is left uncommitted" test -z "$(git -C "$FASTSECRETS_DIR" status --porcelain -- store recipients)"
 
 # ---- plaintext scratch left by a run that was killed outright ----
 base="${TMPDIR:-/tmp}"; [ "$(uname -s)" = "Linux" ] && [ -d /dev/shm ] && base=/dev/shm
@@ -256,28 +256,28 @@ eq "two concurrent edits both land" "$(plain mac | grep -c '^RACE_')" "2"
 hold_lock 60 & h=$!
 sleep 1
 yes "a held lock is seen as busy" lock_busy
-out="$(printf 'x' | SECRETS_LOCK_WAIT=2 "$FS" set BLOCKED --scope mac 2>&1)"; r=$?
+out="$(printf 'x' | FASTSECRETS_LOCK_WAIT=2 "$FS" set BLOCKED --scope mac 2>&1)"; r=$?
 eq "an edit waits for the lock and then gives up" "$r" "1"
 has "and says nothing changed" "$out" "nothing changed"
 no "it did not write" S get BLOCKED
-SECRETS_LOCK_WAIT=2 "$FS" load --no-pull >/dev/null 2>&1; r=$?
+FASTSECRETS_LOCK_WAIT=2 "$FS" load --no-pull >/dev/null 2>&1; r=$?
 eq "a load takes the same lock: it will not run beside an edit" "$r" "1"
 kill -9 "$h" 2>/dev/null; wait "$h" 2>/dev/null
 no "a holder killed outright leaves no lock behind" lock_busy
-yes "and the next edit runs at once" bash -c "printf 'ok' | SECRETS_LOCK_WAIT=2 '$FS' set AFTERLOCK --scope mac"
+yes "and the next edit runs at once" bash -c "printf 'ok' | FASTSECRETS_LOCK_WAIT=2 '$FS' set AFTERLOCK --scope mac"
 for i in 1 2 3 4 5 6; do ( printf 'v%s' "$i" | S set "MANY_$i" --scope mac >/dev/null 2>&1 ) & done; wait
 eq "six edits started together all land" "$(plain mac | grep -c '^MANY_')" "6"
-rm -f "$SECRETS_DIR/.edit.lock"; mkdir "$SECRETS_DIR/.edit.lock"
+rm -f "$FASTSECRETS_DIR/.edit.lock"; mkdir "$FASTSECRETS_DIR/.edit.lock"
 yes "a lock directory left by version 1 is cleared" bash -c "printf 'ok' | '$FS' set OLDLOCK --scope mac"
 # A scope this machine should read and cannot is fatal, not "someone else's".
-cp "$SECRETS_DIR/store/mac.env.age" "$T/mac.bak"; printf 'garbage' >"$SECRETS_DIR/store/mac.env.age"
+cp "$FASTSECRETS_DIR/store/mac.env.age" "$T/mac.bak"; printf 'garbage' >"$FASTSECRETS_DIR/store/mac.env.age"
 out="$(S load --no-pull 2>&1)"; r=$?
 eq "a corrupt scope stops the load" "$r" "1"
 has "and it says which" "$out" "scope mac should decrypt"
-cp "$T/mac.bak" "$SECRETS_DIR/store/mac.env.age"
-# The default backend is age on every OS: with SECRETS_BACKEND unset, load must not reach the
+cp "$T/mac.bak" "$FASTSECRETS_DIR/store/mac.env.age"
+# The default backend is age on every OS: with FASTSECRETS_BACKEND unset, load must not reach the
 # keychain (security is a failing stub in this sandbox, so a keychain attempt would fail the load).
-yes "with no backend set, load keeps nothing in the keychain" env -u SECRETS_BACKEND "$FS" load --no-pull
+yes "with no backend set, load keeps nothing in the keychain" env -u FASTSECRETS_BACKEND "$FS" load --no-pull
 
 # ---- the access log ----
 log="$(cat "$T/state/access.log")"
