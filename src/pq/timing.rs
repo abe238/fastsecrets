@@ -142,7 +142,7 @@ mod imp {
         const AT_HWCAP: c_ulong = 16;
         const HWCAP_DIT: c_ulong = 1 << 24;
         const HWCAP_SB: c_ulong = 1 << 29;
-        // SAFETY: getauxval takes any type and returns 0 for one it does not know.
+        // SAFETY: getauxval takes a plain integer and is handed no pointer of ours.
         let hw = unsafe { getauxval(AT_HWCAP) };
         Features { dit: hw & HWCAP_DIT != 0, sb: hw & HWCAP_SB != 0 }
     }
