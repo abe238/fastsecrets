@@ -83,15 +83,16 @@ sums() { (cd "$1" && sha "fastsecrets-$T.tar.gz" >SHA256SUMS); }
 # (and its VERSION file saying so), and a stand-in binary that reports VERSION: install.sh
 # reads the version in use from what the installed binary says. mkrel OUTDIR flat: the
 # helpers flat in libexec/fastsecrets/, the layout of the releases up to 0.6.x.
+# A third argument: the version the stand-in binary reports instead (a mismatched release).
 mkrel() {
-  local out="$1" v="$2" x="$W/repack" l
+  local out="$1" v="$2" x="$W/repack" l r="${3:-$2}"
   rm -rf "$x"; mkdir -p "$x" "$out"
   tar -xzf "$W/rel/fastsecrets-$T.tar.gz" -C "$x"
   l="$x/fastsecrets-$T/libexec/fastsecrets"
   if [ "$v" = flat ]; then mv "$l/$VER"/* "$l/"; rmdir "$l/$VER"
   else
     mv "$l/$VER" "$l/$v"; printf '%s\n' "$v" >"$l/$v/VERSION"
-    printf '#!/bin/sh\n[ "$1" = version ] && { echo "fastsecrets %s"; exit 0; }\nexit 1\n' "$v" >"$x/fastsecrets-$T/bin/fastsecrets"
+    printf '#!/bin/sh\n[ "$1" = version ] && { echo "fastsecrets %s"; exit 0; }\nexit 1\n' "$r" >"$x/fastsecrets-$T/bin/fastsecrets"
   fi
   (cd "$x" && tar -czf "$out/fastsecrets-$T.tar.gz" "fastsecrets-$T")
   sums "$out"; rm -rf "$x"
@@ -111,7 +112,7 @@ leftover() {
   tar -xzf "$W/rel-$2/fastsecrets-$T.tar.gz" -C "$x"
   mv "$x/fastsecrets-$T/libexec/fastsecrets/$2" "$1/libexec/fastsecrets/$2"; rm -rf "$x"
 }
-for v in 0.0.1 0.0.2 0.0.3 0.0.7 0.0.8 0.0.9; do mkrel "$W/rel-$v" "$v"; done
+for v in 0.0.1 0.0.2 0.0.3 0.0.5-rc.1 0.0.7 0.0.8 0.0.9; do mkrel "$W/rel-$v" "$v"; done
 
 P="$W/up"; L="$P/libexec/fastsecrets"
 # Made-up flat 0.x files and a folder that looks like a version but whose VERSION is not its
@@ -190,6 +191,57 @@ for kind in fails silent; do
   [ "$(folders "$D")" = "$VER " ] && ok || bad "(d) $kind: folders: $(folders "$D")"
   echo "install-local: ran (d) an old binary that $kind: folders now $(folders "$D")"
 done
+
+# A release whose binary reports another version than its helper folder: refused before
+# anything is written; the prefix stays exactly as it was.
+snap() { (cd "$1" && find . | sort | while read -r f; do if [ -f "$f" ]; then printf '%s %s %s\n' "$(ls -ld "$f" | cut -c1-10)" "$f" "$(sha "$f" | cut -d' ' -f1)"; else printf '%s %s\n' "$(ls -ld "$f" | cut -c1-10)" "$f"; fi; done); }
+mkrel "$W/rel-mismatch" 0.0.4 9.9.9
+M="$W/mism"; inst "$W/rel-0.0.2" "$M" 2>/dev/null || bad "mismatch: test setup: install of 0.0.2"
+before="$(snap "$M")"
+if inst "$W/rel-mismatch" "$M" 2>"$W/mism.err"; then bad "a binary of another version than its folder was installed"; else ok; fi
+grep -q "reports version '9.9.9' but its helper folder is 0.0.4; nothing installed" "$W/mism.err" && ok || bad "mismatch: another reason: $(tail -1 "$W/mism.err")"
+[ "$before" = "$(snap "$M")" ] && ok || bad "mismatch: the prefix changed"
+echo "install-local: ran a release whose binary reports 9.9.9 in folder 0.0.4: refused, prefix unchanged"
+
+# package.sh refuses a binary that reports another version than libexec/fastsecrets/VERSION.
+printf '#!/bin/sh\necho "fastsecrets 9.9.9"\n' >"$W/wrong-bin"; chmod 755 "$W/wrong-bin"
+if "$R/scripts/package.sh" "$T" "$W/wrong-bin" "$W/rel-wrong" 2>"$W/pkg.err" >/dev/null; then bad "package.sh packed a binary of another version"; else ok; fi
+grep -q "reports version '9.9.9' but libexec/fastsecrets/VERSION is $VER" "$W/pkg.err" && ok || bad "package.sh: another reason: $(cat "$W/pkg.err")"
+[ ! -e "$W/rel-wrong/fastsecrets-$T.tar.gz" ] && ok || bad "package.sh left a tarball"
+echo "install-local: ran package.sh with a binary that reports 9.9.9: refused"
+
+# A release-candidate name (a dash and letters): installed over another version, then replaced.
+Q="$W/rc"
+inst "$W/rel-0.0.2" "$Q" 2>/dev/null && inst "$W/rel-0.0.5-rc.1" "$Q" 2>"$W/rc.err" && ok || bad "rc: install of 0.0.5-rc.1: $(tail -1 "$W/rc.err")"
+[ "$(folders "$Q")" = "0.0.2 0.0.5-rc.1 " ] && ok || bad "rc: folders: $(folders "$Q")"
+inst "$W/rel" "$Q" 2>"$W/rc.err" && ok || bad "rc: install of $VER over 0.0.5-rc.1: $(tail -1 "$W/rc.err")"
+[ "$(folders "$Q")" = "0.0.5-rc.1 $VER " ] && ok || bad "rc: after $VER, folders: $(folders "$Q")"
+echo "install-local: ran a release candidate 0.0.5-rc.1 over 0.0.2, then $VER: folders now $(folders "$Q")"
+
+# Two installs at once: a stand-in mv does our binary's rename, then plays another installer
+# that switches to 0.0.3 at once. Ours must not exit 0, and no folder in play may go.
+REAL_MV="$(command -v mv)"; mkdir -p "$W/race"
+cat >"$W/race/mv" <<X
+#!/bin/sh
+"$REAL_MV" "\$@" || exit \$?
+for a in "\$@"; do last="\$a"; done
+if [ "\$last" = "$W/both/bin/fastsecrets" ] && [ ! -e "$W/race.done" ]; then
+  : >"$W/race.done"
+  printf '#!/bin/sh\\necho "fastsecrets 0.0.3"\\n' >"$W/both/bin/other" && chmod 755 "$W/both/bin/other"
+  "$REAL_MV" -f "$W/both/bin/other" "$W/both/bin/fastsecrets"
+  mkdir -p "$W/race-x" && tar -xzf "$W/rel-0.0.3/fastsecrets-$T.tar.gz" -C "$W/race-x"
+  "$REAL_MV" "$W/race-x/fastsecrets-$T/libexec/fastsecrets/0.0.3" "$W/both/libexec/fastsecrets/0.0.3"
+fi
+X
+chmod 755 "$W/race/mv"
+inst "$W/rel-0.0.1" "$W/both" 2>/dev/null && inst "$W/rel-0.0.2" "$W/both" 2>/dev/null || bad "race: test setup"
+if "${E[@]}" PATH="$W/race:$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$W/rel" "$SH" "$R/install.sh" --prefix "$W/both" 2>"$W/race.err"; then
+  bad "race: an install whose binary was replaced by another install exited 0"
+else ok; fi
+[ -e "$W/race.done" ] && ok || bad "race: the stand-in mv did not run"
+grep -q "another install or update ran in this prefix at the same time; run the install again" "$W/race.err" && ok || bad "race: another reason: $(tail -1 "$W/race.err")"
+[ "$(folders "$W/both")" = "0.0.2 0.0.3 $VER " ] && ok || bad "race: folders: $(folders "$W/both")"
+echo "install-local: ran two installs at once ($VER, then 0.0.3 right after our switch): exit nonzero, folders now $(folders "$W/both")"
 
 # An old-layout tarball (up to 0.6.x) installs flat, exactly as the installer of 0.6.0 does.
 mkrel "$W/rel-flat" flat

@@ -132,6 +132,16 @@ out="$(U "$K" 2>&1)"; r=$?
 eq "an upgrade that did not land: exit 1" "$r" "1"
 has "and says what the binary reports" "$out" "not 0.6.0"
 
+# No binary three levels up (a source checkout: there the "prefix" is the checkout's
+# parent): refused before any network call, so nothing can be installed next to it.
+X="$T/nobin/a/b/c"; mkdir -p "$X"; cp "$SRC"/* "$X/"
+: >"$LOG"
+out="$("$X/fastsecrets-update" 2>&1)"; r=$?
+eq "no binary at <prefix>/bin: exit 1" "$r" "1"
+has "and says why" "$out" "no fastsecrets binary at $(cd "$T/nobin" && pwd -P)/bin/fastsecrets; run update from an installed fastsecrets"
+eq "and calls nothing" "$(cat "$LOG")" ""
+echo "test-update: ran the updater with no binary three levels up: exit $r"
+
 has "help lists update" "$(S help 2>&1)" "update [--check]"
 yes "help update works" S help update
 finish

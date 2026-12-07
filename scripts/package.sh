@@ -22,6 +22,19 @@ esac
 case "$version" in
   */*|*' '*) echo "package: libexec/fastsecrets/VERSION is not a plain version: $version" >&2; exit 1 ;;
 esac
+# The binary runs only the helper folder of its own version: one of another version packs
+# a release whose helper commands all fail. A build for another system cannot be asked here.
+if v_out="$("$binary" version </dev/null 2>/dev/null)"; then
+  got=""
+  set -f
+  for w in $v_out; do got="$w"; done
+  set +f
+  [ "$got" = "$version" ] || { echo "package: $binary reports version '${got:-nothing}' but libexec/fastsecrets/VERSION is $version" >&2; exit 1; }
+else
+  # Any failure counts as "cannot run here": a shell may even try a foreign binary as a
+  # script. install.sh asks the binary again on the machine it is installed on.
+  echo "package: cannot run $binary on this machine (exit $?; a build for another system?): the check that it reports version $version was skipped" >&2
+fi
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/fastsecrets-pkg.XXXXXX")"

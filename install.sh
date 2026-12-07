@@ -119,6 +119,28 @@ if [ ! -f "$src/libexec/fastsecrets/VERSION" ]; then
   case "$v" in */*|*' '*) die "$asset has a version folder with a bad name: $v" ;; esac
 fi
 
+# ask_version FILE: the last word FILE prints for `version` when it is an executable file
+# that exits 0 and that word looks like a version (a digit first, no /); else nothing.
+# `version` is answered by the binary alone: no store, key or helper, and it writes nothing.
+ask_version() {
+  _a=""
+  if [ -f "$1" ] && [ -x "$1" ] && _o="$("$1" version </dev/null 2>/dev/null)"; then
+    set -f
+    for _w in $_o; do _a="$_w"; done
+    set +f
+  fi
+  case "$_a" in [0-9]*) ;; *) _a="" ;; esac
+  case "$_a" in */*) _a="" ;; esac
+  printf '%s' "$_a"
+}
+
+# The binary must be the version of its helper folder: it runs only that folder, so any
+# other version would leave every helper command broken. Checked before anything is written.
+if [ -n "$v" ]; then
+  got="$(ask_version "$src/bin/fastsecrets")"
+  [ "$got" = "$v" ] || die "the binary in $asset reports version '${got:-none, it did not run}' but its helper folder is $v; nothing installed"
+fi
+
 # ---- install ----
 # Each file goes to a temp name next to its target, then is renamed into place: a
 # running fastsecrets is never rewritten under it.
@@ -148,33 +170,36 @@ else
   # The version in use until now is the one the installed binary reports, asked before the
   # switch. A folder left by an install that stopped before its switch was never in use,
   # whatever its age, so the installer asks the binary and compares no file times.
-  # `version` is answered by the binary alone (no store, key or helper; it writes nothing).
   # No binary, one that does not run, or odd output: none is in use.
+  # As root the file already at bin/fastsecrets is not run: in a prefix another user can
+  # write to it is that user's file. None counts as in use then.
   old=""
-  if [ -f "$prefix/bin/fastsecrets" ] && [ -x "$prefix/bin/fastsecrets" ]; then
-    # A nonzero exit counts as "does not run", whatever it printed. The last word wins.
-    if out="$("$prefix/bin/fastsecrets" version </dev/null 2>/dev/null)"; then
-      set -f
-      for w in $out; do old="$w"; done
-      set +f
-    fi
-  fi
-  case "$old" in [0-9]*) ;; *) old="" ;; esac
-  case "$old" in */*|*' '*|*"$(printf '\t')"*) old="" ;; esac
+  [ "$(id -u)" = 0 ] || old="$(ask_version "$prefix/bin/fastsecrets")"
   # The switch: before this rename the old binary still runs its own helpers, after it the
   # new binary runs the new folder. An install that stops before it leaves the old one working.
   put "$src/bin/fastsecrets" "$prefix/bin/fastsecrets" 755
-  # Keep the new folder and the folder of the version in use until now, so a command of that
-  # version that is still running, an open edit for example, finishes with its own helpers.
-  # Remove the other version folders. Nothing else is ever removed: no flat 0.x file (a 0.x
-  # binary's version has no folder here), no folder that fails is_version_dir.
+  # Asked again: if another install switched the binary after ours, its folder stays too.
+  now=""
+  [ "$(id -u)" = 0 ] || now="$(ask_version "$prefix/bin/fastsecrets")"
+  # Keep the new folder, the folder of the version in use until now, and the one in use now,
+  # so a command of that version that is still running, an open edit for example, finishes
+  # with its own helpers. Remove the other version folders. Nothing else is ever removed: no
+  # flat 0.x file (a 0.x binary's version has no folder here), no folder that fails
+  # is_version_dir. If libexec/fastsecrets is itself a link, the folders it leads to are
+  # treated the same way: it is this prefix's versions folder.
   for d in "$lib"/*; do
     is_version_dir "$d" || continue
-    [ "$(basename "$d")" != "$v" ] && { [ -z "$old" ] || [ "$(basename "$d")" != "$old" ]; } || continue
+    n="$(basename "$d")"
+    [ "$n" != "$v" ] && [ "$n" != "${old:-/}" ] && [ "$n" != "${now:-/}" ] || continue
     # Not an install failure: the new version is in place and works. An old folder left
     # behind costs disk space, nothing else.
     if rm -rf "$d"; then say "removed the old helper scripts in $d"; else say "could not remove $d"; fi
   done
+  # Two installs in the same prefix at once can each remove the other's folder. Exit 0 must
+  # mean this version is in place and is what the binary runs.
+  if [ ! -f "$lib/$v/VERSION" ] || [ -L "$lib/$v/VERSION" ] || [ "$(ask_version "$prefix/bin/fastsecrets")" != "$v" ]; then
+    die "another install or update ran in this prefix at the same time; run the install again"
+  fi
 fi
 say "installed $("$prefix/bin/fastsecrets" version) to $prefix/bin/fastsecrets"
 

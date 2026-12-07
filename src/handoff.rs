@@ -240,7 +240,8 @@ fn version_folder_name(path: &Path) -> Option<String> {
 /// whose `VERSION` was written last: taken as the version in use until now, so a command of
 /// that version that is still running (an open `edit`) finishes with its own helpers. On
 /// equal times the greater name is kept. Nothing that is not a version folder is touched:
-/// not a flat 0.x file, not any other folder. Returns each removal tried.
+/// not a flat 0.x file, not any other folder. Returns each removal tried. If `root` is itself
+/// a link, the folders it leads to are treated the same way: it is this prefix's versions folder.
 ///
 /// install.sh chooses differently: it asks the installed binary its version before the
 /// switch. Here that is not possible, because after `cargo install` the old binary is
