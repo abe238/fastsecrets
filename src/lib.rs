@@ -54,6 +54,7 @@ pub mod audit;
 pub mod bech32;
 pub mod decrypt;
 pub mod handoff;
+mod hidden;
 pub mod index;
 pub mod keyfile;
 pub mod mask;
@@ -556,6 +557,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
         None | Some(b"-h" | b"--help") => return top_help(),
         // An option first is the native `get` with its options before the word `get`.
         Some(w) if w.starts_with(b"-") => {}
+        // The hidden operations for the bash helpers (plan 5.4). Any other word that starts
+        // with `_` gets the hand-off's "no such command".
+        Some(w) if w.starts_with(b"_") => return hidden::main(w, &args[2..]).unwrap_or_else(|| handoff::exec(w, &args[2..])),
         Some(w) => return handoff::exec(w, &args[2..]),
     }
     let (names, deadline_ms) = match parse_args(&args) {
