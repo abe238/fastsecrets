@@ -63,6 +63,17 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] gitleaks on tree and history, as above.
 - [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
       four targets, writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
+- [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
+      the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
+      as a GitHub pre-release and skips the Homebrew tap and crates.io. `releases/latest`
+      never points at a pre-release, so `fastsecrets update` and `install.sh` on machines in
+      use do not pick it up; install one on purpose with `install.sh --version vX.Y.Z-rc.N`.
+      After a candidate's run, check: `gh release view vX.Y.Z-rc.N --json isPrerelease` says
+      true, and `gh api repos/abe238/fastsecrets/releases/latest --jq .tag_name` still names
+      the last full release. Never turn a candidate's GitHub release into a full release by
+      hand, and never tick "Set as the latest release" on one: the 0.6.0 updater compares
+      versions without the `-rc.N` part, so the pre-release mark is the only thing that
+      keeps a candidate away from machines in use.
 - [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
       machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
       fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.
