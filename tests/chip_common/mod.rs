@@ -194,6 +194,15 @@ impl ChipBox {
         p
     }
 
+    /// Empties the store and the state, so each check starts from nothing.
+    pub fn reset(&self) {
+        for e in std::fs::read_dir(self.store()).unwrap() {
+            std::fs::remove_file(e.unwrap().path()).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(self.state());
+        self.clear_starts();
+    }
+
     pub fn scope(&self, name: &str, bytes: &[u8]) {
         std::fs::write(self.store().join(name), bytes).unwrap();
     }
@@ -257,6 +266,7 @@ pub const PLAIN: &[u8] = b"CHIP_DUMMY=made-up-value-1\nOTHER_DUMMY=made-up-value
 /// The round trip, warm and cold: get (cold, writes the index on a Mac), get (warm), get
 /// of two names, run, _decrypt. Every read starts the helper exactly once.
 pub fn round_trip(b: &ChipBox, key: &str, file: &[u8]) {
+    b.reset();
     b.scope("a.env.age", file);
     let _ = std::fs::remove_file(b.index());
     for what in ["cold", "warm"] {
@@ -292,6 +302,7 @@ pub fn round_trip(b: &ChipBox, key: &str, file: &[u8]) {
 /// time limit, the fixed line, nothing on stdout, no command run, no index written, no
 /// process left, the right number of starts; then the good helper reads again, cold.
 pub fn failing_helpers(b: &ChipBox, good: &Path, made: &Made) {
+    b.reset();
     let key = made.key_file();
     let file = encrypt_to(&[&made.recipient()], PLAIN, false);
     let marker = b.root.join("command-ran");
@@ -361,6 +372,7 @@ pub fn failing_helpers(b: &ChipBox, good: &Path, made: &Made) {
 /// The public-half check: a key file whose ML-KEM blob, or whose P-256 blob, belongs to
 /// another key ends with the "disagree" line, one start, no retry.
 pub fn public_halves_disagree(b: &ChipBox, good: &Path, made: &Made, other: &Made) {
+    b.reset();
     b.install(Helper::Good(good));
     b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
     for (what, key) in [("ML-KEM blob of another key", made.with_mlkem_of(other)), ("P-256 blob of another key", made.with_p256_of(other))] {
@@ -380,6 +392,7 @@ pub fn public_halves_disagree(b: &ChipBox, good: &Path, made: &Made, other: &Mad
 /// Plan 5.3 rule 2: a store with one refused file and good ones starts no helper, on the
 /// cold path and with an index in place (T3 for a chip key).
 pub fn refused_file_starts_no_helper(b: &ChipBox, good: &Path, made: &Made) {
+    b.reset();
     let key = made.key_file();
     b.install(Helper::Good(good));
     for n in ["a", "b", "c"] {
@@ -410,22 +423,14 @@ pub fn refused_file_starts_no_helper(b: &ChipBox, good: &Path, made: &Made) {
 /// tried). The first entries are made not to open by changing their bodies, and the
 /// header MAC is made again with the file key (found with the helper and the p256 crate).
 pub fn four_entries_one_start(b: &ChipBox, good: &Path, made: &Made, p256_scalar: Option<&[u8; 32]>) {
+    b.reset();
     let key = made.key_file();
     b.install(Helper::Good(good));
     let r = made.recipient();
     for (n, opens_at) in [(4usize, 3usize), (5, 4)] {
         let rs: Vec<&str> = std::iter::repeat_n(r.as_str(), n).collect();
         let file = encrypt_to(&rs, PLAIN, false);
-        let Some(fixed) = break_all_but(&file, opens_at, good, made, p256_scalar) else {
-            println!("four_entries_one_start: no software P-256 key (chip build): only the start count of the unchanged file is checked");
-            b.scope("a.env.age", &file);
-            let _ = std::fs::remove_file(b.index());
-            b.clear_starts();
-            let (o, _) = b.run(&["get", "CHIP_DUMMY"], &key);
-            assert_eq!(o.status.code(), Some(0));
-            assert_eq!(b.starts(), 1);
-            return;
-        };
+        let fixed = break_all_but(&file, opens_at, good, made, p256_scalar);
         b.scope("a.env.age", &fixed);
         let _ = std::fs::remove_file(b.index());
         b.clear_starts();
@@ -442,12 +447,12 @@ pub fn four_entries_one_start(b: &ChipBox, good: &Path, made: &Made, p256_scalar
 }
 
 /// `file` with the bodies of every entry but `keep` changed, and its MAC made again under
-/// the real file key. None when the P-256 secret cannot be computed here (no scalar).
-fn break_all_but(file: &[u8], keep: usize, helper: &Path, made: &Made, scalar: Option<&[u8; 32]>) -> Option<Vec<u8>> {
+/// the real file key. The P-256 secret comes from the p256 crate with a software key's
+/// scalar, or from the chip (`se_macos`) when there is none.
+fn break_all_but(file: &[u8], keep: usize, helper: &Path, made: &Made, scalar: Option<&[u8; 32]>) -> Vec<u8> {
     use base64::Engine;
     use hkdf::hmac::{Hmac, Mac};
     let b64 = base64::engine::general_purpose::STANDARD_NO_PAD;
-    let scalar = scalar?;
     let mac_at = file.windows(5).position(|w| w == b"\n--- ").unwrap() + 1;
     let end = mac_at + file[mac_at..].iter().position(|&c| c == b'\n').unwrap();
     let text = std::str::from_utf8(&file[..mac_at]).unwrap();
@@ -465,14 +470,20 @@ fn break_all_but(file: &[u8], keep: usize, helper: &Path, made: &Made, scalar: O
     let (rc, a) = ask(helper, &req);
     assert_eq!(rc, 0);
     let ss_pq: [u8; 32] = a[6 + 1184..].try_into().unwrap();
-    let ss_t: [u8; 32] = {
-        use p256::elliptic_curve::sec1::ToSec1Point;
-        let peer = p256::PublicKey::from_sec1_bytes(&share[1088..]).unwrap();
-        let sk = p256::SecretKey::from_slice(scalar).unwrap();
-        let shared = (peer.to_projective() * *sk.to_nonzero_scalar()).to_affine().to_sec1_point(false);
-        shared.x().unwrap().as_slice().try_into().unwrap()
-    };
     let point: [u8; 65] = share[1088..].try_into().unwrap();
+    let ss_t: zeroize::Zeroizing<[u8; 32]> = match scalar {
+        Some(scalar) => {
+            use p256::elliptic_curve::sec1::ToSec1Point;
+            let peer = p256::PublicKey::from_sec1_bytes(&point).unwrap();
+            let sk = p256::SecretKey::from_slice(scalar).unwrap();
+            let shared = (peer.to_projective() * *sk.to_nonzero_scalar()).to_affine().to_sec1_point(false);
+            zeroize::Zeroizing::new(shared.x().unwrap().as_slice().try_into().unwrap())
+        }
+        None => {
+            use fastsecrets::p256tag::Ecdh;
+            fastsecrets::se_macos::SeKey::load(&made.p256_blob).unwrap().ecdh(&point).unwrap()
+        }
+    };
     let ours: [u8; 65] = made.p256_public[..].try_into().unwrap();
     let joined = fastsecrets::chip::join(&ss_pq, &ss_t, &point, &ours);
     let body = b64.decode(&lines[entries[0] + 1]).unwrap();
@@ -495,5 +506,5 @@ fn break_all_but(file: &[u8], keep: usize, helper: &Path, made: &Made, scalar: O
     out.push(b' ');
     out.extend_from_slice(mac.as_bytes());
     out.extend_from_slice(&file[end..]);
-    Some(out)
+    out
 }
