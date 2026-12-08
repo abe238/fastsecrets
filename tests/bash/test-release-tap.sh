@@ -14,7 +14,10 @@
 # "false"; without it the test stops before the cases, which never stand in for it). Of
 # needs, if and runs-on only the names are checked, not their values. In a step: a key
 # other than name, if, env and run (so `uses:` and `continue-on-error:` fail), an `if:` or
-# an env entry it does not know, and `${{` in a script.
+# an env entry it does not know, and `${{` in a script. Beyond the tap job: `secrets.` or
+# `id-token` on a line that is not a comment, outside any job (the workflow's top level,
+# which reaches every job) or anywhere in the dry-run job, fails the test, and so does a
+# workflow with no dry-run job.
 #   RELEASE_YML=FILE      run it on another copy of the workflow (an older commit's, to compare)
 #   RELEASE_TAP_LOG=DIR   keep each case's records and the extracted steps there
 . "$(dirname "$0")/lib.sh"
@@ -29,6 +32,19 @@ B64=Y2xhc3MgRmFzdHNlY3JldHMgPCBGb3JtdWxhCiAgZGVzYyAic3RhbmQtaW4gZm9ybXVsYSBmb3Ig
 # ---- the job's steps, one set of files per step: N.name N.if N.env N.run N.uses N.other ----
 SD="$T/steps"; mkdir -p "$SD"
 [ -f "$WF" ] || { fail "no workflow at $WF"; finish; exit 1; }
+# The workflow's top level (env:, defaults:, permissions:) reaches every job, and the
+# dry-run job runs the build code of every dependency: neither may name a secret or
+# id-token, and the dry-run job must be there.
+while IFS= read -r line; do fail "$line"; done < <(awk '
+  /^jobs:/ { injobs = 1; next }
+  /^[^ #]/ { injobs = 0 }
+  injobs && /^  [^ #]/ { job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); if (job == "dry-run") seen = 1 }
+  /^[ ]*#/ { next }
+  (!injobs || job == "dry-run") && (/secrets\./ || /id-token/) {
+    print "line " NR ", " (injobs ? "in the dry-run job" : "outside any job") ", names a secret or id-token: " $0
+  }
+  END { if (!seen) print "the workflow has no dry-run job" }
+' "$WF")
 awk -v dir="$SD" '
   function out(ext, s) { print s > (dir "/" n "." ext) }
   function key(s,   k, v) {
