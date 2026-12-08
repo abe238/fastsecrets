@@ -1230,6 +1230,35 @@ fn scopes_a_late_pull_brings_are_named() {
     }
 }
 
+/// The last reading also leaves out of "enrolled in" a scope counted as done that the list
+/// commit's pull took this machine off: it is named with the scopes this machine cannot
+/// read. That scope is out of this machine's reach, so the run exits 0, as with any scope
+/// it cannot read.
+#[test]
+fn a_scope_a_late_pull_takes_this_machine_off_is_not_enrolled() {
+    let t = T::new("late-off");
+    let (text, rk) = new_key();
+    let (_, other) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    std::fs::write(t.list("old"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
+    t.publish();
+    push_at_the_list_commit(&t, &[("recipients/old.txt", format!("# other\n{other}\n{COMMENT}\n{rk}\n").into_bytes())]);
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    assert!(t.gate().join("moved").exists(), "the late push was never made: {}", last_lines(&out));
+    for want in [
+        "this machine reads these scopes, which get the recovery key: all old\n",
+        "enrolled in: all\n",
+        "this machine cannot read these scopes, so they do not hold the recovery key yet: old\n",
+    ] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+}
+
 /// The store lock is bash's flock on <store>/.edit.lock, both ways: while `recovery init`
 /// holds it (here, held in its pull in step 4) a bash `set` waits and gives up with its
 /// usual line; while a bash `edit` holds it (held in its pull), `recovery init` waits and

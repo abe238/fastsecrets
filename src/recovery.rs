@@ -376,6 +376,10 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
                     late.push(format!("scope {}: {why}", s.name));
                     done.retain(|n| *n != s.name);
                 }
+                // A scope counted as done that a pull deleted, or took this machine off, is no
+                // longer this machine's to judge: it is left out of "enrolled in" (one that is
+                // still there is named in the line for the scopes this machine cannot read).
+                done.retain(|n| scopes.iter().any(|s| s.mine && s.name == *n));
                 plan.scopes = scopes;
             }
             Err(lines) => late = lines,
