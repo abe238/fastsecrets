@@ -3,7 +3,10 @@
 //!
 //!   scripts/build-chip-helper.sh <dir>/_fastsecrets-chip --test-keys
 //!   FASTSECRETS_TEST_KEYS_HELPER=<dir>/_fastsecrets-chip \
-//!     cargo test --features insecure-test-keys-never-ship --test chip_served
+//!     cargo test --features insecure-test-keys-never-ship --test chip_served -- --test-threads=1
+//!
+//! One at a time (as CI runs them): several time a read or a helper's exit, and two at once
+//! would make each other's reads slow.
 //!
 //! The cases set C also runs with the real chip are in chip_common/served.rs; the ones that
 //! need a test-only serve argument (a slow, hung, lying or idle helper, the handle count)
@@ -189,6 +192,36 @@ fn requests_the_helper_declines() {
     assert!(h.try_wait().unwrap().is_none(), "the helper exited");
     b.kill_helpers();
     let _ = h.wait();
+    b.end();
+}
+
+/// The exit request (kind 8), which `chip-helper off` uses: the answer is "FSC1", the build
+/// byte and 8; the socket is gone by the time the answer arrives; the helper exits and its
+/// lock is free. Per read, kind 8 is declined like any unknown kind: exit 1, no output.
+#[test]
+fn the_exit_request() {
+    use std::io::{Read, Write};
+    let (b, _, _, _) = setup("exit");
+    let mut h = b.start_test_helper(&[]);
+    let a = ask_socket(&b.sock(), b"FSC1\x08");
+    assert_eq!(&a[..], b"FSC1\x02\x08", "the answer to the exit request");
+    assert!(b.sock_id().is_none(), "the socket is still there after the answer");
+    assert!(wait_gone(h.id() as i32, Duration::from_secs(3)), "the helper did not exit");
+    let _ = h.wait();
+    assert!(b.take_lock().is_some(), "it left its lock held");
+
+    let mut c = std::process::Command::new(b.real_copy())
+        .env_clear()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    c.stdin.take().unwrap().write_all(b"FSC1\x08").unwrap();
+    let mut out = Vec::new();
+    c.stdout.take().unwrap().read_to_end(&mut out).unwrap();
+    let st = c.wait().unwrap();
+    assert!(!st.success() && out.is_empty(), "per read, kind 8 was answered: exit {st:?}");
     b.end();
 }
 
@@ -527,20 +560,33 @@ fn a_p256_fault_on_the_served_path() {
     b.end();
 }
 
-/// T24: `--deadline-ms 400` with a helper that never answers: the read succeeds per-read.
-/// With a deadline under the skip bound (39 ms: a quarter is under 10 ms whenever the read
-/// gets there) the served path is not tried: a listener on this version's socket, with the
-/// lock held as a live helper holds it, gets no connection; with 3 seconds it gets one.
+/// T24: `--deadline-ms` with a helper that never answers: the read succeeds per-read. The
+/// deadline comes from the slowest of three reads with the option off, times 8/3, at least
+/// 400 ms: the hung helper takes at most a quarter of it, so a read that meets it off has
+/// the same margin on a slow machine as on a fast one (the quarter rule itself:
+/// `chipserve::tests`). With a deadline under the skip bound (39 ms: a quarter is under
+/// 10 ms whenever the read gets there) the served path is not tried: a listener on this
+/// version's socket, with the lock held as a live helper holds it, gets no connection;
+/// with 3 seconds it gets one.
 #[test]
 fn the_deadline_with_a_hung_helper_and_the_skip() {
     let (b, _, _, key) = setup("deadline");
+    let slowest = (0..3)
+        .map(|_| {
+            let (o, took) = b.run(&["get", "CHIP_DUMMY"], &key);
+            assert_eq!(o.status.code(), Some(0), "off: {}", s(&o.stderr));
+            took
+        })
+        .max()
+        .unwrap();
+    let ms = (slowest.as_millis() as u64 * 8 / 3).clamp(400, 5000).to_string();
     b.turn_on();
     let mut h = b.start_test_helper(&["--hang"]);
-    let (o, took) = b.run(&["get", "CHIP_DUMMY", "--deadline-ms", "400"], &key);
-    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    let (o, took) = b.run(&["get", "CHIP_DUMMY", "--deadline-ms", &ms], &key);
+    assert_eq!(o.status.code(), Some(0), "--deadline-ms {ms} (off took {slowest:?} at most): {}", s(&o.stderr));
     assert!(o.stdout == VALUE);
     assert_eq!(b.fallback().as_deref(), Some("slow"));
-    println!("get --deadline-ms 400 with a hung helper took {took:?}");
+    println!("get --deadline-ms {ms} with a hung helper took {took:?} (off: {slowest:?} at most)");
     b.kill_helpers();
     let _ = h.wait();
 
@@ -563,8 +609,9 @@ fn the_deadline_with_a_hung_helper_and_the_skip() {
 
 /// T24: a socket path of 103 bytes (with its final zero, the most `sun_path` holds) is
 /// served; one of 104 bytes behaves as off, `last-fallback` says `path too long` (its `run`
-/// folder made by the test: the binary makes `run` only to start a helper), and no helper
-/// is started.
+/// folder made by the test: the binary makes `run` only to start a helper, so in real use
+/// this reason is never written, and `chip-helper status` must work it out itself), and no
+/// helper is started.
 #[test]
 fn socket_path_length() {
     let helper = helper_from(VAR);
@@ -583,6 +630,14 @@ fn socket_path_length() {
         if served {
             assert!(b.wait_serving(), "{len}: no helper serves");
             assert_eq!(b.serve_starts(), 1, "{len}");
+            // A read served at this length: no new per-read start, once in 5 tries (a busy
+            // machine can make a served read slow).
+            let served_once = (0..5).any(|_| {
+                let before = b.per_read_starts();
+                b.get_ok(&key);
+                b.per_read_starts() == before
+            });
+            assert!(served_once, "{len}: no read was served");
         } else {
             assert_eq!(b.serve_starts(), 0, "{len}: a helper was started");
             assert!(b.sock_id().is_none(), "{len}: a socket");

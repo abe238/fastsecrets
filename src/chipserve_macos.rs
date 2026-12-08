@@ -422,6 +422,9 @@ impl Served for ServedSys {
 
 /// One line, the reason word and the time in seconds. Best effort: a failure never fails a
 /// read. A FIFO or anything else that is not a regular file is skipped, never waited on.
+/// Written under `LOCK_EX | LOCK_NB` on the file, skipped when another read holds it: two
+/// reads that truncate and write at once could leave the end of a longer line after a
+/// shorter one.
 fn write_last_fallback(path: &Path, why: Reason) {
     let f = std::fs::OpenOptions::new()
         .write(true)
@@ -431,6 +434,10 @@ fn write_last_fallback(path: &Path, why: Reason) {
         .open(path);
     let Ok(mut f) = f else { return };
     if !f.metadata().is_ok_and(|m| m.file_type().is_file()) {
+        return;
+    }
+    // SAFETY: our own descriptor; the lock drops when `f` closes.
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return;
     }
     let _ = f.set_len(0);
@@ -597,6 +604,15 @@ mod tests {
         let (word, secs) = text.trim_end().rsplit_once(' ').unwrap();
         assert_eq!(word, "path too long");
         assert!(secs.parse::<i64>().is_ok() && text.ends_with('\n') && text.lines().count() == 1);
+        // Another read holds the file: this one skips, the line stays whole.
+        let held = std::fs::File::open(&p).unwrap();
+        // SAFETY: our own descriptor.
+        assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+        write_last_fallback(&p, Reason::Slow);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), text, "written while another read held it");
+        drop(held);
+        write_last_fallback(&p, Reason::Slow);
+        assert!(std::fs::read_to_string(&p).unwrap().starts_with("slow "));
         let fifo = d.path().join("fifo");
         let c = CString::new(fifo.as_os_str().as_bytes()).unwrap();
         // SAFETY: a valid C string.

@@ -198,11 +198,15 @@ jobs:
           FASTSECRETS_TEST_KEYS_HELPER: ${{ runner.temp }}/helpers/test/_fastsecrets-chip
         run: cargo test --locked --test chip_decoys -- --ignored
       # Its own target folder, so no later step finds a test-feature binary in target/debug.
+      # The served tests one at a time: several time a read or a helper's exit, and two at
+      # once (50 reads in one) would make each other's reads slow.
       - name: set B, the test-keys build
         env:
           CARGO_TARGET_DIR: target/test-keys
           FASTSECRETS_TEST_KEYS_HELPER: ${{ runner.temp }}/helpers/test/_fastsecrets-chip
-        run: cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys --test chip_served
+        run: |
+          cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys
+          cargo test --locked --features insecure-test-keys-never-ship --test chip_served -- --test-threads=1
       # scripts/package.sh refuses the real test builds (tests/install-local.sh proves the
       # refusals with stand-ins only): the test-feature binary of set B, and the test-keys
       # helper next to the plain binary built for the ignored chip_decoys test. Each must be

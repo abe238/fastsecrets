@@ -38,7 +38,9 @@ pub const BUDGET_MIN: Duration = Duration::from_millis(10);
 
 /// The served budget for a read with `left` to its deadline (None: no deadline). At most a
 /// quarter of what is left, so a stopped helper cannot make a read miss a deadline the
-/// per-read path would meet; None when that is under `BUDGET_MIN` (not tried).
+/// per-read path would meet; None when that is under `BUDGET_MIN` (not tried). The limit of
+/// this rule: a read whose per-read path alone needs more than about three quarters of what
+/// is left can still miss a deadline it would meet with the option off.
 pub fn budget(left: Option<Duration>) -> Option<Duration> {
     let b = match left {
         None => BUDGET,

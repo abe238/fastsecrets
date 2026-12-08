@@ -237,7 +237,11 @@ func parseMlkem(_ r: inout Reader) -> MlkemRequest? {
 /// The whole kind 4 answer from a loaded key (its public half and its decapsulation). Nil
 /// when a step fails. Both modes build it here, byte for byte the same.
 func mlkemAnswer(_ publicKey: Data, _ decap: (Data) -> Data?, _ cts: [Data]) -> [UInt8]? {
-  var answer = magic + [buildByte, kindMlkem] + [UInt8](publicKey)
+  // Room for the whole answer first, so adding the secrets never moves the array and leaves
+  // a copy of one behind (the served helper lives up to 10 minutes).
+  var answer = [UInt8]()
+  answer.reserveCapacity(magic.count + 2 + publicKey.count + 32 * cts.count)
+  answer += magic + [buildByte, kindMlkem] + [UInt8](publicKey)
   for ct in cts {
     guard var ss = decap(ct), ss.count == 32 else {
       wipe(&answer)
@@ -576,6 +580,9 @@ func serve(_ args: [String]) -> Never {
   let program = args[0]
   // Nothing is computed from a relative path: the program file's check and the folder.
   guard program.hasPrefix("/"), run.hasPrefix("/") else { fail("serve needs absolute paths") }
+  // The program file as started: a replacement at any later moment is seen at the next
+  // request, before any key work.
+  guard let programId = fileId(program) else { fail("the program file is gone") }
   let sockPath = run + "/chip-\(helperVersion).sock"
   let lockPath = run + "/chip-\(helperVersion).lock"
   guard withSocketAddress(sockPath, { _, _ in true }) != nil else { fail("the socket path is longer than the system allows") }
@@ -629,8 +636,6 @@ func serve(_ args: [String]) -> Never {
   _ = ftruncate(lockFd, 0)
   _ = started.withUnsafeBytes { pwrite(lockFd, $0.baseAddress, $0.count, 0) }
 
-  // Replaced or removed program file: checked at each request before any key work.
-  guard let programId = fileId(program) else { life.quit(1) }
   let ownUid = opts.peerUid ?? geteuid()
   let cache = KeyCache()
   var lastRequest = monotonicMs()
