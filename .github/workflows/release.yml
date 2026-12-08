@@ -175,8 +175,9 @@ jobs:
     permissions:
       contents: read
       id-token: write # the OIDC token that crates.io exchanges for a short-lived publish token
-    # Only whether the tap token is set, as "true" or "false": the token itself stays in the
-    # own env of the tap check below, out of the crates.io action's environment.
+    # Only whether the tap token is set, as "true" or "false". Any step of this job can
+    # read the token itself (see the dry-run job). What protects it: the crates.io action is
+    # pinned by commit, and this job runs no repository or dependency code.
     env:
       HAVE_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
     outputs:

@@ -120,27 +120,29 @@ Nothing here is done yet. The repository is local and private until every box is
       the older version, and the `tap` job's check passes, so the tap gets the older
       formula too.
 - [ ] For a plain tag, two jobs run before the GitHub release is created. First `dry-run`:
-      the crate must pass `cargo publish --dry-run --locked` (packs and builds it, uploads
-      nothing, asks for no token). It is a job of its own, with no secret and no crates.io
-      token permission (`id-token`), because the dry run runs the build code of every
-      dependency; it is skipped for a version already on crates.io (not run yet in its
-      successful form: the scratch repository's crate is marked `publish = false`, so
-      there it stops at once, which is a failure, not a pass). Then `preflight`: crates.io
-      must hand out a publish token (not used, revoked at the end of the job; not asked
-      for when the version is already on crates.io), and the tap token, when set, must
-      reach the tap. The release job does not run when either fails; a failed dry run
-      also skips preflight, so that run shows none of preflight's checks. What the tap
-      check does not show: for a fine-grained token, that it was granted Contents write on
-      the tap; such a token can pass the check and still fail in the `tap` job, after the
-      release exists.
+      the crate must pass `cargo publish --dry-run --locked`, which packs and builds it,
+      uploads nothing and asks for no token (not run yet: a dry run that passes, in the
+      workflow). It is a job of its own, with no secret and no crates.io token permission
+      (`id-token`), because the dry run runs the build code of every dependency. It is
+      skipped for a version already on crates.io (not run yet: that skip in the `dry-run`
+      job; a plain tag for such a version ran only before the job existed, below). Then
+      `preflight`: crates.io must hand out a publish token (not used, revoked at the end
+      of the job; not asked for when the version is already on crates.io), and the tap
+      token, when set, must reach the tap. The release job does not run when either
+      fails; a failed dry run also skips preflight, so that run shows none of preflight's
+      checks. What the tap check does not show: for a fine-grained token, that it was
+      granted Contents write on the tap; such a token can pass the check and still fail in
+      the `tap` job, after the release exists.
       **Never run before 1.0.0**: a preflight that
       passes by getting a crates.io token and reading the tap with a real token, then the tap
       write and the crates.io publish. The scratch repository has no crates.io publishing
-      rights and its crate is marked `publish = false`, so there, for a version not on
-      crates.io yet, the dry run fails and preflight is skipped (which publishes nothing).
-      A plain tag whose preflight passed and whose release was then made did run there
-      (2026-12-08 UTC, before the `dry-run` job existed), for a version already on
-      crates.io (no token asked for) and with no tap token.
+      rights and its crate is marked `publish = false`, so there the dry run stops at once,
+      which is a failure, not a pass: for a version not on crates.io yet, the dry run
+      failed and preflight, the release, the tap and crates.io were skipped, so nothing was
+      published (run on 2026-12-08 UTC, with the `dry-run` job). A plain tag whose
+      preflight passed and whose release was then made did run there (2026-12-08 UTC,
+      before the `dry-run` job existed), for a version already on crates.io (no token
+      asked for) and with no tap token.
 - [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs"
       (not run yet), or "Re-run failed jobs" after a failed build leg (run in the scratch
       repository before the `dry-run` job existed; not run yet with it) or a failed
