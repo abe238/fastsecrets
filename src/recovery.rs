@@ -290,8 +290,16 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
     }
     let repo = git.quiet(&["rev-parse", "--git-dir"]);
     let origin = repo && git.quiet(&["remote", "get-url", "origin"]);
-    // Fail before making a key if this machine could not publish the result anyway.
-    if origin && !git.quiet(&["push", "--dry-run", "--quiet"]) {
+    // Fail before making a key if this machine could not publish the result anyway. The
+    // question is only whether it can write to the remote: a checkout that is behind is
+    // brought up to date by step 4's pull. So the dry run pushes HEAD to a ref of its own,
+    // forced, which git never answers with "fetch first" or "non-fast-forward"; being a dry
+    // run, it sends nothing. A branch with no upstream (or no branch) is refused here too,
+    // as the plain dry run refused it: step 4's pull could not run there.
+    if origin
+        && !(git.quiet(&["push", "--dry-run", "--quiet", "origin", "+HEAD:refs/fastsecrets/push-check"])
+            && git.quiet(&["rev-parse", "-q", "--verify", "@{upstream}"]))
+    {
         return stop(&["this machine cannot push to the store's remote; run it on one that can".into()]);
     }
     let names = |mine: bool| scopes.iter().filter(|s| s.mine == mine).map(|s| s.name.as_str()).collect::<Vec<_>>().join(" ");

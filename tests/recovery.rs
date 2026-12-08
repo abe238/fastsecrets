@@ -739,6 +739,65 @@ fn a_failed_push_in_step_4_leaves_nothing_behind() {
     assert!(std::fs::read(&file).unwrap() == bytes);
 }
 
+/// A machine that is only behind its remote (another machine pushed since its last pull)
+/// can still push: step 1 lets it through, step 4's pull brings it up to date, and the run
+/// finishes and pushes. Step 1's check leaves no ref of its own on the origin.
+#[test]
+fn a_store_behind_its_remote_is_finished_and_pushed() {
+    let t = T::new("behind");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    let (_, machine) = new_key();
+    let me = t.me.clone();
+    t.push_from_clone("other", |d| std::fs::write(d.join("recipients/all.txt"), format!("# other\n{machine}\n# me\n{me}\n")).unwrap());
+    assert_ne!(t.git(&["rev-parse", "HEAD"]), t.origin_head(), "the store is not behind");
+    let (text, rk) = new_key();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    assert!(!out.contains("cannot push"), "{}", last_lines(&out));
+    for want in ["recorded the recovery key in recovery.pub (pushed)", "enrolled in: all"] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    assert!(t.origin_file("recovery.pub") == rk, "the origin does not hold recovery.pub");
+    let list = t.origin_file("recipients/all.txt");
+    assert!(list.contains(&machine) && list.contains(&rk), "the origin's list lost the other machine or lacks the recovery key");
+    assert_eq!(t.origin_file_or_rev(&["for-each-ref", "refs/fastsecrets"]), "", "step 1's check left a ref on the origin");
+}
+
+/// A machine that cannot write to the remote is refused in step 1, before any prompt, with
+/// nothing made: a push address that does not exist, a remote that refuses the write
+/// service, and a branch with no upstream (step 4's pull could not run there).
+#[test]
+fn a_machine_that_cannot_push_is_refused_before_any_prompt() {
+    let cases: [(&str, &[&str]); 3] = [
+        ("no-push-url", &["remote", "set-url", "--push", "origin", "/nonexistent/origin.git"]),
+        ("no-receive", &["config", "remote.origin.receivepack", "false"]),
+        ("no-upstream", &["branch", "--unset-upstream"]),
+    ];
+    for (tag, setup) in cases {
+        let t = T::new(tag);
+        std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+        t.publish();
+        t.git(setup);
+        let before = t.state();
+        let file = t.s.root.join("rk.age");
+        // Ctrl-C at any prompt, so a run that wrongly gets that far ends at once; with
+        // --own-passphrase no passphrase is ever shown.
+        let mut c = t.cmd(&["recovery", "init", "--own-passphrase", "--out", file.to_str().unwrap()]);
+        let (code, out) = on_pty(&mut c, LIMIT, |_, prompt| prompt.then(|| vec![3]));
+        let out = String::from_utf8_lossy(&out).into_owned();
+        assert_eq!(code, 1, "{tag}: {out}");
+        assert!(out.contains("this machine cannot push to the store's remote; run it on one that can"), "{tag}: {out}");
+        assert!(!out.contains("this machine reads these scopes") && !out.contains("passphrase"), "{tag}: {out}");
+        assert!(!file.exists(), "{tag}: a file was made");
+        assert_eq!(t.state(), before, "{tag}");
+    }
+}
+
 /// The list commit's pull brings in a remote change to the same list, cleanly, and its push
 /// then fails: the undo puts the list back from HEAD, which holds the remote's change, never
 /// from the bytes saved before that pull (they would revert the remote's change in the
