@@ -415,15 +415,65 @@ Twelfth update, 2026-12-08 (UTC). Six things, the bad ones first:
 4. **Chip keys.** On the owner's Mac, four throwaway keys this time, each a P-256 and an
    ML-KEM-768 pair. Two were held in memory only: the prompt test and a check of the new
    class. Two were the two lock sessions, whose key files were removed by their scripts at
-   07:25:17 and 07:42:01 UTC. On GitHub's machine: 22 on 2026-12-08, in four CI runs:
+   07:25:17 and 07:42:01 UTC. On GitHub's machine: 21 on 2026-12-08, in four CI runs:
    five each for the change (`5f08ed1`), its comment fix (`cbf2da8`) and its merge
-   (`243d79c`), and seven for the merge of W4 parts 1 to 3 (`bfc4e3f`). That last run is
+   (`243d79c`), and six for the merge of W4 parts 1 to 3 (`bfc4e3f`) (corrected in the
+   thirteenth update; this said 22 and seven). That last run is
    the first in which `key new` made a chip key on a real chip (one key, with the new
    class), then read it back; all 16 jobs passed.
 5. **State.** The integration branch holds W0 to W3, W6a, W4b, W1b, the class change
    (`243d79c`) and W4 parts 1 to 3 (`bfc4e3f`). Being built: W4 parts 4 and 5
    (`recovery`), with the three small points above and the error message of item 1. Next:
    the W1b follow-up.
+
+Thirteenth update, 2026-12-08 (UTC). Seven things, the bad ones first:
+
+0. **The first CI run of the recovery tests failed on both Linux legs**, 9 of 26 tests,
+   for two reasons. The tests' origin repository named git's own default branch, `master`
+   on the Linux runners, so every clone of it (another machine, in nine tests) checked out
+   nothing. And Ctrl-C at a passphrase prompt counted as an empty passphrase there: the
+   line typed after it was read before the signal stopped the read. The second is a
+   product fix: a signal noted while a passphrase is read now stops the run even when the
+   read returned a line. Both are fixed (`099e6e2`, `4e51c8b`), and CI then passed, 16 of
+   16 jobs, on the W4 branch and on the merge (`cf1c463`), with the 26 recovery tests on
+   all six test legs. Neither fix had an independent review; W8b's council covers them.
+1. **A count in the twelfth update was wrong.** The CI run for the merge of W4 parts 1 to
+   3 (`bfc4e3f`) made six chip keys, not seven, so that day's four runs made 21, not 22
+   (twelfth update, item 4).
+2. **The last fix round brought one regression, left for later.** An undo after a pull
+   now puts back a recipients list that was not committed before the run, where it used
+   to delete it. In one rare case, another machine renaming that list while the run waits
+   on its pull, it puts back a list the remote renamed away, and the next run could push
+   that scope back. It stays under the stop rule of item 4 (6.1, row W4).
+3. **What is left for later** (6.1, row W4). None of it lets a run report success while a
+   file does not open with the recovery key, the record is missing, or data is lost. The
+   larger ones: step 1's check of push rights asks the remote named `origin`, while the
+   pushes go where git sends them by default; it runs a repository's own pre-push hook
+   with a ref name of its own; it was tried only with remotes on the same disk, never over
+   SSH or HTTPS (release checklist); a failed `git reset` inside an undo is not caught. And
+   what no check in this run can reach: a file another machine pushes after this run's
+   last pull, encrypted to a list without the recovery key. W5 closes that, when the bash
+   side adds the recorded key to every write by itself (5.5, item 5).
+4. **W4 parts 3b to 6 are merged** (`1e24017`, the CI fixes at `cf1c463`). `recovery
+   init` and `recovery test` now run in the binary (5.5). The default file is
+   `~/fastsecrets-pq-recovery-key.age`, so a 0.6.0 recovery file at the old name is never
+   opened, changed or named (5.1). The error for a locked Mac now names both causes
+   (twelfth update, item 1). Two independent reviews found four real bugs (three, then
+   one), and I found a fifth: step 1 refused a machine that was only behind its remote.
+   Three fix rounds fixed them, with the smaller findings. A rule set before the last
+   round stopped the rounds there: after it, only a finding where a run reports success
+   while a file does not open with the recovery key, the record is missing, or data is
+   lost earns another round. A third, capped review of that round found none. My last
+   change in it (a scope a late pull takes this machine off now ends the run with exit 1)
+   had no review of its own.
+5. **Two behaviors to know** (for W8's docs): `recovery init` can end with exit 1 after
+   all its work is pushed, when its last reading finds something a late pull brought; a
+   second run then finishes. And a `recovery.pub` that a gitignore rule matches stops
+   every run, with git's own message, until the rule is removed.
+6. **Chip keys.** On GitHub's machine, 24 more: six in each of W4's four CI runs (`e5c7a7c`,
+   `1e24017`, `4e51c8b`, `cf1c463`). On the owner's Mac: none in this update. State: the
+   integration branch holds W0 to W3, W6a, W4b, W1b, the class change and all of W4.
+   Next: the W1b follow-up, then W4c.
 
 ## 0. Read this first
 
@@ -1195,6 +1245,7 @@ Limits of this evidence:
 | Outside age program | `SECRETS_FAST_AGE` | Removed |
 | Internal variables, temp files | `_SECRETS_*`, `.secrets-render.*` | `_FASTSECRETS_*`, `.fastsecrets-render.*` |
 | Keychain item | service `<NAME>` | service `fastsecrets:<NAME>` |
+| Recovery file, default | `~/fastsecrets-recovery-key.age` | `~/fastsecrets-pq-recovery-key.age`. A 0.6.0 file at the old name holds a classic key and is never opened, changed or named |
 | Unchanged | | LaunchAgent label `com.fastsecrets.sync`, `FASTSECRETS_BASE_URL` |
 
 Rules that came out of building and reviewing W3:
@@ -1366,7 +1417,8 @@ local socket, and falls back to the steps above when that helper is not there.
 7. `fastsecrets recovery test FILE` proves the file and passphrase open every scope, env and
    logins. On an empty store it checks the recipients lists.
 8. With only the file, the passphrase and a copy of the store, stock age works:
-   `age -d -i fastsecrets-recovery-key.age store/<scope>.env.age`.
+   `age -d -i fastsecrets-pq-recovery-key.age store/<scope>.env.age`. The file's default
+   place is `~/fastsecrets-pq-recovery-key.age` (5.1).
 9. `verify` compares every recipients list against `recovery.pub`. It fails a store with a
    chip key and no recovery key.
 
@@ -1574,7 +1626,7 @@ version in its socket name.
 | W2d | Added after the T22 diagnosis: the data-independent-timing mode around every secret-key operation of the core, on Apple silicon, and on arm64 Linux if a primary source confirms that a user program may set it. The earlier state of the thread is put back when the operation returns. The timing harness measures with the mode on and says so, and has an option to measure without it. Then T22 again, by a rule committed before the first run. **Built, reviewed and merged** (`af64a7d`). The switch is our own code, with no new dependency. CI tests the real switch on Apple silicon; on Linux only on an emulated processor (eighth update, U21) |
 | W3 | Names and the home folder (5.1), Rust and bash together, by one builder. **Built, reviewed and merged** (`69876ad`), with the rules listed under 5.1 |
 | W6a | The per-version helper folder (D12), pulled forward from W6: W4b's packaging and W4c's socket name need it. **Built, reviewed and merged** (`9b4241c`). The helper scripts sit in `<prefix>/libexec/fastsecrets/<version>/`, and the binary runs only the folder of its own version, with no fallback. The installer writes the new folder first and switches the binary last, so a stopped install leaves the old version working; it still installs a 0.x release in the old layout, exactly as the installer of 0.6.0 did. Rules decided while building (mine): (1) After the switch the installer keeps the new folder and the folder of the version that was in use, so a command of that version that is still running, an open `edit` for example, finishes with its own helpers; every other version folder goes. Which version was in use is what the installed binary answers to `version` before the switch, not the newest file time: a folder left by an install that stopped before its switch can be the newest without ever having been in use. `setup-libexec` (after `cargo install`) cannot ask, because the old binary is gone by then; it keeps the folder written last and says so. (2) The binary must be the version of its helper folder. The installer checks it before any helper is written and before the switch (where the temporary folder allows no programs to run, it asks a copy placed next to the target and removes it), and the packaging script refuses a binary that runs and names another version. (3) Two installs in one prefix at the same time can remove each other's folder: the installer never removes the folder of the version the binary reports now, and ends with an error, not with success, when its own version is not what is in place at the end. (4) As root the installer does not run the file that is already at `bin/fastsecrets` (in a prefix another user can write to it is that user's file); it then keeps only the new folder. (5) `update` stops before any download when no binary sits three folders above its script, so it cannot install next to a source checkout. (6) The hourly job runs `<prefix>/bin/fastsecrets sync run`, a path that stays the same across versions; with Homebrew it is the `opt` path. Left for W6: a 0.6.0 hourly job made with Homebrew points at the old flat script and fails after `brew upgrade` until `sync install` is run again; the path in the cron line and in the job file is not escaped (as before); the call of the old binary's `version` has no time limit |
-| W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19). After W4b and W1b, because `key new` asks the helper. **Parts 1 to 3 built, reviewed, fixed, re-reviewed and merged** (`bfc4e3f`; twelfth update, item 2). Rules decided in the fix round (mine): the bash `_pubkey` asks the binary first and keeps its old reading for classic keys until W5, and returns nothing for a file with a post-quantum line, so it can never record the classic half of a post-quantum chip key; anything at the helper's path that cannot be started, a path that cannot be looked at included, stops `key new` (D19); `key new` removes every repository variable `git rev-parse --local-env-vars` names, and the config ones, before it asks git. Left for later, rare or failing safe: a post-quantum chip key file whose post-quantum line is missing or misspelled, which the binary refuses, still gets its classic line from the bash fallback, as before W4; `_chip` still answers "no helper installed" where `key new` now stops (decide at W8); a home folder tracked by a bare dotfiles repository has no `.git` above the key, so `key new` asks no git (as before W4). Parts 4 and 5 (`recovery`) are being built |
+| W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19). After W4b and W1b, because `key new` asks the helper. **Parts 1 to 3 built, reviewed, fixed, re-reviewed and merged** (`bfc4e3f`; twelfth update, item 2). Rules decided in the fix round (mine): the bash `_pubkey` asks the binary first and keeps its old reading for classic keys until W5, and returns nothing for a file with a post-quantum line, so it can never record the classic half of a post-quantum chip key; anything at the helper's path that cannot be started, a path that cannot be looked at included, stops `key new` (D19); `key new` removes every repository variable `git rev-parse --local-env-vars` names, and the config ones, before it asks git. Left for later, rare or failing safe: a post-quantum chip key file whose post-quantum line is missing or misspelled, which the binary refuses, still gets its classic line from the bash fallback, as before W4; `_chip` still answers "no helper installed" where `key new` now stops (decide at W8); a home folder tracked by a bare dotfiles repository has no `.git` above the key, so `key new` asks no git (as before W4). **Parts 3b to 6 (`recovery init`, `recovery test`, the folder-sync rule, `_pubkey` through the binary, the locked-Mac error) built, reviewed, fixed in three rounds and merged** (`1e24017`, CI fixes `cf1c463`; thirteenth update). Rules decided while building (mine): (1) A repeated run follows one table: no file and no `recovery.pub` is a fresh run; a file and no `recovery.pub` unlocks the file and records it; a file whose key `recovery.pub` records finishes; a file of another key, and `recovery.pub` with no file, stop with how to start over. (2) A scope counts as done only when its store files open with the recovery key, never by its list. (3) The scopes are read three times: in step 1, again after the record's pull (new scopes are named and enrolled, and the size cap is checked again), and once more after the last pull; anything that last reading cannot confirm ends the run with exit 1 and how to finish. (4) The store lock is bash's lock on the same file, held from the record to the end, and the `edit` helper of step 5 runs under it. (5) Step 1 asks only whether this machine can write to the remote: a dry-run push of HEAD to a ref of fastsecrets' own, plus a branch with an upstream; a machine that is only behind passes, and step 4's pull brings it up to date. (6) An undo removes only this run's own commit; after a pull that moved HEAD, a path HEAD has comes from HEAD (the remote's change is kept), and any other path gets its state from before the write. (7) Exit 0 only when every scope counted is committed and pushed; a commit an earlier run left unpushed is pushed, and never undone. Left for later, none of them a success reported over a file that does not open, a missing record or lost data: the undo puts back a list the remote renamed away in the same moment (a regression of the last round); a failed `git reset` inside an undo is not caught; an undo that fails to remove the `recovery.pub` it wrote still says nothing changed; step 1 asks `origin` while the pushes go to git's default remote, runs a repository's pre-push hook, and was never tried over SSH or HTTPS; a `recovery.pub` a gitignore rule matches stops every run until the rule is removed; the line for scopes this machine cannot read says they lack the recovery key even when their list holds it; a file another machine pushes after this run's last pull is out of reach until W5 |
 | W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code), with the failure rules of 5.4. What CI tests against (plan review, finding 6): the real helper and the real chip of GitHub's Apple silicon macOS 26 machine, which W0 showed can make a chip key. The job prints whether a chip is there and fails when it is not, so the chip tests can never be skipped without anyone seeing it. Where no chip exists (the Intel machine), the stand-in is the same Swift source built with a test-only compile flag that swaps the chip keys for software keys. That build exists only in CI, is never packaged, and a release smoke step shows the packaged helper refuses a software key. Added while writing the brief: the binary does the P-256 step itself against a chip blob, so on a machine with no chip the binary needs a stand-in too. It is a cargo feature of the main crate, off by default; a build without it refuses a helper that says "test keys" and refuses a software key, and the packaging script refuses to pack a binary built with the feature or a helper built with the flag. Packaging for the tarball and Homebrew. The binary hands the helper the variable `__CF_USER_TEXT_ENCODING` when its own environment lacks it (the helper started 1.9 ms faster with it in the spike: 3.7 ms against 5.5 ms). The spike is a working reference. Its code is not for merging. **Built, reviewed and merged** (`5acad10`), with these rules decided while building (mine): (1) The helper is started by its full path in the binary's own version folder and nowhere else, with no arguments, one environment variable and no descriptor beyond its own pipes; a path that is not absolute is never tested or started. (2) One helper start serves every entry of a file that carries this key's tag, four at most. (3) The helper has 5 seconds. A failure that could be different next time (it could not start, exited with an error, answered malformed bytes, the P-256 step failed, an entry did not open) is tried once more after 30 ms; a timeout, a missing helper, a helper of the other build, a key file the chip disagrees with, a software test key and a key that needs a prompt are not. (4) A chip failure is never "not for this key": the command stops with exit 1 and one line that names the cause and the helper's path, no index is written, and after one failure the chip is not asked again in that command. A helper that answers 32 wrong bytes counts as a failure too, because ML-KEM gives no error for a wrong answer. (5) With a chip key, every file of the store is checked against the refusal rules before the chip is asked for anything, so a refused file costs no chip call. (6) Both public halves are compared with the key file before any secret of the chip is used. (7) A chip key is never loaded in a way that could show a prompt, in the helper or in the binary; a key that needs the user fails at once (tenth update, item 5). (8) The chip key's protection class is the plugin's, "when unlocked, this device only", in one named constant in the helper. (9) The two test stand-ins (the cargo feature `insecure-test-keys-never-ship` and the helper's `--test-keys` build) each carry a marker in their bytes; the packaging script refuses either, and also an unsigned helper and a helper for a target that is not a Mac. CI proves the two refusals with the real test builds. Left open, from the review: the binary's P-256 step has no time limit of its own (a chip call that hangs there holds the read unless the caller passed `--deadline-ms`); the helper has no time limit of its own and is not ended when the reader is killed in the middle of a read (it ends when its chip call returns); the watchdog could signal a process number in the instant after the helper was collected (documented in the code with the way out); a link at the helper's path is followed (only someone who can already replace the helper can put one there). The stock round trip, open here before, runs in CI since W1b |
 | W4c | The helper that stays running (5.9): the socket loop in the same Swift program, the client and the fallback in the binary, the `chip-helper` command and its text. After W4b |
 | W5 | Move the bash helpers onto the core. Carry a refusal through every command (5.3) |
@@ -1588,7 +1640,7 @@ The order the steps are built in (changed by the plan review, finding 7: four st
 a later one): W0, W1, W2 with W2c, W2d and W3 at the same time (they share no file), the
 T22 series with the mode on, W6a, W4b, W1b, W4, W4c, the chip run of T16 with the choice
 of build, W5, W6, W7, W8, W8b, W9. Done so far: W0 to W3, W2c, W2d, the T22 series with
-the mode on, W6a, W4b and W1b. In progress: W4.
+the mode on, W6a, W4b, W1b and W4. Next: the W1b follow-up, then W4c.
 
 Each step runs only its own tests while in progress. The full suite runs once on the final
 code. Tests write only to temporary folders, never to a real store, key or keychain.
