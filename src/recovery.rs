@@ -41,13 +41,14 @@ const USAGE: &str = "usage: fastsecrets recovery init [--out FILE] [--own-passph
        fastsecrets recovery test FILE
 
   init   create the recovery key: a post-quantum key, locked with a passphrase in FILE
-         (default: ~/fastsecrets-recovery-key.age) and never on disk unlocked. The
+         (default: ~/fastsecrets-pq-recovery-key.age) and never on disk unlocked. The
          passphrase is made for you and shown once: 26 characters in five groups, the
          dashes part of it. You then unlock the file once from your saved copy. Its
          public half is recorded in recovery.pub in the store and added to every scope
          this machine can read; those scopes are re-encrypted and pushed, and any scope
          it cannot read is named. Run it again with the same FILE to finish a run that
-         stopped. Then move FILE off these machines: a password manager, a USB stick.
+         stopped; to start over, move FILE aside or choose another file with --out FILE.
+         Then move FILE off these machines: a password manager, a USB stick.
      --out FILE         where to write it (a removable volume is a good place)
      --own-passphrase   type your own passphrase instead, twice; nothing checks how
                         strong it is
@@ -60,7 +61,7 @@ agent's shell.
 
 To recover with nothing but the file, the passphrase and a copy of the store:
 
-  age -d -i fastsecrets-recovery-key.age store/mac.env.age   # asks for the passphrase
+  age -d -i fastsecrets-pq-recovery-key.age store/mac.env.age   # asks for the passphrase
 
 exit status:
   0  done
@@ -148,7 +149,7 @@ pub fn main(args: &[OsString]) -> i32 {
     let cfg = Config::from_env();
     if !init {
         let Some(file) = file else {
-            errln!("{TEST}: which file? e.g. fastsecrets recovery test ~/fastsecrets-recovery-key.age");
+            errln!("{TEST}: which file? e.g. fastsecrets recovery test ~/fastsecrets-pq-recovery-key.age");
             return 2;
         };
         return test(&cfg, &file);
@@ -163,8 +164,10 @@ pub fn main(args: &[OsString]) -> i32 {
     }
     let file = match out {
         Some(p) => p,
+        // Not 0.6.0's ~/fastsecrets-recovery-key.age: a file there holds a classic key, which
+        // 1.0.0 never opens (plan 5.6), so a run with that default could never finish.
         None => match util::env_nonempty("HOME") {
-            Some(h) => Path::new(&h).join("fastsecrets-recovery-key.age"),
+            Some(h) => Path::new(&h).join("fastsecrets-pq-recovery-key.age"),
             None => {
                 errln!("{INIT}: HOME is not set; name the file with --out FILE");
                 return 1;
@@ -480,18 +483,21 @@ fn make_new(file: &Path, own: bool) -> Result<pq::FileKey, i32> {
     Err(gone("that did not unlock it"))
 }
 
-/// Steps 2 and 3 of a run that finishes an earlier one: `FILE` is unlocked with the
-/// passphrase from the user's saved copy, three tries, and must be the key `recovery.pub`
-/// records, when it records one. The file is never removed or changed here.
+/// Steps 2 and 3 of a run that finishes with a `FILE` that is there: it is unlocked with
+/// the passphrase from the user's saved copy, three tries, and must be the key
+/// `recovery.pub` records, when it records one. The file is never removed or changed here.
+/// Whether an earlier run made it cannot be known, so every way this ends without a key
+/// ends with how to start over instead.
 fn unlock_existing(file: &Path, recorded: Option<&str>) -> Result<pq::FileKey, i32> {
-    let bytes = read_file(file).map_err(|e| stop(&[format!("cannot read {}: {}", file.display(), e.kind())]))?;
+    let over = format!("to start over, move {} aside or choose another file with --out FILE", file.display());
+    let bytes = read_file(file).map_err(|e| stop(&[format!("cannot read {}: {}", file.display(), e.kind()), over.clone()]))?;
     let kept = format!("{} was left as it is and nothing was enrolled", file.display());
-    errln!("{INIT}: {} is there already: unlocking it, to finish what an earlier run started", file.display());
+    errln!("{INIT}: {} is there already: unlocking it to finish with it", file.display());
     for left in (0..3).rev() {
         let typed = match read_passphrase(&format!("{INIT}: the passphrase for {}:", file.display())) {
             Ok(t) => t,
-            Err(Stop::Interrupted) => return Err(stop(&["stopped by a signal".into(), kept])),
-            Err(Stop::Failed(why)) => return Err(stop(&[why, kept])),
+            Err(Stop::Interrupted) => return Err(stop(&["stopped by a signal".into(), kept, over])),
+            Err(Stop::Failed(why)) => return Err(stop(&[why, kept, over])),
         };
         let opened = match std::str::from_utf8(&typed) {
             Ok(p) => pq::unlock_recovery(&bytes, p),
@@ -503,6 +509,7 @@ fn unlock_existing(file: &Path, recorded: Option<&str>) -> Result<pq::FileKey, i
                     return Err(stop(&[
                         format!("{} is not this store's recovery key: recovery.pub records another", file.display()),
                         kept,
+                        over,
                     ]));
                 }
                 return Ok(key);
@@ -512,20 +519,18 @@ fn unlock_existing(file: &Path, recorded: Option<&str>) -> Result<pq::FileKey, i
                     errln!("{INIT}: that did not unlock it; try again ({left} left)");
                 }
             }
-            other => return Err(stop(&[format!("{}: {}", file.display(), describe(&other)), kept])),
+            other => return Err(stop(&[format!("{}: {}", file.display(), describe(&other)), kept, over])),
         }
     }
-    Err(stop(&[format!("that did not unlock it; {kept}")]))
+    Err(stop(&[format!("that did not unlock it; {kept}"), over]))
 }
 
-/// One line on an unlock that gave no key, for the user.
+/// One line on an unlock that gave no key, for the user. Each command adds its own advice.
 fn describe(u: &pq::Unlocked) -> String {
     match u {
         pq::Unlocked::Key { .. } => "it holds another key".into(),
         pq::Unlocked::WrongPassphrase => "wrong passphrase".into(),
-        pq::Unlocked::Classic => {
-            "a recovery file of fastsecrets 0.x (a classic key inside), which 1.0 cannot use; make a new one: fastsecrets recovery init".into()
-        }
+        pq::Unlocked::Classic => "a recovery file of fastsecrets 0.x (a classic key inside), which 1.0 cannot use".into(),
         pq::Unlocked::Refused(why) => format!("not a recovery file this tool unlocks: {why}"),
         pq::Unlocked::Damaged(why) => format!("damaged, or not a recovery file: {why}"),
     }
@@ -876,7 +881,8 @@ fn test(cfg: &Config, file: &Path) -> i32 {
             return 1;
         }
         other => {
-            errln!("{TEST}: {}: {}", file.display(), describe(&other));
+            let advice = if matches!(other, pq::Unlocked::Classic) { "; make a new one: fastsecrets recovery init" } else { "" };
+            errln!("{TEST}: {}: {}{advice}", file.display(), describe(&other));
             return 1;
         }
     };

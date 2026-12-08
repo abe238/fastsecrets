@@ -469,8 +469,14 @@ fn three_wrong_passphrases_enroll_nothing() {
     let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &["wrong-try-1", "wrong-try-2", "wrong-try-3"]);
     assert_eq!(code, 1, "{}", last_lines(&out));
     assert!(out.contains("was left as it is and nothing was enrolled"), "{}", last_lines(&out));
+    assert!(out.contains(&start_over(&file)), "{}", last_lines(&out));
     assert!(std::fs::read(&file).unwrap() == bytes, "the file was changed");
     assert_eq!(t.state(), before);
+}
+
+/// The last line of a run that cannot finish with the FILE that is there.
+fn start_over(file: &Path) -> String {
+    format!("to start over, move {} aside or choose another file with --out FILE", file.display())
 }
 
 /// D14: a list that one more file key would take over the header limit stops the run
@@ -567,6 +573,8 @@ fn a_repeated_run_follows_the_table() {
         let (code, out) = t.typed(&["recovery", "init", "--out", classic.to_str().unwrap()], &[PREFAB]);
         assert_eq!(code, 1, "{}", last_lines(&out));
         assert!(out.contains("a recovery file of fastsecrets 0.x"), "{}", last_lines(&out));
+        // Not the command just run: how to go on with this FILE, or without it.
+        assert!(!out.contains("make a new one") && out.contains(&start_over(&classic)), "{}", last_lines(&out));
         assert_eq!(t.state(), before);
     }
     // No FILE, recovery.pub there.
@@ -580,6 +588,32 @@ fn a_repeated_run_follows_the_table() {
         assert!(out.contains("a recovery key is already recorded") && out.contains("test it with: fastsecrets recovery test FILE"), "{out}");
         assert!(!out.contains("passphrase") && !file.exists(), "{out}");
     }
+}
+
+/// With no --out, FILE is 1.0.0's own default, ~/fastsecrets-pq-recovery-key.age (here a
+/// file locked at work factor 10, so the run finishes with it). The 0.6.0 file at the old
+/// default name, a classic key 1.0.0 cannot use, is never opened, changed or named.
+#[test]
+fn init_with_no_out_uses_its_own_default() {
+    let t = T::new("default");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    let old = t.s.home().join("fastsecrets-recovery-key.age");
+    prefab(&old, &classic_key(), PREFAB);
+    let old_bytes = std::fs::read(&old).unwrap();
+    let (text, rk) = new_key();
+    let file = t.s.home().join("fastsecrets-pq-recovery-key.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init"], &[PREFAB]);
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    for want in [format!("{} is there already", file.display()), "enrolled in: all".into(), format!("the locked key is at {}", file.display())] {
+        assert!(out.contains(&want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    assert!(!out.contains("fastsecrets-recovery-key.age"), "the old default was named: {}", last_lines(&out));
+    assert!(std::fs::read(&old).unwrap() == old_bytes, "the 0.6.0 file was changed");
+    assert_eq!(std::fs::read_to_string(t.dir().join("recovery.pub")).unwrap(), format!("{rk}\n"));
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
 }
 
 /// A push that fails in step 4 (the remote's hook says no) undoes the commit and
@@ -792,7 +826,7 @@ fn recovery_test_names_each_result() {
     prefab(&classic, &classic_key(), PREFAB);
     let (code, out) = t.typed(&["recovery", "test", classic.to_str().unwrap()], &[PREFAB]);
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("a recovery file of fastsecrets 0.x"), "{out}");
+    assert!(out.contains("a recovery file of fastsecrets 0.x") && out.contains("make a new one: fastsecrets recovery init"), "{out}");
 
     let (code, out) = t.typed(&["recovery", "test", t.file("all.env.age").to_str().unwrap()], &[PREFAB]);
     assert_eq!(code, 1, "{out}");
