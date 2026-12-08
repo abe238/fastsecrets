@@ -57,6 +57,9 @@ pub mod chip;
 pub mod chip_macos;
 pub mod chipkey;
 pub mod chipread;
+pub mod chipserve;
+#[cfg(target_os = "macos")]
+pub mod chipserve_macos;
 pub mod decrypt;
 pub mod handoff;
 mod hidden;
@@ -152,8 +155,16 @@ const ARMED: u8 = 0;
 const DISARMED: u8 = 1;
 const FIRED: u8 = 2;
 static WATCHDOG: AtomicU8 = AtomicU8::new(ARMED);
+/// When the watchdog fires, if it is armed: the served chip helper takes at most a quarter
+/// of what is left (chipserve::budget).
+static DEADLINE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+pub(crate) fn deadline() -> Option<Instant> {
+    DEADLINE.get().copied()
+}
 
 fn arm_watchdog(ms: u64) {
+    let _ = DEADLINE.set(Instant::now() + Duration::from_millis(ms));
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(ms));
         if WATCHDOG.compare_exchange(ARMED, FIRED, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
@@ -540,8 +551,9 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     trace::mark("scopes read");
 
     // A chip key: the identity that asks the helper and the chip, only when an entry
-    // carries this Mac's tag. A file key: the path it always had.
-    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::new()));
+    // carries this Mac's tag (the helper that stays running when the state folder says so).
+    // A file key: the path it always had.
+    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::with_state(&cfg.state_dir)));
     let dec = match (&chip_id, key.file()) {
         (Some(id), _) => Decrypter::chip(id),
         (None, Some(k)) => Decrypter::new(k),

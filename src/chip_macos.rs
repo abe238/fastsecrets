@@ -16,6 +16,8 @@ use std::time::Instant;
 
 use crate::chip::CT_PQ;
 use crate::chipread::{self, Backend, Fault, MadeKey, MlkemAnswer, Pending, Probe, TIME_LIMIT};
+use crate::chipserve::Served;
+use crate::chipserve_macos::ServedSys;
 use crate::p256tag::Ecdh;
 use crate::CF_ENCODING_AT_EXEC;
 use zeroize::Zeroizing;
@@ -45,11 +47,35 @@ pub struct System {
     /// Only an absolute path is ever tested or started (`Running::start`, `probe`). Empty
     /// when the version folder cannot be resolved: not installed.
     pub helper: PathBuf,
+    /// The helper that stays running, for the reads whose state folder is known (`get`,
+    /// `run`, `_decrypt`); used only when the user turned the option on.
+    served: Option<ServedSys>,
 }
 
 impl System {
+    /// Per-read only (`key new`'s self-test).
     pub fn new() -> System {
-        System { helper: chipread::helper_path().unwrap_or_default() }
+        System { helper: chipread::helper_path().unwrap_or_default(), served: None }
+    }
+
+    /// Per-read, or served when `state_dir` holds the option's marker.
+    pub fn with_state(state_dir: &Path) -> System {
+        let helper = chipread::helper_path().unwrap_or_default();
+        System { served: Some(ServedSys::new(state_dir, helper.clone())), helper }
+    }
+}
+
+/// The caller's own `__CF_USER_TEXT_ENCODING` entry, or the default CoreFoundation would
+/// set (se_macos.rs, the spike): the helper starts faster with it set. The whole
+/// environment of every helper start, per-read and served.
+pub(crate) fn cf_entry() -> CString {
+    let own = CF_ENCODING_AT_EXEC.load(Ordering::Relaxed);
+    if own.is_null() {
+        // SAFETY: plain syscall.
+        CString::new(format!("__CF_USER_TEXT_ENCODING=0x{:X}:0x0:0x0", unsafe { libc::getuid() })).expect("no NUL")
+    } else {
+        // SAFETY: a NUL-terminated string in the environment block from exec.
+        unsafe { std::ffi::CStr::from_ptr(own) }.to_owned()
     }
 }
 
@@ -104,16 +130,7 @@ impl Running {
             return Err(Fault::NotInstalled);
         }
         let path = CString::new(helper.as_os_str().as_bytes()).map_err(|_| Fault::CannotStart)?;
-        // The caller's own `__CF_USER_TEXT_ENCODING` entry, or the default CoreFoundation
-        // would set (se_macos.rs, the spike): the helper starts faster with it set.
-        let own = CF_ENCODING_AT_EXEC.load(Ordering::Relaxed);
-        let cf = if own.is_null() {
-            // SAFETY: plain syscall.
-            CString::new(format!("__CF_USER_TEXT_ENCODING=0x{:X}:0x0:0x0", unsafe { libc::getuid() })).expect("no NUL")
-        } else {
-            // SAFETY: a NUL-terminated string in the environment block from exec.
-            unsafe { std::ffi::CStr::from_ptr(own) }.to_owned()
-        };
+        let cf = cf_entry();
         let argv = [path.as_ptr() as *mut libc::c_char, std::ptr::null_mut()];
         let envp = [cf.as_ptr() as *mut libc::c_char, std::ptr::null_mut()];
         // SAFETY: pipes, spawn attributes and file actions are set up and destroyed here;
@@ -269,7 +286,7 @@ impl Running {
 /// Appends what of `chunk` still fits in `max + 1` bytes; true when `out` is then longer
 /// than `max` (malformed). `out` is made with room for `max + 1` bytes, so it never grows:
 /// a move to a larger buffer would leave the bytes read so far behind, not zeroized.
-fn append_capped(out: &mut Vec<u8>, chunk: &[u8], max: usize) -> bool {
+pub(crate) fn append_capped(out: &mut Vec<u8>, chunk: &[u8], max: usize) -> bool {
     let room = (max + 1).saturating_sub(out.len());
     out.extend_from_slice(&chunk[..chunk.len().min(room)]);
     out.len() > max
@@ -297,6 +314,10 @@ impl Backend for System {
 
     fn p256(&self, blob: &[u8]) -> Result<Box<dyn Ecdh>, Fault> {
         load_p256(blob)
+    }
+
+    fn served(&self) -> Option<&dyn Served> {
+        self.served.as_ref().filter(|s| s.on()).map(|s| s as &dyn Served)
     }
 }
 
@@ -353,12 +374,12 @@ mod tests {
     fn a_relative_helper_path_is_not_installed() {
         let rel = Path::new("Cargo.toml");
         assert!(rel.is_file(), "the test needs a file at a relative path");
-        let sys = System { helper: rel.to_path_buf() };
+        let sys = System { helper: rel.to_path_buf(), served: None };
         assert_eq!(sys.start(&[0u8; 40], &[&[0u8; CT_PQ]]).err(), Some(Fault::NotInstalled));
         assert_eq!(probe(rel), Ok(Probe::NotInstalled));
         assert_eq!(make_key(rel).err(), Some(Fault::NotInstalled));
         assert_eq!(make_key(Path::new("")).err(), Some(Fault::NotInstalled));
-        let none = System { helper: PathBuf::new() };
+        let none = System { helper: PathBuf::new(), served: None };
         assert_eq!(none.start(&[0u8; 40], &[&[0u8; CT_PQ]]).err(), Some(Fault::NotInstalled));
     }
 
