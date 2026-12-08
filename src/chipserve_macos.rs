@@ -29,7 +29,7 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
-fn euid() -> u32 {
+pub(crate) fn euid() -> u32 {
     // SAFETY: plain syscall.
     unsafe { libc::geteuid() }
 }
@@ -120,7 +120,7 @@ fn sockaddr(path: &Path) -> Option<libc::sockaddr_un> {
     Some(a)
 }
 
-enum Connect {
+pub(crate) enum Connect {
     /// The socket file went away between the `lstat` and the `connect`.
     Missing,
     /// Refused, or any other connect error: the lock decides (the refused rows).
@@ -131,7 +131,7 @@ enum Connect {
 
 /// A nonblocking connect by path. The descriptor is close-on-exec from the start, so a
 /// command `run` starts never inherits it.
-fn connect_path(sock: &Path, deadline: Instant) -> Result<OwnedFd, Connect> {
+pub(crate) fn connect_path(sock: &Path, deadline: Instant) -> Result<OwnedFd, Connect> {
     let addr = sockaddr(sock).ok_or(Connect::Failed)?;
     // SAFETY: plain syscalls; the descriptor is owned at once.
     unsafe {
@@ -178,7 +178,7 @@ fn connect_path(sock: &Path, deadline: Instant) -> Result<OwnedFd, Connect> {
 }
 
 /// Milliseconds to `deadline` for `poll`, at least 1; None when it has passed.
-fn left_ms(deadline: Instant) -> Option<libc::c_int> {
+pub(crate) fn left_ms(deadline: Instant) -> Option<libc::c_int> {
     let left = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())?;
     Some(left.as_micros().div_ceil(1000).clamp(1, 60_000) as libc::c_int)
 }

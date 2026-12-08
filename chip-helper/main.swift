@@ -304,7 +304,7 @@ func perRead() -> Never {
 /// The serve arguments a test may add. Only the test-keys build accepts any; the chip
 /// build refuses every extra argument. The binary never passes one.
 struct TestOptions {
-  /// Exit after this long without a request (default 10 minutes).
+  /// Exit after this long without a read, a kind 4 request (default 10 minutes).
   var idleMs = 600_000
   /// Sleep this long before writing each kind 4 answer.
   var delayMs = 0
@@ -672,20 +672,23 @@ func serve(_ args: [String]) -> Never {
       close(conn)
       continue
     }
-    lastRequest = monotonicMs()
     let before = accepted
     accepted &+= 1
     timer.schedule(deadline: .now() + .milliseconds(opts.requestLimitMs))
-    handle(conn, life: life, opts: opts, cache: cache, program: program, programId: programId, accepted: before)
+    let read = handle(conn, life: life, opts: opts, cache: cache, program: program, programId: programId, accepted: before)
     timer.schedule(deadline: .distantFuture)
     close(conn)
-    lastRequest = monotonicMs()
+    // Only a read restarts the idle clock: a connection alone (`chip-helper status`, or a
+    // program that polls) must not keep the helper and its loaded key handles alive.
+    if read { lastRequest = monotonicMs() }
   }
 }
 
-/// One connection, one request. Returns when it is answered or declined.
+/// One connection, one request. Returns when it is answered or declined: true only for a
+/// kind 4 request that parsed (answered, or declined by a failed chip step), the one kind
+/// that restarts the idle clock.
 @available(macOS 26.0, *)
-func handle(_ conn: Int32, life: Life, opts: TestOptions, cache: KeyCache, program: String, programId: [Int64], accepted: UInt32) {
+func handle(_ conn: Int32, life: Life, opts: TestOptions, cache: KeyCache, program: String, programId: [Int64], accepted: UInt32) -> Bool {
   var one: Int32 = 1
   _ = setsockopt(conn, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
   // A peer that connects and sends nothing must not block the loop: 1 second (the
@@ -696,18 +699,18 @@ func handle(_ conn: Int32, life: Life, opts: TestOptions, cache: KeyCache, progr
   // At each request, before any key work: the program file and the socket file.
   guard fileId(program) == programId else { life.quit(0) }
   guard life.ours() else { life.quit(0) }
-  guard let bytes = readConnection(conn) else { return }
+  guard let bytes = readConnection(conn) else { return false }
   var req = Reader(b: bytes)
-  guard req.take(4) == magic, let kind = req.take(1)?.first else { return }
+  guard req.take(4) == magic, let kind = req.take(1)?.first else { return false }
   switch kind {
   case kindMlkem:
-    guard let m = parseMlkem(&req) else { return }
+    guard let m = parseMlkem(&req) else { return false }
     if opts.hang {
       // Bounded: the request timer ends the helper before this sleep ends.
       sleepMs(opts.requestLimitMs + 1000)
-      return
+      return true
     }
-    guard var answer = cache.answer(m) else { return }
+    guard var answer = cache.answer(m) else { return true }
     defer { wipe(&answer) }
     #if FASTSECRETS_TEST_KEYS
       switch opts.garbage {
@@ -720,8 +723,9 @@ func handle(_ conn: Int32, life: Life, opts: TestOptions, cache: KeyCache, progr
     #endif
     if opts.delayMs > 0 { sleepMs(opts.delayMs) }
     _ = writeAll(conn, answer)
+    return true
   case kindExit:
-    guard req.atEnd else { return }
+    guard req.atEnd else { return false }
     life.quitAfter(conn, magic + [buildByte, kindExit])
   default:
     #if FASTSECRETS_TEST_KEYS
@@ -732,7 +736,7 @@ func handle(_ conn: Int32, life: Life, opts: TestOptions, cache: KeyCache, progr
       }
     #endif
     // Kinds 1, 2 and 3 and anything else: declined.
-    return
+    return false
   }
 }
 

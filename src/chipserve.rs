@@ -96,6 +96,21 @@ pub enum Reason {
 }
 
 impl Reason {
+    /// Every row, so `chip-helper status` shows a word from `last-fallback` only when it is
+    /// one of these.
+    pub const ALL: [Reason; 10] = [
+        Reason::Folder,
+        Reason::PathTooLong,
+        Reason::Stale,
+        Reason::RefusedWhileRunning,
+        Reason::Peer,
+        Reason::Slow,
+        Reason::Declined,
+        Reason::Garbage,
+        Reason::CheckFailed,
+        Reason::P256,
+    ];
+
     pub fn word(self) -> &'static str {
         match self {
             Reason::Folder => "folder",
@@ -180,19 +195,7 @@ mod tests {
         let v = env!("CARGO_PKG_VERSION");
         assert_eq!(socket_name(), format!("chip-{v}.sock"));
         assert_eq!(lock_name(), format!("chip-{v}.lock"));
-        let words = [
-            Reason::Folder,
-            Reason::PathTooLong,
-            Reason::Stale,
-            Reason::RefusedWhileRunning,
-            Reason::Peer,
-            Reason::Slow,
-            Reason::Declined,
-            Reason::Garbage,
-            Reason::CheckFailed,
-            Reason::P256,
-        ]
-        .map(Reason::word);
+        let words = Reason::ALL.map(Reason::word);
         assert!(words.iter().all(|w| w.bytes().all(|b| b.is_ascii_lowercase() || b == b' ' || b.is_ascii_digit())));
     }
 }

@@ -55,6 +55,7 @@ pub mod bech32;
 pub mod chip;
 #[cfg(target_os = "macos")]
 pub mod chip_macos;
+mod chiphelper;
 pub mod chipkey;
 pub mod chipread;
 pub mod chipserve;
@@ -637,6 +638,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         // Whole commands inside the binary (D13): no key or passphrase passes through a shell.
         Some(b"key") => return key::main(&args[2..]),
         Some(b"recovery") => return recovery::main(&args[2..]),
+        Some(b"chip-helper") => return chiphelper::main(&args[2..]),
         Some(b"help") => match args.get(2).map(|a| a.as_bytes()) {
             Some(b"get") => {
                 out!("{USAGE}");
@@ -645,6 +647,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             Some(b"run") => return runcmd::main(&[OsString::from("--help")]),
             Some(b"key") => return key::main(&[OsString::from("--help")]),
             Some(b"recovery") => return recovery::main(&[OsString::from("--help")]),
+            Some(b"chip-helper") => return chiphelper::main(&[OsString::from("--help")]),
             None => return top_help(),
             _ => return handoff::exec(b"help", &args[2..]),
         },
