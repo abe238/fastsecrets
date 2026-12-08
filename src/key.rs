@@ -410,10 +410,11 @@ fn tighten_default_folder(parent: &Path) -> Option<String> {
 }
 
 /// Exclusive create, no link followed, mode 600, written whole and synced, and then its
-/// folder synced too, so the new name survives a crash as well as the bytes (B4). A failure
-/// after the create removes the file this run made, and only that one: a file that was
-/// there first is never touched (the create fails with AlreadyExists).
-fn write_new(path: &Path, text: &[u8]) -> std::io::Result<()> {
+/// folder synced too (`sync_folder`), so the new name survives a crash as well as the bytes
+/// (B4). A failure after the create removes the file this run made, and only that one: a
+/// file that was there first is never touched (the create fails with AlreadyExists).
+/// `key new` and `recovery init --out` write through here.
+pub(crate) fn write_new(path: &Path, text: &[u8]) -> std::io::Result<()> {
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -421,12 +422,47 @@ fn write_new(path: &Path, text: &[u8]) -> std::io::Result<()> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)?;
     let folder = path.parent().unwrap_or(Path::new("/"));
-    let res = f.write_all(text).and_then(|()| f.sync_all()).and_then(|()| std::fs::File::open(folder)?.sync_all());
+    let res = f.write_all(text).and_then(|()| f.sync_all()).and_then(|()| sync_folder(folder));
     if res.is_err() {
         drop(f);
         let _ = std::fs::remove_file(path);
     }
     res
+}
+
+/// The two steps of a folder sync.
+#[derive(Clone, Copy, Debug)]
+enum FolderSync {
+    Open,
+    Sync,
+}
+
+/// Which failures of a folder sync are not failures of the write (PostgreSQL's
+/// `fsync_fname_ext` rule): opening the folder with "permission denied" (a folder the user
+/// may write but not read, mode 300: the write itself worked), and a sync answered with
+/// EINVAL or ENOTSUP/EOPNOTSUPP (a file system that cannot sync a folder, as a USB stick's
+/// may). Each only at its own step; every other error is a failed write. Compared as
+/// numbers: ENOTSUP and EOPNOTSUPP are one value on Linux and two on a Mac.
+fn folder_sync_tolerated(step: FolderSync, e: &std::io::Error) -> bool {
+    match (step, e.raw_os_error()) {
+        (FolderSync::Open, Some(n)) => n == libc::EACCES,
+        (FolderSync::Sync, Some(n)) => n == libc::EINVAL || n == libc::ENOTSUP || n == libc::EOPNOTSUPP,
+        (_, None) => false,
+    }
+}
+
+/// Syncs a folder, so a name just made in it survives a crash. Failures that say only that
+/// this folder cannot be synced are not errors (`folder_sync_tolerated`).
+fn sync_folder(folder: &Path) -> std::io::Result<()> {
+    let f = match std::fs::File::open(folder) {
+        Ok(f) => f,
+        Err(e) if folder_sync_tolerated(FolderSync::Open, &e) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    match f.sync_all() {
+        Err(e) if folder_sync_tolerated(FolderSync::Sync, &e) => Ok(()),
+        r => r,
+    }
 }
 
 /// Step 2 (D19): true for a chip key. `--file` asks nothing. Otherwise the helper in this
@@ -583,6 +619,34 @@ mod tests {
         std::os::unix::fs::symlink(root.join("a"), root.join("link")).unwrap();
         assert_eq!(resolve(&root.join("link/b")).unwrap().0, real_root.join("a"));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The folder sync rule: "permission denied" at the open, and EINVAL or
+    /// ENOTSUP/EOPNOTSUPP at the sync, are tolerated, each only at its own step; every other
+    /// error, and an error with no number, is a failed write.
+    #[test]
+    fn folder_sync_tolerates_only_a_folder_that_cannot_be_synced() {
+        use std::io::Error;
+        let os = Error::from_raw_os_error;
+        for (step, n, want) in [
+            (FolderSync::Open, libc::EACCES, true),
+            (FolderSync::Open, libc::EPERM, false),
+            (FolderSync::Open, libc::ENOENT, false),
+            (FolderSync::Open, libc::EINVAL, false),
+            (FolderSync::Open, libc::ENOTSUP, false),
+            (FolderSync::Sync, libc::EINVAL, true),
+            (FolderSync::Sync, libc::ENOTSUP, true),
+            (FolderSync::Sync, libc::EOPNOTSUPP, true),
+            (FolderSync::Sync, libc::EACCES, false),
+            (FolderSync::Sync, libc::EIO, false),
+            (FolderSync::Sync, libc::ENOSPC, false),
+            (FolderSync::Sync, libc::EBADF, false),
+        ] {
+            assert_eq!(folder_sync_tolerated(step, &os(n)), want, "{step:?} errno {n}");
+        }
+        for step in [FolderSync::Open, FolderSync::Sync] {
+            assert!(!folder_sync_tolerated(step, &Error::other("no number")), "{step:?}");
+        }
     }
 
     #[test]
