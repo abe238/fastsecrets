@@ -855,6 +855,148 @@ fn an_undo_after_a_pull_keeps_the_remote_change() {
     assert_eq!(t.git(&["status", "--porcelain"]), "");
 }
 
+const LIST_COMMIT: &str = "fastsecrets recovery init: add the recovery key to ";
+const RECORD_COMMIT: &str = "fastsecrets recovery init: record the recovery key";
+
+/// Hooks for an undo: once, at the first pull while HEAD's subject starts with `subject`,
+/// the shell line `then` runs; and the origin refuses every push whose tip's subject starts
+/// with `refused`.
+fn undo_hooks(t: &T, subject: &str, then: &str, refused: &str) {
+    let (git, gate) = (real_git(), t.gate());
+    let (git, gate) = (git.display(), gate.display());
+    exec_file(
+        &t.gate().join("on-pull"),
+        &format!(
+            "#!/bin/sh\n[ -e '{gate}/moved' ] && exit 0\n\
+             case \"$('{git}' -C '{store}' log -1 --format=%s)\" in\n  '{subject}'*) ;;\n  *) exit 0 ;;\nesac\n\
+             : >'{gate}/moved'\n{then}\n",
+            store = t.dir().display()
+        ),
+    );
+    exec_file(
+        &t.s.root.join("origin.git/hooks/pre-receive"),
+        &format!(
+            "#!/bin/sh\nwhile read old new ref; do\n  \
+               case \"$('{git}' log -1 --format=%s \"$new\")\" in\n    \
+                 '{refused}'*) echo 'test hook: refused' >&2; exit 1 ;;\n  \
+               esac\ndone\nexit 0\n"
+        ),
+    );
+}
+
+/// The shell line of another machine that adds itself at the top of `all`'s list (away from
+/// the lines a run adds at the end, so a rebase is clean) and pushes.
+fn adds_itself_at_the_top(t: &T, machine: &str) -> String {
+    format!(
+        "'{git}' clone -q '{origin}' '{other}' || exit 1\n\
+         {{ printf '# another machine\\n%s\\n' '{machine}'; cat '{other}/recipients/all.txt'; }} >'{other}/all.new' || exit 1\n\
+         mv '{other}/all.new' '{other}/recipients/all.txt' || exit 1\n\
+         '{git}' -C '{other}' commit -q -am 'add a machine' || exit 1\n\
+         '{git}' -C '{other}' push -q origin main",
+        git = real_git().display(),
+        origin = t.s.root.join("origin.git").display(),
+        other = t.s.root.join("other").display(),
+    )
+}
+
+/// An undo after a pull that moved HEAD, for a list commit with a list HEAD has and a list
+/// that was not committed before the run: the first comes from HEAD (the remote's change
+/// kept), the second gets its bytes from before the run back and stays uncommitted, never
+/// removed.
+#[test]
+fn an_undo_after_a_pull_keeps_a_list_not_committed_yet() {
+    let t = T::new("undo-untracked");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    let extra = format!("# me\n{}\n", t.me);
+    std::fs::write(t.list("extra"), &extra).unwrap();
+    let (_, machine) = new_key();
+    undo_hooks(&t, LIST_COMMIT, &adds_itself_at_the_top(&t, &machine), LIST_COMMIT);
+    let (text, _) = new_key();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    assert!(t.gate().join("moved").exists(), "the remote change was never made: {}", last_lines(&out));
+    for want in ["could not publish it", "the change was undone on this machine"] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    let head = t.git(&["show", "HEAD:recipients/all.txt"]);
+    assert!(head.starts_with("# another machine\n"), "HEAD does not hold the remote's change");
+    assert!(std::fs::read_to_string(t.list("all")).unwrap().trim_end() == head, "the tracked list is not HEAD's");
+    assert!(t.list("extra").exists(), "the list that was not committed was removed");
+    assert!(std::fs::read_to_string(t.list("extra")).unwrap() == extra, "the list that was not committed was changed");
+    assert_eq!(t.git(&["status", "--porcelain", "--", "recipients/extra.txt"]), "?? recipients/extra.txt");
+}
+
+/// The same for a recovery.pub an earlier run left, not committed: record commits it, the
+/// pull moves HEAD, the push fails, and the undo leaves the file as it was.
+#[test]
+fn an_undo_after_a_pull_keeps_a_recovery_pub_an_earlier_run_left() {
+    let t = T::new("undo-pub");
+    let (text, rk) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
+    t.publish();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    let (_, machine) = new_key();
+    undo_hooks(&t, RECORD_COMMIT, &adds_itself_at_the_top(&t, &machine), RECORD_COMMIT);
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    assert!(t.gate().join("moved").exists(), "the remote change was never made: {}", last_lines(&out));
+    for want in ["recovery.pub already records this key", "could not publish it", "the change was undone on this machine"] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    assert!(t.dir().join("recovery.pub").exists(), "recovery.pub was removed");
+    assert!(std::fs::read_to_string(t.dir().join("recovery.pub")).unwrap() == format!("{rk}\n"), "recovery.pub was changed");
+    assert_eq!(t.git(&["status", "--porcelain", "--", "recovery.pub"]), "?? recovery.pub");
+}
+
+/// Undo's other ends, as before: a commit that fails puts the list back from the bytes saved
+/// before the write; a checkout that is not where the run left it stops at COMMITTED LOCALLY
+/// and puts nothing back.
+#[test]
+fn the_other_undo_exits_are_as_before() {
+    {
+        let t = T::new("undo-commit");
+        std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+        t.publish();
+        let all = std::fs::read(t.list("all")).unwrap();
+        exec_file(
+            &t.dir().join(".git/hooks/commit-msg"),
+            &format!("#!/bin/sh\ncase \"$(head -1 \"$1\")\" in\n  '{LIST_COMMIT}'*) echo 'test hook: refused' >&2; exit 1 ;;\nesac\nexit 0\n"),
+        );
+        let (text, _) = new_key();
+        let file = t.s.root.join("rk.age");
+        prefab(&file, &text, PREFAB);
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+        assert_eq!(code, 1, "{}", last_lines(&out));
+        for want in ["recorded the recovery key in recovery.pub (pushed)", "git commit failed (see above)", "the change was undone on this machine; nothing changed anywhere"] {
+            assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+        }
+        assert!(std::fs::read(t.list("all")).unwrap() == all, "the list was not put back");
+        assert_eq!(t.git(&["status", "--porcelain"]), "");
+        assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    }
+    {
+        let t = T::new("undo-local");
+        std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+        t.publish();
+        let own = format!("'{}' -C '{}' commit -q --allow-empty -m 'a commit of its own'", real_git().display(), t.dir().display());
+        undo_hooks(&t, LIST_COMMIT, &own, "a commit of its own");
+        let (text, rk) = new_key();
+        let file = t.s.root.join("rk.age");
+        prefab(&file, &text, PREFAB);
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+        assert_eq!(code, 1, "{}", last_lines(&out));
+        assert!(out.contains("COMMITTED LOCALLY BUT NOT PUSHED"), "{}", last_lines(&out));
+        assert!(!out.contains("the change was undone"), "{}", last_lines(&out));
+        assert_eq!(t.git(&["log", "-1", "--format=%s"]), "a commit of its own");
+        assert!(std::fs::read_to_string(t.list("all")).unwrap().contains(&rk), "the list was put back");
+    }
+}
+
 /// The scopes are read again after record's pull. While this machine waits at the prompt
 /// (after step 1 read the scopes, before the pull), another machine pushes a new scope with
 /// this machine on its list, and a first store file for a scope that was empty: the new

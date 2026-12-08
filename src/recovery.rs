@@ -707,9 +707,9 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
                 return Err(stop(&["stopped by a signal; recovery.pub is not committed".into(), keep_line(file)]));
             }
             signals(Signals::Ignore);
-            // It was there before this run: an undo with HEAD where it was leaves it as it
-            // is (after a pull that moved HEAD, it comes from HEAD, as every path does).
-            let res = publish(plan, git, RECORD, &["recovery.pub"], || Ok(()), || {});
+            // It was there before this run, and no undo touches it: its saved state is the
+            // file as it is (HEAD, even after a pull moved it, has no recovery.pub).
+            let res = publish(plan, git, RECORD, &["recovery.pub"], || Ok(()), |_| {});
             signals(Signals::Note);
             return match res {
                 Ok(how) => {
@@ -746,7 +746,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
     let res = publish(plan, git, RECORD, &["recovery.pub"], || {
         pq::write_file(&rp, format!("{}\n", rkey.recipient()).as_bytes())
             .map_err(|e| format!("cannot write {}: {}", rp.display(), e.kind()))
-    }, || {
+    }, |_| {
         let _ = std::fs::remove_file(&rp);
     });
     signals(Signals::Note);
@@ -760,7 +760,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
 }
 
 /// Writes a change (`write`), then commits exactly `paths` and pushes, as one change that
-/// reaches the remote or is undone (`restore` puts back the files as they were before the
+/// reaches the remote or is undone (`restore` puts one of `paths` back as it was before the
 /// write; a write that fails half way is put back the same way). Returns how far it went,
 /// or the line of what failed.
 fn publish(
@@ -769,10 +769,10 @@ fn publish(
     msg: &str,
     paths: &[&str],
     write: impl FnOnce() -> Result<(), String>,
-    restore: impl FnOnce(),
+    restore: impl Fn(&str),
 ) -> Result<&'static str, String> {
     if let Err(why) = write() {
-        restore();
+        paths.iter().for_each(|p| restore(p));
         return Err(why);
     }
     if !plan.repo {
@@ -801,12 +801,15 @@ fn publish(
 }
 
 /// `_undo` of fastsecrets-edit: only ever the commit this run made, found by its subject.
-/// The saved bytes (`restore`) go back only when HEAD is again `before`, where it was just
-/// before the commit. A pull that rebased the commit leaves HEAD at the remote's tip, which
-/// may hold a remote change to the same files: then each path comes from HEAD, as bash
+/// The saved bytes (`restore`) go back when HEAD is again `before`, where it was just before
+/// the commit. A pull that rebased the commit leaves HEAD at the remote's tip, which may
+/// hold a remote change to the same files: then a path HEAD has comes from HEAD, as bash
 /// restores it, or the working tree would silently revert that change for the next write
-/// to commit. Nothing is put back after a stop at COMMITTED LOCALLY.
-fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl FnOnce()) {
+/// to commit. A path HEAD lacks was not committed before this run (one the remote deleted
+/// would have stopped the rebase), so it gets its saved state, never a removal: a list that
+/// was not committed yet, or a recovery.pub an earlier run left, stays as it was. Nothing is
+/// put back after a stop at COMMITTED LOCALLY.
+fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl Fn(&str)) {
     git.quiet(&["rebase", "--abort"]);
     if committed {
         if git.output(&["log", "-1", "--format=%s"]).is_none_or(|s| s.strip_suffix(b"\n").unwrap_or(&s) != msg.as_bytes()) {
@@ -819,15 +822,12 @@ fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[
     let mut reset = vec!["reset", "-q", "HEAD", "--"];
     reset.extend_from_slice(paths);
     git.quiet(&reset);
-    if git.head().as_deref() == before {
-        restore();
-    } else {
-        for p in paths {
-            if git.quiet(&["cat-file", "-e", &format!("HEAD:{p}")]) {
-                git.quiet(&["checkout", "-q", "HEAD", "--", p]);
-            } else {
-                let _ = std::fs::remove_file(git.0.join(p));
-            }
+    let moved = git.head().as_deref() != before;
+    for p in paths {
+        if moved && git.quiet(&["cat-file", "-e", &format!("HEAD:{p}")]) {
+            git.quiet(&["checkout", "-q", "HEAD", "--", p]);
+        } else {
+            restore(p);
         }
     }
     errln!("{INIT}: the change was undone on this machine; nothing changed anywhere");
@@ -872,7 +872,7 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
                 }
                 Ok(())
             },
-            || restore_lists(&originals.borrow()),
+            |p| restore_list(&originals.borrow(), &git.0.join(p)),
         );
         signals(Signals::Note);
         match res {
@@ -881,7 +881,8 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
                 done.extend(names.iter().map(|n| n.to_string()));
             }
             // `publish` put back what it could: never here again, after an undo that stopped
-            // at COMMITTED LOCALLY, or from saved bytes when a pull moved HEAD.
+            // at COMMITTED LOCALLY, or from saved bytes for a list HEAD has, when a pull
+            // moved HEAD.
             Err(why) => {
                 errln!("{INIT}: {why}");
                 failed.extend(names.iter().map(|n| n.to_string()));
@@ -1014,10 +1015,10 @@ fn add_to_list(list: &Path, recipient: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Puts each list back as it was, each through a temp file and a rename: a crash in the
-/// middle never leaves a shortened list.
-fn restore_lists(originals: &[(PathBuf, Vec<u8>)]) {
-    for (p, b) in originals {
+/// Puts `list` back as it was, when `originals` saved it, through a temp file and a rename:
+/// a crash in the middle never leaves a shortened list.
+fn restore_list(originals: &[(PathBuf, Vec<u8>)], list: &Path) {
+    if let Some((p, b)) = originals.iter().find(|(p, _)| p == list) {
         let _ = pq::write_file(p, b);
     }
 }
