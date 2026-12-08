@@ -13,10 +13,11 @@
 #
 # For a plain tag, the preflight job runs after the build and before the GitHub release is
 # created: the crate must pass `cargo publish --dry-run`, crates.io must hand out a publish
-# token, and the tap token (when set) must reach the tap. A run of the release test (plan T1, run C) showed why: the release was public
-# and "latest" before the tap step ran and failed. The release job does not run when
-# preflight fails, and its first step fails when preflight ran in an earlier attempt of the
-# run (a re-run of the release job alone keeps preflight's old result).
+# token, and the tap token (when set) must reach the tap. A run of the release test (plan
+# T1, run C) showed why: the release was public and "latest" before the tap step ran and
+# failed. The release job does not run when preflight fails, and its first step fails when
+# preflight ran in an earlier attempt of the run (a re-run of the release job alone keeps
+# preflight's old result).
 #
 # A tag with a "-" in it (v1.0.0-rc.1) is a release candidate. It becomes a GitHub
 # pre-release, which releases/latest never points at, so `fastsecrets update` and install.sh
