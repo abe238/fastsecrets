@@ -6,9 +6,15 @@
 # on PATH in every case: the job runs on Ubuntu with GNU `base64 -w0`, which macOS's base64
 # does not take. The stand-ins record their arguments, answer what the case sets, and
 # reach no network; the steps get a cleared environment with dummy token names. Anything
-# in the job this test does not know (an `if:`, an env entry, a `uses:` step, `${{` in a
-# script, any other key) fails the test, so a change to the job cannot pass by being
-# skipped here.
+# in the job this test does not know fails the test, so a change to the job cannot pass by
+# being skipped here. At the job level: a key other than needs, if, runs-on, permissions,
+# env and steps (each once), any other line before the first step, permissions that lack
+# contents: read or hold a write, and an env other than the one line
+# `HAVE_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}` (the cases set it to "true" or
+# "false"; without it the test stops before the cases, which never stand in for it). Of
+# needs, if and runs-on only the names are checked, not their values. In a step: a key
+# other than name, if, env and run (so `uses:` and `continue-on-error:` fail), an `if:` or
+# an env entry it does not know, and `${{` in a script.
 #   RELEASE_YML=FILE      run it on another copy of the workflow (an older commit's, to compare)
 #   RELEASE_TAP_LOG=DIR   keep each case's records and the extracted steps there
 . "$(dirname "$0")/lib.sh"
@@ -46,15 +52,26 @@ awk -v dir="$SD" '
     if ($0 ~ /^          [A-Za-z_][A-Za-z0-9_]*:/) { s = $0; sub(/^ +/, "", s); out("env", s); next }
     inenv = 0
   }
-  /^    permissions:[ ]*$/ { perm = 1; next }
   perm {
     if ($0 ~ /^      [^ ]/) { s = $0; sub(/^ +/, "", s); sub(/[ ]+#.*$/, "", s); print s > (dir "/permissions"); next }
     perm = 0
   }
+  jenv {
+    if ($0 ~ /^      [^ ]/) { s = $0; sub(/^ +/, "", s); print s > (dir "/jobenv"); next }
+    jenv = 0
+  }
   /^[ ]*#/ || /^[ ]*$/ { next }
+  /^    [^ ]/ {
+    s = $0; sub(/^ +/, "", s); k = s; sub(/:.*/, "", k); v = s; sub(/^[^:]*:[ ]*/, "", v)
+    print k > (dir "/jobkeys")
+    if (k == "permissions" && v == "") perm = 1
+    if (k == "env" && v == "") jenv = 1
+    next
+  }
   /^      - / { n++; s = $0; sub(/^      - /, "", s); key(s); next }
   n > 0 && /^        [A-Za-z_-]+:/ { s = $0; sub(/^        /, "", s); key(s); next }
   n > 0 { out("other", $0) }
+  { print > (dir "/jobother") }
   END { print n > (dir "/count") }
 ' "$WF"
 NSTEPS="$(cat "$SD/count" 2>/dev/null)"
@@ -62,16 +79,50 @@ case "$NSTEPS" in [3-9]) pass ;; *) fail "the tap job's steps were not found in 
 # The job's token reads the latest release: in a private repository that needs contents: read.
 has "the tap job's permissions hold contents: read" "$(cat "$SD/permissions" 2>/dev/null)" "contents: read"
 hasnt "and nothing that writes" "$(cat "$SD/permissions" 2>/dev/null)" "write"
+# The job's own keys, wherever they stand in the job: these six, each once, and no other
+# line before the first step.
+JOB_KEYS="needs if runs-on permissions env steps"
+for k in $JOB_KEYS; do
+  c="$(grep -c -x -F -e "$k" "$SD/jobkeys" 2>/dev/null)"
+  case "${c:-0}" in
+    1) ;;
+    0) fail "the tap job has no '$k:' key" ;;
+    *) fail "the tap job has '$k:' $c times" ;;
+  esac
+done
+while IFS= read -r k; do
+  case " $JOB_KEYS " in *" $k "*) ;; *) fail "the tap job has a key this test does not know: '$k:'" ;; esac
+done < <(cat "$SD/jobkeys" 2>/dev/null)
+[ -f "$SD/jobother" ] && fail "the tap job has a line this test does not know: $(head -1 "$SD/jobother")"
 i=0
 while [ "$i" -lt "$NSTEPS" ]; do
   i=$((i+1))
-  [ -f "$SD/$i.other" ] && fail "step $i has a line this test does not know: $(head -1 "$SD/$i.other")"
-  [ -f "$SD/$i.uses" ] && fail "step $i is a uses: step, which this test cannot run"
+  for f in "$SD/$i".*; do
+    [ -e "$f" ] || continue
+    case "${f##*/"$i".}" in
+      name|if|env|run) ;;
+      other) fail "step $i has a line this test does not know: $(head -1 "$f")" ;;
+      uses) fail "step $i is a uses: step, which this test cannot run" ;;
+      *) fail "step $i has a key this test does not know: '${f##*/"$i".}:'" ;;
+    esac
+  done
   [ -f "$SD/$i.run" ] || fail "step $i has no run:"
   # shellcheck disable=SC2016  # the literal text ${{, not an expansion
   grep -q -F '${{' "$SD/$i.run" 2>/dev/null && fail "step $i's script holds \${{, which GitHub fills in and this test does not"
 done
 if [ -n "${RELEASE_TAP_LOG:-}" ]; then mkdir -p "$RELEASE_TAP_LOG/steps" && cp "$SD"/* "$RELEASE_TAP_LOG/steps/"; fi
+# The job's env: exactly the one line whose value the cases set, "true" or "false". Without
+# it, on GitHub every step that writes would skip; the cases never stand in for it.
+TOKEN_LINE="HAVE_TAP_TOKEN: \${{ secrets.HOMEBREW_TAP_TOKEN != '' }}"
+c="$(grep -c -x -F -e "$TOKEN_LINE" "$SD/jobenv" 2>/dev/null)"
+case "${c:-0}" in
+  1) ;;
+  0) fail "the tap job's env has no line '$TOKEN_LINE': the cases are not run"; finish; exit 1 ;;
+  *) fail "the tap job's env has '$TOKEN_LINE' $c times" ;;
+esac
+while IFS= read -r line; do
+  [ "$line" = "$TOKEN_LINE" ] || fail "the tap job's env has an entry this test does not know: $line"
+done < <(cat "$SD/jobenv" 2>/dev/null)
 
 # ---- the stand-ins ---------------------------------------------------------------------
 STUBS="$T/stubs"; mkdir -p "$STUBS"
