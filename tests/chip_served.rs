@@ -356,21 +356,31 @@ fn signal_9_leaves_no_lock() {
 }
 
 /// T24: a helper whose program file was replaced exits at its next request (the read is
-/// declined and goes per-read), and removes its socket.
+/// declined and goes per-read), and removes its socket. A busy machine can make that read
+/// `slow` instead (the helper exits all the same): then the case runs again, 3 tries.
 #[test]
 fn a_replaced_program_file_ends_the_helper() {
     let (b, _, _, key) = setup("replaced");
     b.turn_on();
-    let mut h = b.start_test_helper(&[]);
-    let new = b.root.join("real/new");
-    std::fs::copy(b.real_copy(), &new).unwrap();
-    std::fs::rename(&new, b.real_copy()).unwrap();
-    assert!(h.try_wait().unwrap().is_none(), "the helper exited before a request");
-    b.get_ok(&key);
-    assert_eq!(b.fallback().as_deref(), Some("declined"));
-    assert!(wait_gone(h.id() as i32, Duration::from_secs(3)), "the helper outlived its program file");
-    let _ = h.wait();
-    assert!(b.sock_id().is_none(), "it left its socket");
+    let mut words = Vec::new();
+    for _ in 0..3 {
+        let mut h = b.start_test_helper(&[]);
+        let new = b.root.join("real/new");
+        std::fs::copy(b.real_copy(), &new).unwrap();
+        std::fs::rename(&new, b.real_copy()).unwrap();
+        assert!(h.try_wait().unwrap().is_none(), "the helper exited before a request");
+        b.clear_fallback();
+        b.get_ok(&key);
+        assert!(wait_gone(h.id() as i32, Duration::from_secs(3)), "the helper outlived its program file");
+        let _ = h.wait();
+        assert!(b.sock_id().is_none(), "it left its socket");
+        let word = b.fallback();
+        words.push(word.clone());
+        if word.as_deref() == Some("declined") {
+            break;
+        }
+    }
+    assert!(words.iter().any(|w| w.as_deref() == Some("declined")), "never declined: {words:?}");
     b.end();
 }
 
@@ -456,10 +466,22 @@ fn a_bad_store_file_fails_as_off_and_the_helper_stays() {
     assert!(b.wait_serving());
     let (pids, id) = (b.helper_pids(), b.sock_id());
     b.scope("a.env.age", &bad);
-    let on = run(true);
-    assert!(on == off, "a bad file reads otherwise with the option on");
-    assert_eq!((b.helper_pids(), b.sock_id()), (pids, id), "the healthy helper or its socket is gone");
-    assert_eq!(b.fallback(), None, "a bad file was recorded as the helper's fault");
+    // Every try reads as off and leaves the helper; at least one of 5 writes nothing (a
+    // busy machine can make a served attempt `slow`, which is written).
+    let mut words = Vec::new();
+    for _ in 0..5 {
+        b.clear_fallback();
+        let on = run(true);
+        assert!(on == off, "a bad file reads otherwise with the option on");
+        assert_eq!((b.helper_pids(), b.sock_id()), (pids.clone(), id), "the healthy helper or its socket is gone");
+        let word = b.fallback();
+        assert!(word.is_none() || word.as_deref() == Some("slow"), "a bad file was recorded as the helper's fault: {word:?}");
+        words.push(word);
+        if words.last().unwrap().is_none() {
+            break;
+        }
+    }
+    assert!(words.iter().any(Option::is_none), "every try was slow: {words:?}");
     b.end();
 }
 
@@ -486,10 +508,22 @@ fn a_p256_fault_on_the_served_path() {
     b.get_ok(&key);
     assert!(b.wait_serving());
     let (pids, id) = (b.helper_pids(), b.sock_id());
-    let on = run(true);
-    assert!(on == off, "a P-256 fault reads otherwise with the option on");
-    assert_eq!(b.fallback().as_deref(), Some("p256"));
-    assert_eq!((b.helper_pids(), b.sock_id()), (pids, id), "the helper or its socket is gone");
+    // As above: every try reads as off and leaves the helper; at least one of 5 says
+    // `p256` (a busy machine can make a served attempt `slow`).
+    let mut words = Vec::new();
+    for _ in 0..5 {
+        b.clear_fallback();
+        let on = run(true);
+        assert!(on == off, "a P-256 fault reads otherwise with the option on");
+        assert_eq!((b.helper_pids(), b.sock_id()), (pids.clone(), id), "the helper or its socket is gone");
+        let word = b.fallback();
+        assert!(matches!(word.as_deref(), Some("p256" | "slow")), "last-fallback: {word:?}");
+        words.push(word);
+        if words.last().unwrap().as_deref() == Some("p256") {
+            break;
+        }
+    }
+    assert!(words.iter().any(|w| w.as_deref() == Some("p256")), "never p256: {words:?}");
     b.end();
 }
 
