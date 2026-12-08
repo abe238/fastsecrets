@@ -259,41 +259,22 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
             "or, to finish a run that stopped, run this again with that file: --out FILE".into(),
         ]);
     }
+    let nothing_made = |mut lines: Vec<String>| {
+        if let Some(l) = lines.last_mut() {
+            l.push_str("; nothing was made");
+        }
+        stop(&lines)
+    };
     let scopes = match read_scopes(store, &me) {
         Ok(s) => s,
-        Err(mut lines) => {
-            if let Some(l) = lines.last_mut() {
-                l.push_str("; nothing was made");
-            }
-            return stop(&lines);
-        }
+        Err(lines) => return nothing_made(lines),
     };
     if !scopes.iter().any(|s| s.mine) {
         return stop(&["this machine is in no recipients list".into()]);
     }
-    // The header limit (D14), counted by the core with one more file key, for every list
-    // this run will add the key to. On a run to finish, a list that already holds the
-    // recorded key gets nothing more.
-    let mut over = Vec::new();
-    for s in scopes.iter().filter(|s| s.mine) {
-        let Ok(r) = std::fs::read(&s.list).map_err(|_| ()).and_then(|t| pq::parse_recipients(&t).map_err(|_| ())) else {
-            return stop(&[format!("cannot read {}", s.list.display())]);
-        };
-        if recorded.as_ref().is_some_and(|k| r.contains(k)) {
-            continue;
-        }
-        let n = r.header_bytes_with_one_more_file_key();
-        if n > pq::MAX_HEADER {
-            over.push(format!(
-                "scope {}: with one more key its files could need {n} header bytes, over the limit of {}",
-                s.name,
-                pq::MAX_HEADER
-            ));
-        }
-    }
-    if !over.is_empty() {
-        over.push("remove a key from that recipients list first; nothing was made".into());
-        return stop(&over);
+    // On a run to finish, a list that already holds the recorded key gets nothing more.
+    if let Err(lines) = header_limit(&scopes, recorded.as_deref()) {
+        return nothing_made(lines);
     }
     if scopes.iter().any(|s| s.mine && !s.files.is_empty()) {
         let edit = handoff::libexec_dir().map(|d| d.join("fastsecrets-edit"));
@@ -317,7 +298,7 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
     if scopes.iter().any(|s| !s.mine) {
         errln!("{INIT}: it cannot read these, which a machine that can will finish (named again at the end): {}", names(false));
     }
-    let plan = Plan { file: file.to_path_buf(), scopes, repo, origin };
+    let mut plan = Plan { file: file.to_path_buf(), scopes, repo, origin };
 
     // Steps 2 and 3. From here a signal is noted, and acted on where nothing is half done.
     signals(Signals::Note);
@@ -340,6 +321,22 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
     if let Err(code) = record(&plan, &git, &rkey, made_here) {
         return code;
     }
+    // The scopes again, still under the lock: step 1 read them before record's pull, which
+    // may bring a scope another machine made with this one on its list, or the first store
+    // file of a scope that was empty. Step 5 works from this reading; a list that does not
+    // pass stops it before any scope is touched.
+    let scopes = match read_scopes(store, &me).and_then(|s| header_limit(&s, Some(rkey.recipient())).map(|()| s)) {
+        Ok(s) => s,
+        Err(mut lines) => {
+            lines.push(format!("the recovery key is recorded; to finish, run this again with --out {}", file.display()));
+            return stop(&lines);
+        }
+    };
+    let new: Vec<&str> = scopes.iter().filter(|s| !plan.scopes.iter().any(|o| o.name == s.name)).map(|s| s.name.as_str()).collect();
+    if !new.is_empty() {
+        errln!("{INIT}: the pull brought scopes that were not there before: {}", new.join(" "));
+    }
+    plan.scopes = scopes;
 
     // Step 5: every scope this machine reads.
     let (done, failed) = enroll(&plan, &git, &rkey, &lock);
@@ -423,6 +420,34 @@ fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
         out.push(Scope { mine: r.contains(me), name, list, files });
     }
     Ok(out)
+}
+
+/// The header limit (D14), counted by the core with one more file key, for every list this
+/// run will add the key to: a list that already holds `recorded` gets nothing more. The
+/// lines of what does not pass, the last one what to do; the caller says what that leaves.
+fn header_limit(scopes: &[Scope], recorded: Option<&str>) -> Result<(), Vec<String>> {
+    let mut over = Vec::new();
+    for s in scopes.iter().filter(|s| s.mine) {
+        let Ok(r) = std::fs::read(&s.list).map_err(|_| ()).and_then(|t| pq::parse_recipients(&t).map_err(|_| ())) else {
+            return Err(vec![format!("cannot read {}", s.list.display())]);
+        };
+        if recorded.is_some_and(|k| r.contains(k)) {
+            continue;
+        }
+        let n = r.header_bytes_with_one_more_file_key();
+        if n > pq::MAX_HEADER {
+            over.push(format!(
+                "scope {}: with one more key its files could need {n} header bytes, over the limit of {}",
+                s.name,
+                pq::MAX_HEADER
+            ));
+        }
+    }
+    if over.is_empty() {
+        return Ok(());
+    }
+    over.push("remove a key from that recipients list first".into());
+    Err(over)
 }
 
 /// Steps 2 and 3 of a fresh run: the passphrase, the key made in memory and locked, `FILE`

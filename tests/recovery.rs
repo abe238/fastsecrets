@@ -20,6 +20,7 @@
 
 mod common;
 use common::{old_names, on_pty, scrubbed, Sandbox};
+use std::ffi::OsStr;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -199,6 +200,28 @@ impl T {
         assert!(o.status.success());
         self.git(&["remote", "add", "origin", origin.to_str().unwrap()]);
         self.git(&["push", "-q", "-u", "origin", "main"]);
+    }
+
+    /// Another machine: a clone of the origin, changed by `change`, committed and pushed.
+    fn push_from_clone(&self, tag: &str, change: impl FnOnce(&Path)) {
+        let d = self.s.root.join(format!("clone-{tag}"));
+        let run = |args: &[&OsStr]| {
+            let o = Command::new(real_git())
+                .args(args)
+                .env_clear()
+                .env("HOME", self.s.home())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("PATH", "/usr/bin:/bin")
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        };
+        let o: &OsStr = "-C".as_ref();
+        run(&["clone".as_ref(), "-q".as_ref(), self.s.root.join("origin.git").as_os_str(), d.as_os_str()]);
+        change(&d);
+        run(&[o, d.as_os_str(), "add".as_ref(), "-A".as_ref()]);
+        run(&[o, d.as_os_str(), "commit".as_ref(), "-q".as_ref(), "-m".as_ref(), "another machine".as_ref()]);
+        run(&[o, d.as_os_str(), "push".as_ref(), "-q".as_ref(), "origin".as_ref(), "main".as_ref()]);
     }
 
     fn origin_head(&self) -> String {
@@ -764,6 +787,97 @@ fn an_undo_after_a_pull_keeps_the_remote_change() {
     let head = t.git(&["show", "HEAD:recipients/all.txt"]);
     assert!(head.starts_with("# another machine\n") && head.contains(&machine), "HEAD does not hold the remote's change");
     assert!(std::fs::read_to_string(t.list("all")).unwrap().trim_end() == head, "the list in the working tree is not HEAD's");
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+}
+
+/// The scopes are read again after record's pull. While this machine waits at the prompt
+/// (after step 1 read the scopes, before the pull), another machine pushes a new scope with
+/// this machine on its list, and a first store file for a scope that was empty: the new
+/// scope is named and enrolled, and both are re-encrypted, so both open with the recovery
+/// key, not only listed or skipped.
+#[test]
+fn scopes_the_pull_brings_are_enrolled() {
+    if no_stock_age("scopes_the_pull_brings_are_enrolled") {
+        return;
+    }
+    let t = T::new("pulled");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    std::fs::write(t.list("mac"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    let (text, _) = new_key();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let mut c = t.cmd(&["recovery", "init", "--out", file.to_str().unwrap()]);
+    let mut pushed = false;
+    let (code, out) = on_pty(&mut c, LIMIT, |_, prompt| {
+        (prompt && !pushed).then(|| {
+            pushed = true;
+            t.push_from_clone("other", |d| {
+                // Empty until now, so git did not carry the folder.
+                std::fs::create_dir_all(d.join("store")).unwrap();
+                std::fs::write(d.join("store/mac.env.age"), encrypt_to(&[&t.me], "GAMMA=gamma-value-3\n")).unwrap();
+                std::fs::write(d.join("recipients/new.txt"), format!("# me\n{}\n", t.me)).unwrap();
+                std::fs::write(d.join("store/new.env.age"), encrypt_to(&[&t.me], "DELTA=delta-value-4\n")).unwrap();
+            });
+            PREFAB.as_bytes().to_vec()
+        })
+    });
+    let out = scrubbed(&out, &[PREFAB.as_bytes()]);
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    for want in [
+        "this machine reads these scopes, which get the recovery key: all mac\n",
+        "the pull brought scopes that were not there before: new",
+        "scope mac: re-encrypting it",
+        "scope new: re-encrypting it",
+        "enrolled in: all mac new",
+    ] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    for f in ["mac.env.age", "new.env.age"] {
+        assert!(opens_with(&t.file(f), &text), "{f} does not open with the recovery key");
+    }
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+}
+
+/// The header limit (D14) is checked again on the second reading: a list the pull brings
+/// that one more key would take over the limit stops the run before any scope is touched,
+/// with step 1's lines and how to finish.
+#[test]
+fn a_list_the_pull_brings_over_the_header_limit_stops_step_5() {
+    let t = T::new("pulled-cap");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    let all = std::fs::read(t.list("all")).unwrap();
+    let (text, _) = new_key();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let mut c = t.cmd(&["recovery", "init", "--out", file.to_str().unwrap()]);
+    let mut pushed = false;
+    let (code, out) = on_pty(&mut c, LIMIT, |_, prompt| {
+        (prompt && !pushed).then(|| {
+            pushed = true;
+            t.push_from_clone("other", |d| {
+                let mut list = format!("# me\n{}\n", t.me);
+                for _ in 0..40 {
+                    list.push_str(&format!("{}\n", age::pq::Identity::generate().to_public()));
+                }
+                std::fs::write(d.join("recipients/big.txt"), list).unwrap();
+            });
+            PREFAB.as_bytes().to_vec()
+        })
+    });
+    let out = scrubbed(&out, &[PREFAB.as_bytes()]);
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    for want in [
+        "recorded the recovery key in recovery.pub (pushed)",
+        "scope big: with one more key its files could need",
+        "remove a key from that recipients list first\n",
+        &format!("the recovery key is recorded; to finish, run this again with --out {}", file.display()),
+    ] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    assert!(std::fs::read(t.list("all")).unwrap() == all, "a scope was touched");
     assert_eq!(t.git(&["status", "--porcelain"]), "");
 }
 
