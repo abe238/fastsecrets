@@ -229,8 +229,9 @@ fn access_control_other_than_none_starts_no_helper() {
     b.install(Helper::Good(&helper));
     b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
     let key = made.key_file().replace("# access control: none", "# access control: passcode");
-    // This test once got "no age identity at /dev/stdin" (cause unknown): standard error in
-    // each failure message, and the read's trace in the test's output (`setup`).
+    // This test once got "no age identity at /dev/stdin" (a `stat` of /dev/stdin that failed
+    // with EBADF under load; the reader now looks at the open file): standard error in each
+    // failure message, and the read's trace in the test's output (`setup`).
     let (o, _) = b.run(&["get", "CHIP_DUMMY"], &key);
     let err = s(&o.stderr);
     assert_eq!(o.status.code(), Some(1), "{err}");

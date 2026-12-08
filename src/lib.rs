@@ -55,8 +55,12 @@ pub mod bech32;
 pub mod chip;
 #[cfg(target_os = "macos")]
 pub mod chip_macos;
+mod chiphelper;
 pub mod chipkey;
 pub mod chipread;
+pub mod chipserve;
+#[cfg(target_os = "macos")]
+pub mod chipserve_macos;
 pub mod decrypt;
 pub mod handoff;
 mod hidden;
@@ -152,8 +156,16 @@ const ARMED: u8 = 0;
 const DISARMED: u8 = 1;
 const FIRED: u8 = 2;
 static WATCHDOG: AtomicU8 = AtomicU8::new(ARMED);
+/// When the watchdog fires, if it is armed: the served chip helper takes at most a quarter
+/// of what is left (chipserve::budget).
+static DEADLINE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+pub(crate) fn deadline() -> Option<Instant> {
+    DEADLINE.get().copied()
+}
 
 fn arm_watchdog(ms: u64) {
+    let _ = DEADLINE.set(Instant::now() + Duration::from_millis(ms));
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(ms));
         if WATCHDOG.compare_exchange(ARMED, FIRED, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
@@ -497,10 +509,18 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     trace::mark("args, hygiene, config");
 
     // Any readable non-directory, as `age -i` takes it: a pipe (FASTSECRETS_KEY=/dev/stdin) is valid, not only a regular file.
-    let meta = std::fs::metadata(&cfg.age_key);
+    // Opened first and looked at through the open file: on macOS, `stat` of /dev/stdin fails
+    // now and then with EBADF when many reads start at once, while `open` and `fstat` do not
+    // (50 at a time: 62 of 10,000 against 0 of 10,000). A path that does not open is looked
+    // at by name, so each message stays what it was: a folder or nothing there is "no age
+    // identity", a file that does not open is "cannot read".
+    let opened = std::fs::File::open(&cfg.age_key);
+    let meta = match &opened {
+        Ok(f) => f.metadata(),
+        Err(_) => std::fs::metadata(&cfg.age_key),
+    };
     if !meta.as_ref().is_ok_and(|m| !m.is_dir()) {
-        // A test once got this for /dev/stdin, cause unknown: the opt-in trace says how the
-        // look failed, so the next time carries its own evidence. The line stays as it is.
+        // The opt-in trace says how the look failed.
         match &meta {
             Err(e) => trace::mark_with("no identity: metadata of the key path failed", format_args!("{:?}: {e}", e.kind())),
             Ok(_) => trace::mark("no identity: the key path is a folder"),
@@ -508,7 +528,7 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
         return Err(fail_all(cmd, names, &format!("no age identity at {}", cfg.age_key.display())));
     }
     // Reading stops past the limit, so a huge file is refused without being read whole.
-    let read_key = std::fs::File::open(&cfg.age_key).and_then(|mut f| util::read_zeroized(&mut f, keyfile::MAX_KEY_FILE));
+    let read_key = opened.and_then(|mut f| util::read_zeroized(&mut f, keyfile::MAX_KEY_FILE));
     let (key_bytes, over) = match read_key {
         Ok(r) => r,
         Err(_) => return Err(fail_all(cmd, names, &format!("cannot read the age identity at {}", cfg.age_key.display()))),
@@ -540,8 +560,9 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     trace::mark("scopes read");
 
     // A chip key: the identity that asks the helper and the chip, only when an entry
-    // carries this Mac's tag. A file key: the path it always had.
-    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::new()));
+    // carries this Mac's tag (the helper that stays running when the state folder says so).
+    // A file key: the path it always had.
+    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::with_state(&cfg.state_dir)));
     let dec = match (&chip_id, key.file()) {
         (Some(id), _) => Decrypter::chip(id),
         (None, Some(k)) => Decrypter::new(k),
@@ -617,6 +638,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         // Whole commands inside the binary (D13): no key or passphrase passes through a shell.
         Some(b"key") => return key::main(&args[2..]),
         Some(b"recovery") => return recovery::main(&args[2..]),
+        Some(b"chip-helper") => return chiphelper::main(&args[2..]),
         Some(b"help") => match args.get(2).map(|a| a.as_bytes()) {
             Some(b"get") => {
                 out!("{USAGE}");
@@ -625,6 +647,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             Some(b"run") => return runcmd::main(&[OsString::from("--help")]),
             Some(b"key") => return key::main(&[OsString::from("--help")]),
             Some(b"recovery") => return recovery::main(&[OsString::from("--help")]),
+            Some(b"chip-helper") => return chiphelper::main(&[OsString::from("--help")]),
             None => return top_help(),
             _ => return handoff::exec(b"help", &args[2..]),
         },

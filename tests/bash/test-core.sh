@@ -288,9 +288,11 @@ eq "the log is private" "$(ls -l "$T/state/access.log" | cut -c1-10)" "-rw------
 has "fastsecrets log shows it" "$(S log ALPHA)" "ALPHA"
 
 # ---- help and version ----
-for c in init get set rm list load edit run verify login export recovery purge log sync key; do
+for c in init get set rm list load edit run verify login export recovery purge log sync key chip-helper; do
   rc "help for $c exits 0" 0 S help "$c"
 done
+has "help for chip-helper is the binary's" "$(S help chip-helper)" "usage: fastsecrets chip-helper"
+has "help lists chip-helper" "$(S help)" "chip-helper on|off|status"
 rc "an unknown command is a usage error" 2 S nope
 has "version prints" "$(S version)" "fastsecrets "
 finish

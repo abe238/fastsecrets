@@ -65,6 +65,10 @@ You use credentials. You never see them.
 - Never run `fastsecrets export`, `fastsecrets recovery` or `fastsecrets edit` (it opens
   every value in an editor). They are for the user at their own terminal, and `export`,
   `recovery init` and `edit` refuse a recognized agent's shell anyway.
+- Never run `fastsecrets chip-helper on` or `fastsecrets chip-helper off`. Turning fast chip
+  reads (a helper that stays running) on or off is for the user at their own terminal, and
+  both refuse in a recognized agent shell. `fastsecrets chip-helper status` is fine: it
+  writes, removes and starts nothing.
 - Never delete. `fastsecrets rm`, `fastsecrets login rm`, `fastsecrets purge` and
   `fastsecrets edit --reencrypt` (which cuts a machine off) are for the user. In a recognized
   agent shell they refuse with exit 1 and one line, `refused in an AI agent's shell; ask the
@@ -112,7 +116,7 @@ where it lands in the transcript and in shell history.
 | `expired at ...` | it was stored with a time limit | ask the user to set it again if still needed |
 | `is run-only` | the user marked it for `run` alone | use `fastsecrets run --mask NAME -- COMMAND`; never ask the user to remove the mark for you to read it |
 | `more than one readable scope` | the name exists twice | tell the user; they remove one with `fastsecrets rm NAME --scope S` |
-| `refused in an AI agent's shell` | a delete or re-encrypt is for the user | give the user the quoted command to run in their own terminal |
+| `refused in an AI agent's shell` | a delete, a re-encrypt or `chip-helper on`/`off` is for the user | give the user the quoted command to run in their own terminal |
 | `cannot push to the store's remote` | this machine has read-only access | make the change on a machine that can push |
 | `decrypts none of the scope(s)` | this machine's key is not a recipient | tell the user; see "Enrolling a new machine" in the README |
 | `helper scripts, which are not installed` | a `cargo install` without the bash side | the user runs `fastsecrets setup-libexec` |

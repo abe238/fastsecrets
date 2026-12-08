@@ -19,6 +19,7 @@ use zeroize::Zeroizing;
 
 use crate::chip::{self, Entry, CT_PQ, MAX_ENTRIES_TRIED};
 use crate::chipkey::{ChipKey, MAX_BLOB, MIN_BLOB, MLKEM_PUBLIC, P256_X963};
+use crate::chipserve::{Reason, Served, ServedConn};
 use crate::p256tag::{Ecdh, EcdhError};
 
 /// The helper's file name in the binary's own version folder.
@@ -254,12 +255,19 @@ pub trait Pending {
     fn finish(self: Box<Self>) -> Result<MlkemAnswer, Fault>;
 }
 
-/// The two things a chip read needs from the system.
+/// The two things a chip read needs from the system, and the helper that stays running when
+/// the user turned it on.
 pub trait Backend {
     /// Starts the helper with the ML-KEM step for `cts`. `NotInstalled` before any start.
     fn start(&self, mlkem_blob: &[u8], cts: &[&[u8; CT_PQ]]) -> Result<Box<dyn Pending>, Fault>;
     /// Loads the key's P-256 half for the key exchange.
     fn p256(&self, blob: &[u8]) -> Result<Box<dyn Ecdh>, Fault>;
+    /// The helper that stays running, only when the option is on (plan 5.9). Asked only by
+    /// a read that would start a helper, so a file-key read and a file with no entry for
+    /// this key never look at the marker.
+    fn served(&self) -> Option<&dyn Served> {
+        None
+    }
 }
 
 /// The helper and the chip of this system.
@@ -273,6 +281,9 @@ pub struct SystemBackend;
 #[cfg(not(target_os = "macos"))]
 impl SystemBackend {
     pub fn new() -> SystemBackend {
+        SystemBackend
+    }
+    pub fn with_state(_: &Path) -> SystemBackend {
         SystemBackend
     }
 }
@@ -314,11 +325,35 @@ pub struct ChipIdentity<'k, B: Backend> {
     key: &'k ChipKey,
     backend: B,
     failed: Cell<Option<Fault>>,
+    /// Set after the served path was not used once: every later file of this command goes
+    /// per-read only, so a command pays the served budget at most once.
+    served_off: Cell<bool>,
+}
+
+/// Where an attempt stopped. The served path decides from it whose fault a failure was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    /// The binary's own P-256 step (load, public half, key exchange).
+    P256,
+    /// The helper's answer did not come, or is not an answer.
+    Answer,
+    /// An answer that fails a check, or entries that do not open.
+    Checks,
+}
+
+/// What the served path gave a file.
+enum ServedRead {
+    Opened(FileKey),
+    /// Go per-read; the served path has done its part (recorded, socket handled).
+    Fallback,
+    /// A served answer whose entries did not open: the per-read result decides whether the
+    /// helper lied (its socket is then removed) or the file is bad (left alone).
+    Unopened(Box<dyn ServedConn>),
 }
 
 impl<'k, B: Backend> ChipIdentity<'k, B> {
     pub fn new(key: &'k ChipKey, backend: B) -> Self {
-        ChipIdentity { key, backend, failed: Cell::new(None) }
+        ChipIdentity { key, backend, failed: Cell::new(None), served_off: Cell::new(false) }
     }
 
     pub fn backend(&self) -> &B {
@@ -329,24 +364,34 @@ impl<'k, B: Backend> ChipIdentity<'k, B> {
     fn attempt(&self, entries: &[Entry]) -> Result<FileKey, Fault> {
         let cts: Vec<&[u8; CT_PQ]> = entries.iter().map(|e| &*e.ct_pq).collect();
         let pending = self.backend.start(self.key.mlkem_blob(), &cts)?;
+        self.after_request(entries, move || pending.finish()).map_err(|(f, _)| f)
+    }
+
+    /// Everything after the ML-KEM request went out, the same for both ways to serve it: the
+    /// P-256 step while the helper works, then its answer and every check.
+    fn after_request(
+        &self,
+        entries: &[Entry],
+        answer: impl FnOnce() -> Result<MlkemAnswer, Fault>,
+    ) -> Result<FileKey, (Fault, Step)> {
         // The P-256 step while the helper starts. Its public half is checked before the key
         // exchange, so no secret of a key that is not the key file's is ever made.
-        let p256 = self.backend.p256(self.key.p256_blob())?;
-        let ours = p256.public_x963().map_err(p256_fault)?;
+        let p256 = self.backend.p256(self.key.p256_blob()).map_err(|f| (f, Step::P256))?;
+        let ours = p256.public_x963().map_err(|e| (p256_fault(e), Step::P256))?;
         if ours != self.key.p256_x963() {
-            return Err(Fault::Disagree);
+            return Err((Fault::Disagree, Step::P256));
         }
-        let ss_t = p256_step(&*p256, entries)?;
-        let answer = pending.finish()?;
+        let ss_t = p256_step(&*p256, entries).map_err(|f| (f, Step::P256))?;
+        let answer = answer().map_err(|f| (f, Step::Answer))?;
         if answer.build != expected_build() {
-            return Err(Fault::WrongBuild);
+            return Err((Fault::WrongBuild, Step::Checks));
         }
         // The helper's report of the ML-KEM public half, checked before its secrets are used.
         if answer.mlkem_public[..] != *self.key.mlkem_public() {
-            return Err(Fault::Disagree);
+            return Err((Fault::Disagree, Step::Checks));
         }
         if answer.secrets.len() != entries.len() {
-            return Err(Fault::Malformed);
+            return Err((Fault::Malformed, Step::Checks));
         }
         for ((e, ss_pq), ss_t) in entries.iter().zip(&answer.secrets).zip(&ss_t) {
             let joined = chip::join(ss_pq, ss_t, &e.point, &ours);
@@ -360,7 +405,56 @@ impl<'k, B: Backend> ChipIdentity<'k, B> {
         // ran inside the reader and could not answer wrongly without an error). It gives
         // nobody new power: whoever can put such a file into the store can already stop
         // every command with a classic file (plan 5.3 rule 3).
-        Err(Fault::DidNotOpen)
+        Err((Fault::DidNotOpen, Step::Checks))
+    }
+
+    /// The served path for one file (plan 5.9, the W4c fallback table). Never a fault of
+    /// the read: any failure here sends it the per-read way from its start, and nothing
+    /// here counts toward the per-read retry budget.
+    fn served(&self, entries: &[Entry]) -> ServedRead {
+        if self.served_off.get() {
+            return ServedRead::Fallback;
+        }
+        let Some(s) = self.backend.served() else { return ServedRead::Fallback };
+        let cts: Vec<&[u8; CT_PQ]> = entries.iter().map(|e| &*e.ct_pq).collect();
+        let mut conn = match s.connect(self.key.mlkem_blob(), &cts) {
+            Ok(c) => c,
+            Err(why) => {
+                self.served_off.set(true);
+                if let Some(w) = why {
+                    s.record(w);
+                }
+                return ServedRead::Fallback;
+            }
+        };
+        let why = Cell::new(Reason::Garbage);
+        // The served answer goes through the same checks as a per-read one; only the fault
+        // for a failed answer is a stand-in, never reported (the reason word is in `why`).
+        let r = self.after_request(entries, || {
+            conn.finish().map_err(|w| {
+                why.set(w);
+                Fault::Malformed
+            })
+        });
+        self.served_off.set(r.is_err());
+        let (reason, remove) = match r {
+            Ok(fk) => {
+                crate::trace::mark("served: read");
+                return ServedRead::Opened(fk);
+            }
+            // Not the helper's fault: the per-read path meets the same fault and reports
+            // it, as with the option off.
+            Err((_, Step::P256)) => (Reason::P256, false),
+            // Slow or declined: left alone. Garbage: removed.
+            Err((_, Step::Answer)) => (why.get(), why.get() == Reason::Garbage),
+            Err((Fault::DidNotOpen, Step::Checks)) => return ServedRead::Unopened(conn),
+            Err((_, Step::Checks)) => (Reason::CheckFailed, true),
+        };
+        if remove {
+            conn.remove_socket();
+        }
+        s.record(reason);
+        ServedRead::Fallback
     }
 }
 
@@ -384,7 +478,13 @@ impl<B: Backend> age::Identity for ChipIdentity<'_, B> {
         if entries.is_empty() {
             return None;
         }
-        // One budget per file, whatever failed: at most two helper starts.
+        let unopened = match self.served(&entries) {
+            ServedRead::Opened(fk) => return Some(Ok(fk)),
+            ServedRead::Fallback => None,
+            ServedRead::Unopened(conn) => Some(conn),
+        };
+        // The per-read path, unchanged, from its start. One budget per file, whatever
+        // failed: at most two helper starts.
         let r = match self.attempt(&entries) {
             Err(f) if f.retried() => {
                 std::thread::sleep(RETRY_AFTER);
@@ -392,6 +492,15 @@ impl<B: Backend> age::Identity for ChipIdentity<'_, B> {
             }
             r => r,
         };
+        // A served answer that did not open what the per-read helper opened: the helper
+        // lied, its socket goes. When the per-read path does not open it either, the file
+        // is bad and the helper is left alone (nothing recorded: not the helper's doing).
+        if let (Some(conn), Ok(_)) = (unopened, &r) {
+            conn.remove_socket();
+            if let Some(s) = self.backend.served() {
+                s.record(Reason::CheckFailed);
+            }
+        }
         match r {
             Ok(fk) => Some(Ok(fk)),
             Err(f) => {
@@ -446,6 +555,11 @@ pub(crate) mod tests {
         pub ss_pq: [u8; 32],
         pub ct: Box<[u8; CT_PQ]>,
         pub mlkem_public: Vec<u8>,
+        /// The helper that stays running: None while the option is off.
+        pub served_act: Cell<Option<ServedAct>>,
+        pub connects: Cell<usize>,
+        pub removed: Rc<Cell<usize>>,
+        pub recorded: RefCell<Vec<Reason>>,
     }
 
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -453,6 +567,69 @@ pub(crate) mod tests {
         Never,
         Load,
         Exchange,
+        /// The load refuses a software test key (a build without the test feature).
+        TestKey,
+    }
+
+    /// What the stand-in for the helper that stays running does on each connect.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub(crate) enum ServedAct {
+        /// No connection: the reason to record (None: a start row).
+        NotUsed(Option<Reason>),
+        /// Connected; the answer fails with this reason.
+        Fails(Reason),
+        /// Connected; answers as the per-read stand-in would.
+        Answers(Act),
+    }
+
+    struct StandConn {
+        result: Option<Result<MlkemAnswer, Reason>>,
+        removed: Rc<Cell<usize>>,
+    }
+
+    impl ServedConn for StandConn {
+        fn finish(&mut self) -> Result<MlkemAnswer, Reason> {
+            self.result.take().expect("finished once")
+        }
+        fn remove_socket(&self) {
+            self.removed.set(self.removed.get() + 1);
+        }
+    }
+
+    impl Served for Stand {
+        fn connect(&self, _blob: &[u8], cts: &[&[u8; CT_PQ]]) -> Result<Box<dyn ServedConn>, Option<Reason>> {
+            self.connects.set(self.connects.get() + 1);
+            let result = match self.served_act.get().expect("the option is on") {
+                ServedAct::NotUsed(why) => return Err(why),
+                ServedAct::Fails(why) => Err(why),
+                ServedAct::Answers(act) => Ok(self.answer(act, cts)),
+            };
+            Ok(Box::new(StandConn { result: Some(result), removed: self.removed.clone() }))
+        }
+        fn record(&self, why: Reason) {
+            self.recorded.borrow_mut().push(why);
+        }
+    }
+
+    impl Stand {
+        /// The answer for `act` (anything but a failure).
+        fn answer(&self, act: Act, cts: &[&[u8; CT_PQ]]) -> MlkemAnswer {
+            let secret = |ct: &[u8; CT_PQ]| -> [u8; 32] {
+                // The vector's secret for its own ciphertext; anything else, as ML-KEM's
+                // implicit rejection does, a pseudo-random value.
+                if ct[..] == self.ct[..] { self.ss_pq } else { crate::util::sha256(&ct[..]) }
+            };
+            let mut build = expected_build();
+            let mut public = self.mlkem_public.clone();
+            let mut secrets: Vec<Zeroizing<[u8; 32]>> = cts.iter().map(|c| Zeroizing::new(secret(c))).collect();
+            match act {
+                Act::Good | Act::Fail(_) => {}
+                Act::WrongSecrets => secrets.iter_mut().for_each(|s| s[0] ^= 1),
+                Act::OtherPublic => public[100] ^= 1,
+                Act::OtherBuild => build ^= BUILD_CHIP ^ BUILD_TEST_KEYS,
+            }
+            MlkemAnswer { build, mlkem_public: public, secrets }
+        }
     }
 
     /// A P-256 key whose key exchange needs a prompt (its public half is the real one).
@@ -490,22 +667,10 @@ pub(crate) mod tests {
                 _ => {}
             }
             self.starts.borrow_mut().push(cts.len());
-            let secret = |ct: &[u8; CT_PQ]| -> [u8; 32] {
-                // The vector's secret for its own ciphertext; anything else, as ML-KEM's
-                // implicit rejection does, a pseudo-random value.
-                if ct[..] == self.ct[..] { self.ss_pq } else { crate::util::sha256(&ct[..]) }
-            };
-            let mut build = expected_build();
-            let mut public = self.mlkem_public.clone();
-            let mut secrets: Vec<Zeroizing<[u8; 32]>> = cts.iter().map(|c| Zeroizing::new(secret(c))).collect();
             match act {
-                Act::Good => {}
-                Act::Fail(f) => return Ok(Box::new(Done(Err(f)))),
-                Act::WrongSecrets => secrets.iter_mut().for_each(|s| s[0] ^= 1),
-                Act::OtherPublic => public[100] ^= 1,
-                Act::OtherBuild => build ^= BUILD_CHIP ^ BUILD_TEST_KEYS,
+                Act::Fail(f) => Ok(Box::new(Done(Err(f)))),
+                a => Ok(Box::new(Done(Ok(self.answer(a, cts))))),
             }
-            Ok(Box::new(Done(Ok(MlkemAnswer { build, mlkem_public: public, secrets }))))
         }
 
         fn p256(&self, _blob: &[u8]) -> Result<Box<dyn Ecdh>, Fault> {
@@ -515,7 +680,12 @@ pub(crate) mod tests {
                 PromptAt::Never => Ok(Box::new(soft)),
                 PromptAt::Load => Err(p256_fault(EcdhError::NeedsPrompt)),
                 PromptAt::Exchange => Ok(Box::new(Prompting(soft))),
+                PromptAt::TestKey => Err(Fault::TestKey),
             }
+        }
+
+        fn served(&self) -> Option<&dyn Served> {
+            self.served_act.get().map(|_| *self as &dyn Served)
         }
     }
 
@@ -542,6 +712,10 @@ pub(crate) mod tests {
             ss_pq: hex32(get(&v, "ss_pq")),
             ct: e.ct_pq.clone(),
             mlkem_public: r[..MLKEM_PUBLIC].to_vec(),
+            served_act: Cell::new(None),
+            connects: Cell::new(0),
+            removed: Rc::new(Cell::new(0)),
+            recorded: RefCell::new(Vec::new()),
         };
         (key, stand, file)
     }
@@ -663,6 +837,134 @@ pub(crate) mod tests {
         assert!(matches!(age::Identity::unwrap_stanzas(&id, &fifth), Some(Err(_))));
         assert_eq!(id.failure(), Some(Fault::DidNotOpen));
         assert_eq!(*stand.starts.borrow(), vec![4, 4, 4]);
+    }
+
+    /// One file through an identity with the option on (`served`) or off (None): the
+    /// result's kind, the recorded fault, the per-read starts.
+    fn open_with(served: Option<ServedAct>, acts: Vec<Act>, prompt: PromptAt) -> (Stand, &'static str, Option<Fault>, usize) {
+        let (key, stand, file) = setup(acts);
+        stand.served_act.set(served);
+        stand.prompt_at.set(prompt);
+        let (o, f) = open(&key, &stand, &file);
+        let kind = match o {
+            crate::pq::Opened::Plain(p) => {
+                assert_eq!(p[..], fixture("vector.plain")[..]);
+                "plain"
+            }
+            crate::pq::Opened::Error(_) => "error",
+            _ => "other",
+        };
+        let starts = stand.starts.borrow().len();
+        (stand, kind, f, starts)
+    }
+
+    /// A served read: the right bytes, no per-read start, nothing recorded or removed.
+    #[test]
+    fn a_served_read_starts_no_per_read_helper() {
+        let (stand, kind, f, starts) = open_with(Some(ServedAct::Answers(Act::Good)), vec![Act::Good], PromptAt::Never);
+        assert_eq!((kind, f, starts), ("plain", None, 0));
+        assert_eq!(stand.connects.get(), 1);
+        assert_eq!(stand.p256_loads.get(), 1);
+        assert!(stand.recorded.borrow().is_empty() && stand.removed.get() == 0);
+    }
+
+    /// Every row of the fallback table the read decides (the system side decides the
+    /// connect rows and handles their socket): the reason recorded, whether the socket is
+    /// removed, and a result exactly as with the option off: the same kind, the same fault,
+    /// the same per-read starts (a served failure never counts toward the per-read retry).
+    #[test]
+    fn each_served_fallback_row_reads_exactly_as_off() {
+        use Reason::*;
+        let good = vec![Act::Good];
+        let rows: Vec<(&str, ServedAct, Vec<Act>, PromptAt, Option<Reason>, usize)> = vec![
+            ("a start row: nothing recorded", ServedAct::NotUsed(None), good.clone(), PromptAt::Never, None, 0),
+            ("stale", ServedAct::NotUsed(Some(Stale)), good.clone(), PromptAt::Never, Some(Stale), 0),
+            ("refused while running", ServedAct::NotUsed(Some(RefusedWhileRunning)), good.clone(), PromptAt::Never, Some(RefusedWhileRunning), 0),
+            ("peer", ServedAct::NotUsed(Some(Peer)), good.clone(), PromptAt::Never, Some(Peer), 0),
+            ("path too long", ServedAct::NotUsed(Some(PathTooLong)), good.clone(), PromptAt::Never, Some(PathTooLong), 0),
+            ("folder", ServedAct::NotUsed(Some(Folder)), good.clone(), PromptAt::Never, Some(Folder), 0),
+            ("slow: left alone", ServedAct::Fails(Slow), good.clone(), PromptAt::Never, Some(Slow), 0),
+            ("declined: left alone", ServedAct::Fails(Declined), good.clone(), PromptAt::Never, Some(Declined), 0),
+            ("garbage: removed", ServedAct::Fails(Garbage), good.clone(), PromptAt::Never, Some(Garbage), 1),
+            ("wrong secrets, per-read opens: the helper lied", ServedAct::Answers(Act::WrongSecrets), good.clone(), PromptAt::Never, Some(CheckFailed), 1),
+            ("another public half", ServedAct::Answers(Act::OtherPublic), good.clone(), PromptAt::Never, Some(CheckFailed), 1),
+            ("the other build", ServedAct::Answers(Act::OtherBuild), good.clone(), PromptAt::Never, Some(CheckFailed), 1),
+            ("a bad file: fails as off, the helper left alone", ServedAct::Answers(Act::WrongSecrets), vec![Act::WrongSecrets], PromptAt::Never, None, 0),
+            ("slow, then the per-read retry", ServedAct::Fails(Slow), vec![Act::Fail(Fault::ExitedWithError), Act::Good], PromptAt::Never, Some(Slow), 0),
+            ("slow, then a per-read timeout", ServedAct::Fails(Slow), vec![Act::Fail(Fault::Timeout)], PromptAt::Never, Some(Slow), 0),
+            ("p256: needs a prompt at the load", ServedAct::Answers(Act::Good), good.clone(), PromptAt::Load, Some(P256), 0),
+            ("p256: needs a prompt at the exchange", ServedAct::Answers(Act::Good), good.clone(), PromptAt::Exchange, Some(P256), 0),
+            ("p256: a test key", ServedAct::Answers(Act::Good), good.clone(), PromptAt::TestKey, Some(P256), 0),
+        ];
+        for (what, served, acts, prompt, reason, removed) in rows {
+            let off = open_with(None, acts.clone(), prompt);
+            let on = open_with(Some(served), acts, prompt);
+            assert_eq!((on.1, on.2, on.3), (off.1, off.2, off.3), "{what}: not as with the option off");
+            assert_eq!(*on.0.recorded.borrow(), reason.into_iter().collect::<Vec<_>>(), "{what}");
+            assert_eq!(on.0.removed.get(), removed, "{what}");
+            assert_eq!(on.0.connects.get(), 1, "{what}");
+            assert_eq!(off.0.connects.get(), 0, "{what}: the served path was entered with the option off");
+        }
+    }
+
+    /// The P-256 half of "disagree" is the binary's own step: `p256`, the socket stays, and
+    /// the result is as with the option off.
+    #[test]
+    fn a_p256_half_that_disagrees_is_not_the_helpers_fault() {
+        let run = |served| {
+            let (key, mut stand, file) = setup(vec![Act::Good]);
+            stand.scalar[31] ^= 1;
+            stand.served_act.set(served);
+            let (o, f) = open(&key, &stand, &file);
+            assert!(matches!(o, crate::pq::Opened::Error(_)));
+            let starts = stand.starts.borrow().len();
+            let recorded = stand.recorded.borrow().clone();
+            (f, starts, recorded, stand.removed.get())
+        };
+        assert_eq!(run(None), (Some(Fault::Disagree), 1, vec![], 0));
+        assert_eq!(run(Some(ServedAct::Answers(Act::Good))), (Some(Fault::Disagree), 1, vec![Reason::P256], 0));
+    }
+
+    /// After one served failure the rest of the command reads per-read only (one served
+    /// cost per command); after a served read the next file is served again.
+    #[test]
+    fn one_served_failure_per_command() {
+        let (key, stand, file) = setup(vec![Act::Good]);
+        let (stanzas, _, _) = header(&file);
+        stand.served_act.set(Some(ServedAct::Fails(Reason::Slow)));
+        let id = ChipIdentity::new(&key, &stand);
+        for _ in 0..3 {
+            assert!(matches!(age::Identity::unwrap_stanzas(&id, &stanzas), Some(Ok(_))));
+        }
+        assert_eq!((stand.connects.get(), stand.starts.borrow().len()), (1, 3));
+        assert_eq!(*stand.recorded.borrow(), vec![Reason::Slow]);
+
+        let (key, stand, file) = setup(vec![Act::Good]);
+        let (stanzas, _, _) = header(&file);
+        stand.served_act.set(Some(ServedAct::Answers(Act::Good)));
+        let id = ChipIdentity::new(&key, &stand);
+        for _ in 0..3 {
+            assert!(matches!(age::Identity::unwrap_stanzas(&id, &stanzas), Some(Ok(_))));
+        }
+        assert_eq!((stand.connects.get(), stand.starts.borrow().len()), (3, 0));
+        // A first read that started a helper: the rest of the command per-read too.
+        stand.served_act.set(Some(ServedAct::NotUsed(None)));
+        let id = ChipIdentity::new(&key, &stand);
+        for _ in 0..2 {
+            assert!(matches!(age::Identity::unwrap_stanzas(&id, &stanzas), Some(Ok(_))));
+        }
+        assert_eq!((stand.connects.get(), stand.starts.borrow().len()), (4, 2));
+    }
+
+    /// No entry with our tag: the served path is not entered (no marker look, no connect).
+    #[test]
+    fn no_entry_for_us_never_reaches_the_served_path() {
+        let (key, stand, _) = setup(vec![Act::Good]);
+        stand.served_act.set(Some(ServedAct::Answers(Act::Good)));
+        let other = crate::pq::generate_key().1.parse::<age::pq::Recipient>().unwrap();
+        let (o, _) = open(&key, &stand, &crate::testutil::encrypt(&other, b"A=1\n"));
+        assert!(matches!(o, crate::pq::Opened::NotForThisKey));
+        assert_eq!(stand.connects.get(), 0);
     }
 
     #[test]

@@ -354,11 +354,12 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 ## 9. The front door: one `fastsecrets` command
 - The `fastsecrets` binary answers `get` and `run` itself, with no added startup work: the first argument
   is compared, nothing more, before the paths of sections 1 to 8 start. `version`, `-V`, `--version`,
-  `help get`, `help run` and `setup-libexec` are native too. No arguments, `-h`, `--help` and `help`
+  `help get`, `help run` and `setup-libexec` are native too, and so are the whole commands `key`,
+  `recovery` and `chip-helper`, with their help. No arguments, `-h`, `--help` and `help`
   go to the bash `help`; when it is not installed, they print the native usage and exit 0. An option first (`fastsecrets --deadline-ms 5
   get NAME`) is the native `get`.
 - Handed to the bash side: every other command in a fixed list (`init set rm list edit purge login load
-  sync verify key recovery export log help`), `get` with `--copy`, and a `run` with a website login SPEC
+  sync verify export log update help`), `get` with `--copy`, and a `run` with a website login SPEC
   (`VAR=login:SITE[:FIELD]`). The program is `<dir of the canonicalized current executable>/../libexec/
   fastsecrets/fastsecrets-<command>`, started with `execve` and the arguments after the command, never
   looked up on PATH (the same rule as section 4). A name outside the list is a usage error (exit 2), so a
@@ -367,7 +368,8 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   or none, as in section 8) and SIGPIPE disposition; nothing was hardened before the hand-off. The agent
   variables pass through as they are, so the bash side's refusals in an agent shell (`rm`, `login rm`,
   `purge`, `edit --reencrypt`, an interactive `edit`, `export`, `recovery init`, and `set` or `login set`
-  after a machine was removed from `recipients/` and before a re-encrypt) hold through the front door. No command the binary answers itself deletes anything.
+  after a machine was removed from `recipients/` and before a re-encrypt) hold through the front door. No command the binary answers itself deletes anything, except `chip-helper off`,
+  which removes only the option's own files (section 10).
 - `setup-libexec` writes the bash side, embedded in the binary at build time, to that folder (each file to
   a temp name, then renamed into place). It exists for `cargo install`, which installs only `bin/`.
 - Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/fastsecrets-<command>`,
@@ -378,3 +380,59 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   `init`, `set`, `get`, `run` and a login `run` on a fresh temp HOME with a software key, and the
   destructive commands refused with `FASTSECRETS_AGENT=1` or `CLAUDECODE=1` while `set` still works, except
   after a machine was removed from the recipients list).
+
+## 10. Fast chip reads: a helper that stays running (an option, off by default)
+- The setting is one marker file, `chip-helper.on`, a regular file in the state folder
+  (`FASTSECRETS_STATE_DIR`). It belongs to one user on one Mac and never goes into the store. With it
+  off nothing in this section runs or listens; a read only looks for the marker. `fastsecrets
+  chip-helper on|off|status` is answered by the binary (`src/chiphelper.rs`). `on` needs a chip key on
+  this Mac: with a file key, and on Linux, it says there is no chip key here and changes nothing. `on`
+  and `off` refuse in a recognized agent shell (an environment check, a guardrail). `status` writes,
+  removes and starts nothing, and never makes the state folder.
+- What runs: the chip helper (`_fastsecrets-chip`, the same program as the per-read helper, in its
+  version folder) started with `serve` by a chip read that finds none, fully detached (double fork, a
+  session of its own, `/dev/null` for its standard files). No login item, no launchd job, so `off`
+  leaves nothing installed. A read never waits for it to come up: that read goes the per-read way. The
+  helper holds loaded handles for at most 4 wrapped ML-KEM keys that callers presented (the private
+  halves never leave the chip); no file key, no value, no log. It exits after 10 minutes without a read
+  (a connection that asks for no read, such as `status`'s probe, does not restart that clock), on an
+  exit request, when its own program file changes, when one request takes over 5 seconds, and when its
+  socket is gone or replaced (checked at each request and every 10 seconds).
+- Who may connect: the socket is `run/chip-<version>.sock` in the state folder, so a binary never talks
+  to another version's helper. Before use, the binary, the helper and `status` check `run`: a real
+  folder (a link is not one), owned by the effective user, no group or other bits; and the socket path
+  must fit `sun_path` (103 bytes and the final zero). If either fails, the option behaves as off and
+  `status` says why. Each side asks the system for the other's user (`getpeereid`) and closes unless it
+  is its own. Every request carries the wrapped keys: the helper acts only on keys the caller shows.
+  Anything running as the same user may connect, the same line as the per-read helper and the chip
+  itself; the helper adds no protection.
+- One helper: it holds an advisory lock on `run/chip-<version>.lock` for its whole life (its start time
+  is written in the file), so two reads at once start one helper, and the system drops the lock however
+  the helper dies.
+- The fallback rule: any doubt sends that read the per-read way, unchanged, and a read never fails or
+  returns a different value because of the helper. Left alone: a slow answer (over 250 ms, or a quarter
+  of what `--deadline-ms` leaves), a connection closed with no answer, a refused connection while the
+  lock is held, and a failure of the binary's own P-256 step. The socket is removed, so the next read
+  starts a fresh helper: garbage, an answer that fails a check, another user's helper, and a stale
+  socket (refused, lock free). The reason word and the time go to `run/last-fallback`, except for a
+  `run` folder that fails its check, and a socket path that is too long while there is no `run` folder
+  (a read does not make one for it); `status` works those two out itself. `status` shows the last reason (a word outside
+  the fixed list is not shown).
+- What `off` removes: the marker first. Then, when `run` passes its check, it asks this version's helper
+  to exit (the helper removes its socket before it answers), waits up to 2 seconds for the lock to free,
+  and removes the socket, `last-fallback`, the lock file and `run`. Another version's socket goes too,
+  and its lock file when no helper holds it. A file `off` does not know stays, and `run` with it. A
+  `run` that is a link or fails its check is left as it is, and `off` says so. A helper that does not
+  answer (stopped as a whole process) keeps its lock: `off` removes the marker, the socket and
+  `last-fallback`, leaves the lock file and `run`, and says a helper is still running. Once continued,
+  that helper exits within 10 seconds (its socket is gone), and `off` again removes the rest. Something
+  at the lock path that is not a regular file this user can read (a link, a folder) is no lock any
+  helper can take: `off` does not wait for it, leaves it and `run`, and says so; `status` says so too.
+- Limits, said plainly: a read process that checked the marker before `off` removed it can still, after
+  `off` returns, write `last-fallback` or start a helper (which exits after 10 minutes without a read,
+  or within 10 seconds once its socket is gone). Running `off` again clears what is left. The tests do
+  not claim otherwise.
+- Tests: `tests/cli.rs` (usage, the agent shell, nothing made by `off` or `status`, a marker that is a
+  link or a folder, `on` with a chip key), `tests/frontdoor.rs` (the binary answers `chip-helper` and
+  its help), and set B in `tests/chip_served.rs` with the test-keys helper (a live helper, a stopped
+  one, the folder checks, other files in `run`, the idle clock).

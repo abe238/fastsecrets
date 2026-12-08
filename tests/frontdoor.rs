@@ -174,6 +174,26 @@ fn recovery_is_answered_by_the_binary() {
     assert!(!marker.exists(), "the recovery script ran");
 }
 
+/// `chip-helper` is answered by the binary (plan 5.9, D13): a `fastsecrets-chip-helper`
+/// script in the version folder never runs, for `chip-helper`, `chip-helper --help` or
+/// `help chip-helper`. (Only usage and help here: neither reads or writes a state folder.)
+#[test]
+fn chip_helper_is_answered_by_the_binary() {
+    let p = Prefix::new("chipnative");
+    let marker = p.root.join("ran");
+    p.stub("chip-helper", &format!("printf ran >'{}'", marker.display()));
+    p.stub("help", ECHO);
+    let o = p.run(&["chip-helper"]);
+    assert_eq!(o.status.code(), Some(2), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("usage: fastsecrets chip-helper"), "{}", s(&o.stderr));
+    for args in [&["chip-helper", "--help"][..], &["help", "chip-helper"]] {
+        let o = p.run(args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}");
+        assert!(s(&o.stdout).starts_with("usage: fastsecrets chip-helper"), "{args:?}: {}", s(&o.stdout));
+    }
+    assert!(!marker.exists(), "the chip-helper script ran");
+}
+
 #[test]
 fn a_missing_libexec_is_a_clear_error_and_path_is_never_searched() {
     let p = Prefix::new("missing");

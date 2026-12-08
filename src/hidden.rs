@@ -157,14 +157,15 @@ fn decrypt(args: &[OsString]) -> i32 {
     let [file] = args else { return usage("_decrypt FILE") };
     let file = Path::new(file);
     // The key before the file (plan 5.3 rule 1).
-    let key = match load_key(OP, &Config::from_env().age_key) {
+    let cfg = Config::from_env();
+    let key = match load_key(OP, &cfg.age_key) {
         Ok(k) => k,
         Err(code) => return code,
     };
     let Ok(ct) = std::fs::read(file) else {
         return fail(OP, &format!("cannot read {}", file.display()));
     };
-    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::new()));
+    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::with_state(&cfg.state_dir)));
     let opened = match (&chip_id, key.file()) {
         (Some(id), _) => pq::decrypt(&ct, &[id as &dyn age::Identity]),
         (None, Some(k)) => pq::decrypt(&ct, &[k.identity() as &dyn age::Identity]),
