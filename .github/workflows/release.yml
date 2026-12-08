@@ -23,14 +23,15 @@
 # on machines in use do not pick it up. It also skips preflight, the Homebrew tap and
 # crates.io, so a candidate exercises neither the tap nor crates.io: the first real use of
 # both is the first plain tag. The one test for "candidate" is
-# contains(github.ref_name, '-'), used in five places below.
+# contains(github.ref_name, '-'), used in six places below.
 name: release
 
 on:
   push:
     tags: ["v*"]
 
-# Read-only by default; only the release job, which creates the GitHub Release, can write.
+# Read-only by default; only the release job, which creates the GitHub Release, can write to
+# the repository (preflight and crates-io also get id-token: write, for crates.io's OIDC).
 permissions:
   contents: read
 
@@ -87,9 +88,9 @@ jobs:
           set -- "${{ matrix.target }}" "target/${{ matrix.target }}/release/fastsecrets" dist
           if [ -n "$HELPER" ]; then set -- "$@" "$HELPER"; fi
           scripts/package.sh "$@"
-      # Replaces the old smoke step: every runner here runs its own target (the old step
-      # skipped x86_64-apple-darwin, which macos-26-intel can run), and the check runs
-      # `version` on the unpacked tarball, plus the helper checks and `_chip` on the Macs.
+      # Every runner here runs its own target's binaries (macos-26-intel runs
+      # x86_64-apple-darwin), so the check runs `version` on the unpacked tarball, plus the
+      # helper checks and `_chip` on the Macs.
       - name: Check the tarball
         env:
           EXPECT: ${{ matrix.chip }}
@@ -120,7 +121,7 @@ jobs:
       contents: read
       id-token: write # the OIDC token that crates.io exchanges for a short-lived publish token
     # Only whether the tap token is set, as "true" or "false": the token itself stays in the
-    # tap step's own env, out of the crates.io action's environment.
+    # own env of the tap check below, out of the crates.io action's environment.
     env:
       HAVE_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
     outputs:
@@ -162,8 +163,8 @@ jobs:
         if: ${{ !cancelled() && env.HAVE_TAP_TOKEN != 'true' }}
         run: echo "::warning::HOMEBREW_TAP_TOKEN is not set; the tap job will skip the push and the owner pushes fastsecrets.rb by hand"
       # Reads only. What it shows: the token is accepted (run C's failure was a 401 here),
-      # the tap is visible to it, the formula path answers 200 or 404 as the tap step's
-      # first call needs, and the owner of the token has push rights on the tap
+      # the tap is visible to it, the formula path answers 200 or 404 as the tap job's read
+      # of the formula's sha needs, and the owner of the token has push rights on the tap
       # (`permissions.push`). For a classic token (prefix ghp_) it also shows a scope that
       # allows writing (repo or public_repo, from the X-OAuth-Scopes header). What it does
       # NOT show, for a fine-grained token: that "Contents: write" was granted for the tap,
@@ -230,13 +231,14 @@ jobs:
       # attempt, up to 30 days old, and the tap token or the crates.io setup may have changed
       # since. So a plain tag goes on only with a preflight from this attempt. It fails the job
       # rather than adding to the job's `if:`, because a skipped release job leaves the run
-      # green with no release. A candidate has no preflight, so this step skips for it.
+      # green with no release. A candidate has no preflight, so this step skips for it: the
+      # step keys on the tag kind, not on preflight's result, so a plain tag never skips it.
       - name: Preflight ran in this attempt of the run
-        if: needs.preflight.result == 'success'
+        if: ${{ !contains(github.ref_name, '-') }}
         env:
           PREFLIGHT_ATTEMPT: ${{ needs.preflight.outputs.attempt }}
         run: |
-          [ "$PREFLIGHT_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "preflight ran in attempt ${PREFLIGHT_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT): use \"Re-run all jobs\" (or \"Re-run failed jobs\" after a build or preflight failure)"; exit 1; }
+          [ "$PREFLIGHT_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "preflight ran in attempt ${PREFLIGHT_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT): if this run made no GitHub release, use \"Re-run all jobs\" (or \"Re-run failed jobs\" after a build or preflight failure); once the release exists, re-run only a failed tap or crates-io job (RELEASE-CHECKLIST.md)"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
