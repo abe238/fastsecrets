@@ -413,8 +413,10 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   of what `--deadline-ms` leaves), a connection closed with no answer, a refused connection while the
   lock is held, and a failure of the binary's own P-256 step. The socket is removed, so the next read
   starts a fresh helper: garbage, an answer that fails a check, another user's helper, and a stale
-  socket (refused, lock free). The reason word and the time go to `run/last-fallback`; `status` shows
-  them (a word outside the fixed list is not shown).
+  socket (refused, lock free). The reason word and the time go to `run/last-fallback`, except for a
+  `run` folder that fails its check and a socket path that is too long (the file would live in the
+  folder in doubt; `status` works those two out itself). `status` shows the last reason (a word outside
+  the fixed list is not shown).
 - What `off` removes: the marker first. Then, when `run` passes its check, it asks this version's helper
   to exit (the helper removes its socket before it answers), waits up to 2 seconds for the lock to free,
   and removes the socket, `last-fallback`, the lock file and `run`. Another version's socket goes too,
