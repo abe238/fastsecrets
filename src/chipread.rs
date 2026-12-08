@@ -90,7 +90,7 @@ impl Fault {
             Fault::WrongBuild => "the chip helper and this binary are built for different keys (chip or test)",
             Fault::TestKey => "the key file holds a software test key, which this build does not read",
             Fault::P256Failed => "the chip's P-256 step failed",
-            Fault::NeedsPrompt => "the chip key needs a prompt (Touch ID or a passcode), which is never shown",
+            Fault::NeedsPrompt => "the chip key cannot be used now: the Mac is locked, or the key needs a prompt (Touch ID or a passcode), which is never shown",
             Fault::Disagree => "the key file and the chip disagree",
             Fault::DidNotOpen => "an entry for this key did not open",
         }

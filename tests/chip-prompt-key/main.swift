@@ -6,7 +6,7 @@
 //
 // One argument:
 //   make     makes one P-256 key-agreement key and one ML-KEM-768 key in the Secure Enclave,
-//            protection class kSecAttrAccessibleWhenUnlockedThisDeviceOnly (as the helper)
+//            protection class kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly (as the helper)
 //            with the flags [.privateKeyUsage, .userPresence], or [.privateKeyUsage,
 //            .devicePasscode] when the first cannot be made; one line on standard error
 //            says which. Making a key never shows a prompt (a context that forbids it).
@@ -74,7 +74,7 @@ func run(_ mode: String) {
     var made: (Data, Data, Data, Data)?
     for (name, flags) in tries {
       var err: Unmanaged<CFError>?
-      guard let ac = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, flags, &err) else {
+      guard let ac = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, flags, &err) else {
         err?.release()
         continue
       }
