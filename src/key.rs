@@ -2,9 +2,9 @@
 //! inside the binary (plan 5.2, D13), so no key and no key text ever passes through a
 //! shell. Answered before the hand-off (src/lib.rs).
 //!
-//! `key new` is the one place this binary runs git: its path check asks the caller's git,
-//! found on PATH as the bash helpers find it. The reader and the hand-off never look
-//! anything up on PATH.
+//! `key new` runs git for its path check (as does `recovery init`, src/recovery.rs, for the
+//! same check and its store), the caller's git, found on PATH as the bash helpers find it.
+//! The reader and the hand-off never look anything up on PATH.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -232,6 +232,17 @@ fn self_test(recipient: &str, d: &decrypt::Decrypter) -> bool {
     matches!(d.decrypt(&ct).outcome, decrypt::Outcome::Plain(p) if p.as_slice() == &probe[..])
 }
 
+/// How a refusal of the path rules tells the user to choose another path: `key new` names
+/// its variable, `recovery init` its `--out` option.
+pub(crate) struct Redirect {
+    /// The second line when the path is inside the store.
+    pub outside: &'static str,
+    /// The end of the second line when another rule refuses it.
+    pub elsewhere: &'static str,
+}
+
+const KEY_PATH: Redirect = Redirect { outside: "point FASTSECRETS_KEY outside it", elsewhere: "point FASTSECRETS_KEY elsewhere" };
+
 /// The path rules of `key new` (plan 5.2 item 2, the brief's step 1), in order. Returns the
 /// path to write (made absolute, links not resolved), or the lines of the refusal.
 fn check_path(key: &Path, store: &Path) -> Result<PathBuf, Vec<String>> {
@@ -248,24 +259,7 @@ fn check_path(key: &Path, store: &Path) -> Result<PathBuf, Vec<String>> {
         }
         Err(e) => return Err(vec![format!("cannot look at {shown}: {}", e.kind())]),
     }
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(vec![format!("{shown} is not a path a file can have")]);
-    };
-    let (folder, below) = resolve(parent).map_err(|why| vec![why])?;
-    let real = below.iter().fold(folder.clone(), |p, n| p.join(n)).join(name);
-    // Inside the store, by real paths: the store may not exist yet, or be reached through
-    // a link.
-    let store_abs = std::path::absolute(store).unwrap_or_else(|_| store.to_path_buf());
-    let store_real = match resolve(&store_abs) {
-        Ok((f, b)) => b.iter().fold(f, |p, n| p.join(n)),
-        Err(why) => return Err(vec![format!("cannot tell whether {shown} is inside the store: {why}")]),
-    };
-    if inside(&real, &store_real) {
-        return Err(vec![
-            format!("{shown} is inside the store ({}): the key would go wherever the store goes", store_abs.display()),
-            "point FASTSECRETS_KEY outside it".into(),
-        ]);
-    }
+    let (folder, real) = check_place(&path, store, &KEY_PATH)?;
     // The folder the key goes into, or the nearest one above it that exists: another user
     // who can write there could swap the file, or a folder above it, for their own.
     // Ceiling: only that one folder is checked. A folder further up that others can write,
@@ -276,11 +270,44 @@ fn check_path(key: &Path, store: &Path) -> Result<PathBuf, Vec<String>> {
     if mode & 0o022 != 0 {
         return Err(vec![
             format!("{} can be written by other users (mode {:o}), who could swap the key file", folder.display(), mode & 0o7777),
-            format!("make it private first (chmod go-w {}), or point FASTSECRETS_KEY elsewhere", folder.display()),
+            format!("make it private first (chmod go-w {}), or {}", folder.display(), KEY_PATH.elsewhere),
         ]);
     }
-    git_ignores(&folder, &real, &shown.to_string())?;
+    git_ignores(&folder, &real, &shown.to_string(), &KEY_PATH)?;
     Ok(path)
+}
+
+/// The rules on where a key file may go that `key new` and `recovery init --out` share:
+/// a path a file can have, folders that can be followed, outside the store (by real
+/// paths: the store may not exist yet, or be reached through a link). `path` is absolute.
+/// Returns the nearest folder that exists (real) and the file's real path.
+fn check_place(path: &Path, store: &Path, redirect: &Redirect) -> Result<(PathBuf, PathBuf), Vec<String>> {
+    let shown = path.display();
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(vec![format!("{shown} is not a path a file can have")]);
+    };
+    let (folder, below) = resolve(parent).map_err(|why| vec![why])?;
+    let real = below.iter().fold(folder.clone(), |p, n| p.join(n)).join(name);
+    let store_abs = std::path::absolute(store).unwrap_or_else(|_| store.to_path_buf());
+    let store_real = match resolve(&store_abs) {
+        Ok((f, b)) => b.iter().fold(f, |p, n| p.join(n)),
+        Err(why) => return Err(vec![format!("cannot tell whether {shown} is inside the store: {why}")]),
+    };
+    if inside(&real, &store_real) {
+        return Err(vec![
+            format!("{shown} is inside the store ({}): the key would go wherever the store goes", store_abs.display()),
+            redirect.outside.into(),
+        ]);
+    }
+    Ok((folder, real))
+}
+
+/// The path rules of `recovery init --out` (`path` absolute): `key new`'s, except the one on
+/// a folder others can write, because a USB stick usually mounts that way and the file is
+/// locked with the passphrase. What is already at the path is the caller's to judge.
+pub(crate) fn check_recovery_path(path: &Path, store: &Path, redirect: &Redirect) -> Result<(), Vec<String>> {
+    let (folder, real) = check_place(path, store, redirect)?;
+    git_ignores(&folder, &real, &path.display().to_string(), redirect)
 }
 
 /// The nearest folder at or above `dir` that exists (links followed), as a real path, and
@@ -332,9 +359,9 @@ fn inside(path: &Path, top: &Path) -> bool {
 /// The git rule: walk up from `folder` (a real, existing folder) looking for `.git`, a
 /// folder or a file (a worktree or a separate git dir). Only when one is found, ask git
 /// whether it ignores `real`: ignored is fine, not ignored stops, and a git that is
-/// missing or fails stops too, because then nobody confirmed it. The only PATH lookup in
-/// this binary, as the bash helpers find git.
-fn git_ignores(folder: &Path, real: &Path, shown: &str) -> Result<(), Vec<String>> {
+/// missing or fails stops too, because then nobody confirmed it. git is looked up on PATH,
+/// as the bash helpers find it: with `recovery init`'s store git calls, the only lookups.
+fn git_ignores(folder: &Path, real: &Path, shown: &str, redirect: &Redirect) -> Result<(), Vec<String>> {
     let Some(top) = folder.ancestors().find(|a| std::fs::symlink_metadata(a.join(".git")).is_ok()) else {
         return Ok(());
     };
@@ -378,14 +405,14 @@ fn git_ignores(folder: &Path, real: &Path, shown: &str) -> Result<(), Vec<String
         Ok(Some(0)) => Ok(()),
         Ok(Some(1)) => Err(vec![
             format!("{shown} is inside the git work tree at {}, and git does not ignore it: a commit there could take the key", top.display()),
-            format!("add it to that repository's .gitignore (for example the line {rel}), or point FASTSECRETS_KEY elsewhere"),
+            format!("add it to that repository's .gitignore (for example the line {rel}), or {}", redirect.elsewhere),
         ]),
         _ => Err(vec![
             format!(
                 "{shown} is inside the git work tree at {}, and git could not confirm that it ignores it (git is missing or failed)",
                 top.display()
             ),
-            "fix git there, or point FASTSECRETS_KEY elsewhere".into(),
+            format!("fix git there, or {}", redirect.elsewhere),
         ]),
     }
 }

@@ -17,10 +17,10 @@ use std::sync::atomic::Ordering;
 
 use crate::{CF_ENCODING_AT_EXEC, CF_ENCODING_VAR, SIGPIPE_IGNORED_AT_EXEC};
 
-/// The commands the bash side answers (`help` is the full command list). `key` is not one:
-/// the binary answers it (src/key.rs).
+/// The commands the bash side answers (`help` is the full command list). `key` and
+/// `recovery` are not among them: the binary answers them (src/key.rs, src/recovery.rs).
 pub const COMMANDS: &[&str] = &[
-    "init", "set", "rm", "list", "edit", "purge", "login", "load", "sync", "verify", "recovery", "export", "log",
+    "init", "set", "rm", "list", "edit", "purge", "login", "load", "sync", "verify", "export", "log",
     "update",
     "help", "get", "run",
 ];
@@ -98,34 +98,11 @@ pub fn exec(cmd: &[u8], args: &[OsString]) -> i32 {
             }
         }
     }
-    // The binary the helper may call back: the real file, as `versions_root` resolves it,
-    // so it is the binary of this version even when it was started through a link.
-    let Some(bin) = std::env::current_exe().and_then(std::fs::canonicalize).ok().and_then(|p| {
-        CString::new([BIN_VAR.as_bytes(), b"=", p.as_os_str().as_bytes()].concat()).ok()
-    }) else {
+    let Some(env) = helper_env(true) else {
         errln!("fastsecrets {name}: cannot find this executable's path");
         return 1;
     };
-    let mut cenv = vec![bin];
-    for (k, v) in std::env::vars_os() {
-        let kb = k.as_bytes();
-        if kb == BIN_VAR.as_bytes() {
-            continue;
-        }
-        // macOS: CoreFoundation adds or rewrites this one in this process. The script
-        // gets the caller's own entry, or none (as `run` does for its command).
-        if cfg!(target_os = "macos") && [kb, b"="].concat() == CF_ENCODING_VAR {
-            let own = CF_ENCODING_AT_EXEC.load(Ordering::Relaxed);
-            if !own.is_null() {
-                // SAFETY: a NUL-terminated string in the environment block from exec.
-                cenv.push(unsafe { std::ffi::CStr::from_ptr(own) }.to_owned());
-            }
-            continue;
-        }
-        if let Ok(c) = CString::new([kb, b"=", v.as_bytes()].concat()) {
-            cenv.push(c);
-        }
-    }
+    let cenv: Vec<CString> = env.into_iter().filter_map(|e| CString::new(e).ok()).collect();
     let argv: Vec<*const libc::c_char> = cargs.iter().map(|c| c.as_ptr()).chain(std::iter::once(std::ptr::null())).collect();
     let envp: Vec<*const libc::c_char> = cenv.iter().map(|c| c.as_ptr()).chain(std::iter::once(std::ptr::null())).collect();
     // The Rust runtime ignores SIGPIPE; the script gets what the caller had.
@@ -140,6 +117,82 @@ pub fn exec(cmd: &[u8], args: &[OsString]) -> i32 {
     let e = std::io::Error::last_os_error();
     errln!("fastsecrets {name}: cannot run {}: {e}", path.display());
     126
+}
+
+/// The environment a helper starts with, as `NAME=value` byte strings. First `BIN_VAR`, the
+/// binary the helper may call back: the real file, as `versions_root` resolves it, so it is
+/// the binary of this version even when it was started through a link. Then the caller's
+/// environment, except: on macOS CoreFoundation adds or rewrites `__CF_USER_TEXT_ENCODING`
+/// in this process, so the helper gets the caller's own entry or none (as `run` does for
+/// its command); and with `keep_internal` false, every other `_FASTSECRETS_*` name is left
+/// out, so nothing the caller set can change what a helper this binary waits for does.
+fn helper_env(keep_internal: bool) -> Option<Vec<Vec<u8>>> {
+    let bin = std::env::current_exe().and_then(std::fs::canonicalize).ok()?;
+    let mut env = vec![[BIN_VAR.as_bytes(), b"=", bin.as_os_str().as_bytes()].concat()];
+    for (k, v) in std::env::vars_os() {
+        let kb = k.as_bytes();
+        if kb == BIN_VAR.as_bytes() || (!keep_internal && kb.starts_with(b"_FASTSECRETS_")) {
+            continue;
+        }
+        if cfg!(target_os = "macos") && [kb, b"="].concat() == CF_ENCODING_VAR {
+            let own = CF_ENCODING_AT_EXEC.load(Ordering::Relaxed);
+            if !own.is_null() {
+                // SAFETY: a NUL-terminated string in the environment block from exec.
+                env.push(unsafe { std::ffi::CStr::from_ptr(own) }.to_bytes().to_vec());
+            }
+            continue;
+        }
+        env.push([kb, b"=", v.as_bytes()].concat());
+    }
+    Some(env)
+}
+
+/// Runs `fastsecrets-<cmd> ARGS...` from this binary's own version folder and waits for it:
+/// `recovery init` step 5 starts `edit --reencrypt` this way. Its environment is
+/// `helper_env` without the caller's `_FASTSECRETS_*` names, plus `extra` (the "lock is held"
+/// marker). `keep_fd` stays open in the helper: the store lock, so the lock is held for as
+/// long as the helper runs, even if this process ends first. Standard input, output and
+/// error are this process's. Returns the exit status, or the line of why it did not start.
+pub fn spawn_and_wait(
+    cmd: &str,
+    args: &[&std::ffi::OsStr],
+    extra: &[(&str, &str)],
+    keep_fd: Option<std::os::fd::RawFd>,
+) -> Result<std::process::ExitStatus, String> {
+    use std::os::unix::process::CommandExt;
+    if !COMMANDS.contains(&cmd) {
+        return Err(format!("no such command: {cmd}"));
+    }
+    let dir = libexec_dir()?;
+    let path = dir.join(format!("fastsecrets-{cmd}"));
+    if !path.is_file() {
+        return Err(format!("the helper scripts are not installed at {}", dir.display()));
+    }
+    let env = helper_env(false).ok_or("cannot find this executable's path")?;
+    let mut c = std::process::Command::new(&path);
+    c.args(args).env_clear();
+    for e in &env {
+        if let Some(i) = e.iter().position(|&b| b == b'=') {
+            c.env(std::ffi::OsStr::from_bytes(&e[..i]), std::ffi::OsStr::from_bytes(&e[i + 1..]));
+        }
+    }
+    for (k, v) in extra {
+        c.env(k, v);
+    }
+    let ignore_sigpipe = SIGPIPE_IGNORED_AT_EXEC.load(Ordering::Relaxed);
+    // SAFETY: fcntl and signal are async-signal-safe, which is all a child may call
+    // between fork and exec.
+    unsafe {
+        c.pre_exec(move || {
+            if let Some(fd) = keep_fd {
+                libc::fcntl(fd, libc::F_SETFD, 0);
+            }
+            // The Rust runtime ignores SIGPIPE; the helper gets what the caller had.
+            libc::signal(libc::SIGPIPE, if ignore_sigpipe { libc::SIG_IGN } else { libc::SIG_DFL });
+            Ok(())
+        });
+    }
+    c.status().map_err(|e| format!("cannot run {}: {e}", path.display()))
 }
 
 // ---- setup-libexec ----------------------------------------------------------------------
@@ -166,7 +219,6 @@ pub const EMBEDDED: &[(&str, &[u8])] = embed!(
     "fastsecrets-log",
     "fastsecrets-login",
     "fastsecrets-purge",
-    "fastsecrets-recovery",
     "fastsecrets-rm",
     "fastsecrets-run",
     "fastsecrets-set",

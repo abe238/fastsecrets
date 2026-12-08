@@ -152,6 +152,28 @@ fn key_is_answered_by_the_binary() {
     assert!(!marker.exists(), "the key script ran");
 }
 
+/// `recovery` is answered by the binary (D13): a `fastsecrets-recovery` script in the
+/// version folder never runs, for `recovery`, `recovery --help` or `help recovery`.
+#[test]
+fn recovery_is_answered_by_the_binary() {
+    let p = Prefix::new("recnative");
+    let marker = p.root.join("ran");
+    p.stub("recovery", &format!("printf ran >'{}'", marker.display()));
+    p.stub("help", ECHO);
+    let o = p.run(&["recovery"]);
+    assert_eq!(o.status.code(), Some(2), "{}", s(&o.stderr));
+    assert!(s(&o.stdout).starts_with("usage: fastsecrets recovery"), "{}", s(&o.stdout));
+    for args in [&["recovery", "--help"][..], &["help", "recovery"]] {
+        let o = p.run(args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}");
+        assert!(s(&o.stdout).starts_with("usage: fastsecrets recovery"), "{args:?}: {}", s(&o.stdout));
+    }
+    let o = p.run(&["recovery", "test", "x"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(s(&o.stderr).contains("needs a terminal"), "{}", s(&o.stderr));
+    assert!(!marker.exists(), "the recovery script ran");
+}
+
 #[test]
 fn a_missing_libexec_is_a_clear_error_and_path_is_never_searched() {
     let p = Prefix::new("missing");

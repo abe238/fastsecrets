@@ -299,3 +299,106 @@ pub fn bad_files() -> Vec<(&'static str, Vec<u8>, &'static str)> {
         ("armored classic chip", fixture("p256tagv2-armored-go-age-1.4.0.age"), "\"p256tagv2\" is not an allowed"),
     ]
 }
+
+/// Runs `c` on a new pseudo-terminal (its standard input, output and error), as a person at
+/// a terminal would: in a session of its own, with the terminal as its controlling one.
+/// After each piece of output, `answer` gets everything printed so far (carriage returns
+/// removed) with `false`, to watch it. When the output then stays quiet for 100 ms and,
+/// right-trimmed, ends with ':' (the convention of tests/bash/pty.py), it gets `true` once
+/// for that prompt, and Some(text) is typed, followed by Enter. Waits up to `limit` for the command to end, then kills it and fails.
+/// Returns the exit code (minus the signal number) and the output.
+///
+/// The output may hold what was typed or shown; callers check it with `contains` and print
+/// it only through `scrubbed`.
+pub fn on_pty(
+    c: &mut Command,
+    limit: std::time::Duration,
+    mut answer: impl FnMut(&[u8], bool) -> Option<Vec<u8>>,
+) -> (i32, Vec<u8>) {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    let (mut m, mut s) = (0 as libc::c_int, 0 as libc::c_int);
+    // SAFETY: openpty fills two descriptors, each owned once below; fcntl on them.
+    let (master, slave) = unsafe {
+        assert_eq!(libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()), 0);
+        // So no other test's child keeps the terminal open (its end would never be seen).
+        libc::fcntl(m, libc::F_SETFD, libc::FD_CLOEXEC);
+        libc::fcntl(s, libc::F_SETFD, libc::FD_CLOEXEC);
+        (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s))
+    };
+    c.stdin(slave.try_clone().unwrap()).stdout(slave.try_clone().unwrap()).stderr(slave.try_clone().unwrap());
+    // SAFETY: setsid and ioctl are async-signal-safe.
+    unsafe {
+        c.pre_exec(|| {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = (0..100)
+        .find_map(|_| match c.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                None
+            }
+            r => Some(r.unwrap()),
+        })
+        .expect("the executable stayed busy");
+    drop(slave);
+    let fd = master.as_raw_fd();
+    let mut out: Vec<u8> = Vec::new();
+    let mut answered = 0usize;
+    let started = std::time::Instant::now();
+    let mut exited = None;
+    loop {
+        let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        // SAFETY: one pollfd.
+        let ready = unsafe { libc::poll(&mut p, 1, 100) };
+        if ready > 0 {
+            let mut buf = [0u8; 4096];
+            // SAFETY: a read into a local buffer.
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n > 0 {
+                out.extend(buf[..n as usize].iter().filter(|&&b| b != b'\r'));
+                let _ = answer(&out, false);
+                continue;
+            }
+        } else if ready == 0 && exited.is_none() {
+            // Quiet for a moment, so what the output ends with is what is on the screen: a
+            // line printed in pieces ("fastsecrets recovery init:" then the rest) is never
+            // taken for a prompt. Each prompt is offered once; only new text that is not
+            // blank makes a new one.
+            if out[answered..].iter().any(|b| !b.is_ascii_whitespace()) && out.trim_ascii_end().ends_with(b":") {
+                if let Some(text) = answer(&out, true) {
+                    let line = [text.as_slice(), b"\n"].concat();
+                    // SAFETY: a write of a local buffer to the terminal.
+                    assert_eq!(unsafe { libc::write(fd, line.as_ptr().cast(), line.len()) }, line.len() as isize);
+                }
+                answered = out.len();
+            }
+        }
+        if let Some(st) = exited {
+            // Exited, and nothing more to read.
+            let st: std::process::ExitStatus = st;
+            return (st.code().unwrap_or_else(|| -st.signal().unwrap_or(999)), out);
+        }
+        exited = child.try_wait().unwrap();
+        if exited.is_none() && started.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("timed out after {limit:?}; the output, scrubbed of anything typed, follows the caller's check");
+        }
+    }
+}
+
+/// `out` as text with each of `secrets` replaced, for a failure message.
+pub fn scrubbed(out: &[u8], secrets: &[&[u8]]) -> String {
+    let mut t = out.to_vec();
+    for s in secrets.iter().filter(|s| !s.is_empty()) {
+        while let Some(i) = t.windows(s.len()).position(|w| w == *s) {
+            t.splice(i..i + s.len(), b"<typed>".iter().copied());
+        }
+    }
+    String::from_utf8_lossy(&t).into_owned()
+}

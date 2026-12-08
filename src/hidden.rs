@@ -90,25 +90,20 @@ fn encrypt(args: &[OsString]) -> i32 {
 /// open. A `recovery.pub` that cannot be read, or that is not exactly one post-quantum
 /// file-key recipient, stops every write: a damaged record must not switch the rule off.
 fn recovery_rule(store: &Path, rcpt: &Path, recipients: &pq::Recipients) -> Result<(), String> {
-    use std::io::Read;
-    // One recipient is about 2 KB; anything this large is not a recovery.pub.
-    const MAX: u64 = 64 * 1024;
     let path = store.join("recovery.pub");
-    // A link that leads nowhere is a damaged record, not a missing one.
-    if std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
-        return Ok(());
-    }
-    let mut text = Vec::new();
-    let read = std::fs::File::open(&path).and_then(|f| f.take(MAX + 1).read_to_end(&mut text));
-    if read.is_err() || text.len() as u64 > MAX {
-        return Err(format!("cannot read {}; no store file is written until it reads", path.display()));
-    }
-    let key = pq::parse_recovery_pub(&text).map_err(|why| {
-        format!(
-            "{} is refused ({why}); no store file is written until it holds one post-quantum file-key recipient",
-            path.display()
-        )
-    })?;
+    let key = match recorded_recovery_key(store) {
+        Recorded::None => return Ok(()),
+        Recorded::Key(k) => k,
+        Recorded::Unreadable => {
+            return Err(format!("cannot read {}; no store file is written until it reads", path.display()))
+        }
+        Recorded::Refused(why) => {
+            return Err(format!(
+                "{} is refused ({why}); no store file is written until it holds one post-quantum file-key recipient",
+                path.display()
+            ))
+        }
+    };
     if recipients.contains(&key) {
         return Ok(());
     }
@@ -119,6 +114,39 @@ fn recovery_rule(store: &Path, rcpt: &Path, recipients: &pq::Recipients) -> Resu
         rcpt.display(),
         path.display()
     ))
+}
+
+/// What a store's `recovery.pub` holds. The write rule above and `recovery init` and
+/// `test` read it here, the same way.
+pub(crate) enum Recorded {
+    /// There is none: nothing is recorded yet.
+    None,
+    /// The recorded key, in the form `pq::Recipients::contains` compares.
+    Key(String),
+    /// It is there and cannot be read (or is far too large to be one).
+    Unreadable,
+    /// It reads, and is not exactly one post-quantum file-key recipient: the reason.
+    Refused(String),
+}
+
+pub(crate) fn recorded_recovery_key(store: &Path) -> Recorded {
+    use std::io::Read;
+    // One recipient is about 2 KB; anything this large is not a recovery.pub.
+    const MAX: u64 = 64 * 1024;
+    let path = store.join("recovery.pub");
+    // A link that leads nowhere is a damaged record, not a missing one.
+    if std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        return Recorded::None;
+    }
+    let mut text = Vec::new();
+    let read = std::fs::File::open(&path).and_then(|f| f.take(MAX + 1).read_to_end(&mut text));
+    if read.is_err() || text.len() as u64 > MAX {
+        return Recorded::Unreadable;
+    }
+    match pq::parse_recovery_pub(&text) {
+        Ok(k) => Recorded::Key(k),
+        Err(why) => Recorded::Refused(why),
+    }
 }
 
 /// `_decrypt FILE`: the plain text on standard output, written to fd 1 directly and only

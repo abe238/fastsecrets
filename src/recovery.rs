@@ -1,0 +1,1240 @@
+//! `fastsecrets recovery init [--out FILE] [--own-passphrase]` and `fastsecrets recovery test
+//! FILE` (plan 3.2 and 5.5, D13, D15): the offline key that opens the store when every
+//! machine is lost, made, recorded and checked inside the binary, so no key and no
+//! passphrase ever passes through a shell. Answered before the hand-off (src/lib.rs).
+//!
+//! git: `init` runs the caller's git on the store (steps 1, 4 and 5), found on PATH and with
+//! the caller's environment, the way `fastsecrets-edit` runs it on the same store; its path
+//! check asks git the way `key new` does (src/key.rs). Nothing else is looked up on PATH.
+//!
+//! The store lock is the one bash takes (`_lock_acquire` in `_fastsecrets-lib`): flock(2),
+//! exclusive, on `<store>/.edit.lock`, with the same wait setting and lines. Any other kind
+//! of lock on that file would exclude nothing against bash, and fail without a sign.
+
+use std::ffi::{OsStr, OsString};
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use zeroize::Zeroizing;
+
+use crate::hidden::{self, Recorded};
+use crate::{audit, handoff, harden_process, key, pq, util, Config};
+
+/// The crate's `errln!`, with each line in one write: `writeln!` on standard error writes
+/// every piece of the format separately, so a terminal (or a test driving one) could see
+/// "fastsecrets recovery init:" alone for a moment and take it for a prompt.
+macro_rules! errln {
+    () => {{
+        let _ = std::io::stderr().write_all(b"\n");
+    }};
+    ($($a:tt)*) => {{
+        let line = format!("{}\n", format_args!($($a)*));
+        let _ = std::io::stderr().write_all(line.as_bytes());
+    }};
+}
+
+const USAGE: &str = "usage: fastsecrets recovery init [--out FILE] [--own-passphrase]
+       fastsecrets recovery test FILE
+
+  init   create the recovery key: a post-quantum key, locked with a passphrase in FILE
+         (default: ~/fastsecrets-recovery-key.age) and never on disk unlocked. The
+         passphrase is made for you and shown once: 26 characters in five groups, the
+         dashes part of it. You then unlock the file once from your saved copy. Its
+         public half is recorded in recovery.pub in the store and added to every scope
+         this machine can read; those scopes are re-encrypted and pushed, and any scope
+         it cannot read is named. Run it again with the same FILE to finish a run that
+         stopped. Then move FILE off these machines: a password manager, a USB stick.
+     --out FILE         where to write it (a removable volume is a good place)
+     --own-passphrase   type your own passphrase instead, twice; nothing checks how
+                        strong it is
+  test   prove that FILE and its passphrase still open every scope, env and logins,
+         and that recovery.pub and every recipients list hold its key. Changes nothing.
+         Worth running after you move the file, and now and then.
+
+Both need a terminal: you type the passphrase yourself. init is refused in an AI
+agent's shell.
+
+To recover with nothing but the file, the passphrase and a copy of the store:
+
+  age -d -i fastsecrets-recovery-key.age store/mac.env.age   # asks for the passphrase
+
+exit status:
+  0  done
+  1  refused, wrong passphrase, or a scope the recovery key cannot open
+  2  usage error
+";
+
+const INIT: &str = "fastsecrets recovery init";
+const TEST: &str = "fastsecrets recovery test";
+
+/// The line above the recovery key in a recipients list. The bash side tells the recovery
+/// key from a machine by it (`login`, `verify`) until W5, so it stays exactly this.
+const COMMENT: &str = "# recovery (offline key in a passphrase-locked file; see README)";
+
+/// The 32 symbols of a generated passphrase: the capital letters and digits without the
+/// look-alikes 0, 1, I and O.
+const ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// The longest passphrase read at a prompt. A terminal line is at most 1024 bytes on a Mac.
+const MAX_TYPED: usize = 1024;
+
+/// What `--out` refusals say instead of `key new`'s FASTSECRETS_KEY.
+const OUT_PATH: key::Redirect =
+    key::Redirect { outside: "choose an --out path outside it", elsewhere: "choose another --out path" };
+
+pub fn main(args: &[OsString]) -> i32 {
+    harden_process();
+    let init = match args.first().map(|a| a.as_bytes()) {
+        // As 0.6.0: the usage on standard output, and a usage error.
+        None => {
+            out!("{USAGE}");
+            return 2;
+        }
+        Some(b"-h" | b"--help" | b"help") => {
+            out!("{USAGE}");
+            return 0;
+        }
+        Some(b"-V" | b"--version") => {
+            outln!("fastsecrets {}", env!("CARGO_PKG_VERSION"));
+            return 0;
+        }
+        Some(b"init") => true,
+        Some(b"test") => false,
+        Some(_) => {
+            errln!("fastsecrets recovery: no such command: {}", args[0].to_string_lossy());
+            err!("{USAGE}");
+            return 2;
+        }
+    };
+    let (mut out, mut file, mut own) = (None, None, false);
+    let mut it = args[1..].iter();
+    while let Some(a) = it.next() {
+        match a.as_bytes() {
+            b"-h" | b"--help" => {
+                out!("{USAGE}");
+                return 0;
+            }
+            b"--out" => match it.next() {
+                Some(p) if !p.is_empty() && !p.as_bytes().starts_with(b"-") => out = Some(PathBuf::from(p)),
+                _ => {
+                    errln!("fastsecrets recovery: --out needs a path");
+                    return 2;
+                }
+            },
+            b"--own-passphrase" => own = true,
+            b if b.starts_with(b"-") => {
+                errln!("fastsecrets recovery: unknown option: {}", a.to_string_lossy());
+                err!("{USAGE}");
+                return 2;
+            }
+            _ if file.is_some() => {
+                errln!("fastsecrets recovery: expected one FILE, got extra: {}", a.to_string_lossy());
+                return 2;
+            }
+            _ => file = Some(PathBuf::from(a)),
+        }
+    }
+    // The passphrase is typed by a person, at a terminal: never through a pipe, an argument
+    // or the environment.
+    // SAFETY: isatty has no preconditions.
+    if unsafe { libc::isatty(0) != 1 || libc::isatty(2) != 1 } {
+        errln!("fastsecrets recovery: needs a terminal: you type the passphrase yourself");
+        return 1;
+    }
+    let cfg = Config::from_env();
+    if !init {
+        let Some(file) = file else {
+            errln!("{TEST}: which file? e.g. fastsecrets recovery test ~/fastsecrets-recovery-key.age");
+            return 2;
+        };
+        return test(&cfg, &file);
+    }
+    if let Some(f) = file {
+        errln!("{INIT}: unexpected argument '{}' (use --out FILE)", f.display());
+        return 2;
+    }
+    if audit::agent_shell() {
+        errln!("{INIT}: refused in an AI agent's shell; the owner runs it in their own Terminal");
+        return 1;
+    }
+    let file = match out {
+        Some(p) => p,
+        None => match util::env_nonempty("HOME") {
+            Some(h) => Path::new(&h).join("fastsecrets-recovery-key.age"),
+            None => {
+                errln!("{INIT}: HOME is not set; name the file with --out FILE");
+                return 1;
+            }
+        },
+    };
+    let file = match std::path::absolute(&file) {
+        Ok(f) => f,
+        Err(e) => {
+            errln!("{INIT}: cannot use the path {}: {}", file.display(), e.kind());
+            return 1;
+        }
+    };
+    let code = init_run(&cfg, &file, own);
+    signals(Signals::Default);
+    code
+}
+
+// ---- init -------------------------------------------------------------------------------
+
+/// A scope, as `recipients/<name>.txt` names it.
+struct Scope {
+    name: String,
+    list: PathBuf,
+    /// This machine's key is on the list: it can read and re-encrypt the scope's files.
+    mine: bool,
+    /// Its store files that exist, env first.
+    files: Vec<PathBuf>,
+}
+
+/// What steps 4 and 5 need from step 1.
+struct Plan {
+    file: PathBuf,
+    scopes: Vec<Scope>,
+    repo: bool,
+    origin: bool,
+}
+
+fn stop(lines: &[String]) -> i32 {
+    for l in lines {
+        errln!("{INIT}: {l}");
+    }
+    1
+}
+
+fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
+    // Step 1: every check, before any key exists.
+    let store = &cfg.secrets_dir;
+    if !cfg.age_key.is_file() {
+        return stop(&[format!("no key at {}; create one with: fastsecrets key new", cfg.age_key.display())]);
+    }
+    let me = match hidden::load_key("recovery init", &cfg.age_key) {
+        Ok(k) => k.recipient().to_string(),
+        Err(code) => return code,
+    };
+    if !store.is_dir() {
+        return stop(&[format!("no store at {}", store.display())]);
+    }
+    // FILE: absent is a fresh run; a regular file is a run to finish (it is unlocked in
+    // step 3); anything else is never written through or read.
+    let resume = match std::fs::symlink_metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Ok(m) if m.file_type().is_file() => true,
+        Ok(_) => {
+            return stop(&[
+                format!("{} is there and is not a regular file (a folder, a link or a special file)", file.display()),
+                OUT_PATH.elsewhere.into(),
+            ])
+        }
+        Err(e) => return stop(&[format!("cannot look at {}: {}", file.display(), e.kind())]),
+    };
+    if let Err(lines) = key::check_recovery_path(file, store, &OUT_PATH) {
+        return stop(&lines);
+    }
+    let rp = store.join("recovery.pub");
+    let recorded = match hidden::recorded_recovery_key(store) {
+        Recorded::None => None,
+        Recorded::Key(k) => Some(k),
+        Recorded::Unreadable => return stop(&[format!("cannot read {}; nothing was made", rp.display())]),
+        Recorded::Refused(why) => return stop(&[format!("{} is refused ({why}); nothing was made", rp.display())]),
+    };
+    if recorded.is_some() && !resume {
+        return stop(&[
+            format!("a recovery key is already recorded in {}", rp.display()),
+            "test it with: fastsecrets recovery test FILE".into(),
+            "or, to finish a run that stopped, run this again with that file: --out FILE".into(),
+        ]);
+    }
+    let scopes = match read_scopes(store, &me) {
+        Ok(s) => s,
+        Err(lines) => return stop(&lines),
+    };
+    if !scopes.iter().any(|s| s.mine) {
+        return stop(&["this machine is in no recipients list".into()]);
+    }
+    // The header limit (D14), counted by the core with one more file key, for every list
+    // this run will add the key to. On a run to finish, a list that already holds the
+    // recorded key gets nothing more.
+    let mut over = Vec::new();
+    for s in scopes.iter().filter(|s| s.mine) {
+        let Ok(r) = std::fs::read(&s.list).map_err(|_| ()).and_then(|t| pq::parse_recipients(&t).map_err(|_| ())) else {
+            return stop(&[format!("cannot read {}", s.list.display())]);
+        };
+        if recorded.as_ref().is_some_and(|k| r.contains(k)) {
+            continue;
+        }
+        let n = r.header_bytes_with_one_more_file_key();
+        if n > pq::MAX_HEADER {
+            over.push(format!(
+                "scope {}: with one more key its files could need {n} header bytes, over the limit of {}",
+                s.name,
+                pq::MAX_HEADER
+            ));
+        }
+    }
+    if !over.is_empty() {
+        over.push("remove a key from that recipients list first; nothing was made".into());
+        return stop(&over);
+    }
+    if scopes.iter().any(|s| s.mine && !s.files.is_empty()) {
+        let edit = handoff::libexec_dir().map(|d| d.join("fastsecrets-edit"));
+        if !edit.as_ref().is_ok_and(|p| p.is_file()) {
+            let at = edit.map(|p| p.display().to_string()).unwrap_or_else(|why| why);
+            return stop(&[format!("re-encrypting needs the helper scripts, and there is none at {at}; nothing was made")]);
+        }
+    }
+    let git = Git(store);
+    if let Err(lines) = git.working() {
+        return stop(&lines);
+    }
+    let repo = git.quiet(&["rev-parse", "--git-dir"]);
+    let origin = repo && git.quiet(&["remote", "get-url", "origin"]);
+    // Fail before making a key if this machine could not publish the result anyway.
+    if origin && !git.quiet(&["push", "--dry-run", "--quiet"]) {
+        return stop(&["this machine cannot push to the store's remote; run it on one that can".into()]);
+    }
+    let names = |mine: bool| scopes.iter().filter(|s| s.mine == mine).map(|s| s.name.as_str()).collect::<Vec<_>>().join(" ");
+    errln!("{INIT}: this machine reads these scopes, which get the recovery key: {}", names(true));
+    if scopes.iter().any(|s| !s.mine) {
+        errln!("{INIT}: it cannot read these, which a machine that can will finish (named again at the end): {}", names(false));
+    }
+    let plan = Plan { file: file.to_path_buf(), scopes, repo, origin };
+
+    // Steps 2 and 3. From here a signal is noted, and acted on where nothing is half done.
+    signals(Signals::Note);
+    let made = if resume { unlock_existing(file, recorded.as_deref()) } else { make_new(file, own) };
+    let (rkey, made_here) = match made {
+        Ok(k) => (k, !resume),
+        Err(code) => return code,
+    };
+    if interrupted() {
+        return stop(&["stopped by a signal; nothing was recorded".into(), keep_line(file)]);
+    }
+
+    // Step 4: record it, under the store lock, which is held through step 5.
+    let Some(lock) = StoreLock::take(store, INIT) else {
+        return stop(&[keep_line(file)]);
+    };
+    if let Err(code) = record(&plan, &git, &rkey, made_here) {
+        return code;
+    }
+
+    // Step 5: every scope this machine reads.
+    let (done, failed) = enroll(&plan, &git, &rkey, &lock);
+    drop(lock);
+
+    // Step 6: the report.
+    let mine: Vec<&str> = plan.scopes.iter().filter(|s| s.mine).map(|s| s.name.as_str()).collect();
+    audit::access(&cfg.state_dir, b"recovery-init", &[mine.join(" ").into_bytes()]);
+    if !done.is_empty() {
+        errln!("{INIT}: enrolled in: {}", done.join(" "));
+    }
+    if !failed.is_empty() {
+        errln!("{INIT}: the recovery key was added but these scopes were NOT re-encrypted: {}", failed.join(" "));
+        errln!(
+            "{INIT}: fix the error above, then run this again with --out {} (or run: fastsecrets edit --reencrypt <scope>)",
+            file.display()
+        );
+    }
+    if plan.scopes.iter().any(|s| !s.mine) {
+        errln!("{INIT}: this machine cannot read these scopes, so they do not hold the recovery key yet: {}", names_of(&plan, false));
+        errln!(
+            "{INIT}: on a machine that reads one, add the line in recovery.pub to recipients/<scope>.txt, then run: fastsecrets edit --reencrypt <scope>"
+        );
+    }
+    errln!("{INIT}: the locked key is at {}", file.display());
+    if failed.is_empty() {
+        errln!("{INIT}: move it off these machines (a password manager, a USB stick).");
+        errln!("{INIT}: then check it from where it lives: fastsecrets recovery test FILE");
+        0
+    } else {
+        errln!("{INIT}: keep it");
+        1
+    }
+}
+
+fn names_of(plan: &Plan, mine: bool) -> String {
+    plan.scopes.iter().filter(|s| s.mine == mine).map(|s| s.name.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+fn keep_line(file: &Path) -> String {
+    format!("the locked key stays at {}; to finish, run this again with: --out {}", file.display(), file.display())
+}
+
+/// Every `recipients/<scope>.txt`, byte-sorted (bash's glob order in the C locale). Each
+/// must be a scope name and parse as a recipients list (D4): a list that does not is a
+/// stop, because then nobody can say whether this machine is on it.
+fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
+    let dir = store.join("recipients");
+    let mut names: Vec<OsString> = match std::fs::read_dir(&dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok().map(|e| e.file_name())).collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(vec![format!("cannot read {}: {}", dir.display(), e.kind())]),
+    };
+    names.retain(|n| n.as_bytes().ends_with(b".txt") && !n.as_bytes().starts_with(b"."));
+    names.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    let mut out = Vec::new();
+    for n in names {
+        let b = n.as_bytes();
+        let name = &b[..b.len() - 4];
+        if name.is_empty() || !name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-') {
+            return Err(vec![format!(
+                "recipients/{}: not a scope name (letters, digits, _ and - only); nothing was made",
+                String::from_utf8_lossy(&util::sanitize(b))
+            )]);
+        }
+        let name = String::from_utf8_lossy(name).into_owned();
+        let list = dir.join(&n);
+        let text = std::fs::read(&list).map_err(|e| vec![format!("cannot read {}: {}", list.display(), e.kind())])?;
+        let r = pq::parse_recipients(&text).map_err(|why| vec![format!("recipients/{name}.txt: {why}; nothing was made")])?;
+        let files = ["env", "logins"]
+            .iter()
+            .map(|k| store.join("store").join(format!("{name}.{k}.age")))
+            .filter(|p| std::fs::symlink_metadata(p).is_ok())
+            .collect();
+        out.push(Scope { mine: r.contains(me), name, list, files });
+    }
+    Ok(out)
+}
+
+/// Steps 2 and 3 of a fresh run: the passphrase, the key made in memory and locked, `FILE`
+/// written (exclusive create, mode 600, synced with its folder), then unlocked once from
+/// the user's saved copy. Returns the recovery key.
+fn make_new(file: &Path, own: bool) -> Result<pq::FileKey, i32> {
+    let pass = if own { choose_own()? } else { generate_passphrase() };
+    // A generated one is ASCII, and `choose_own` refuses anything that is not text.
+    let Ok(pass_text) = std::str::from_utf8(&pass) else { return Err(stop(&["the passphrase is not text".into()])) };
+    let (text, recipient) = pq::generate_key();
+    let locked = pq::lock_recovery(text.as_bytes(), pass_text).map_err(|why| stop(&[format!("cannot lock the new key: {why}; nothing was made")]))?;
+    let rkey = pq::parse_key_file(text.as_bytes()).map_err(|_| stop(&["the new key does not read back; nothing was made".into()]))?;
+    drop(text);
+    if interrupted() {
+        return Err(stop(&["stopped by a signal; nothing was made".into()]));
+    }
+    let parent = file.parent().unwrap_or(Path::new("/"));
+    if !audit::ensure_dir(parent) {
+        return Err(stop(&[format!("cannot create {}; nothing was made", parent.display())]));
+    }
+    match key::write_new(file, &locked) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(stop(&[format!("something appeared at {} while the key was made; nothing was made", file.display())]))
+        }
+        Err(e) => return Err(stop(&[format!("cannot write {}: {}; nothing was made", file.display(), e.kind())])),
+    }
+    let gone = |why: &str| {
+        let _ = std::fs::remove_file(file);
+        stop(&[format!("{why}. The file was removed and nothing was enrolled.")])
+    };
+    if interrupted() {
+        return Err(gone("stopped by a signal"));
+    }
+    if own {
+        errln!("{INIT}: the recovery key is locked in {}.", file.display());
+    } else {
+        errln!("{INIT}: the recovery key is locked in {} with this passphrase, shown this once.", file.display());
+        errln!("{INIT}: save it now (a password manager, or on paper), exactly as shown, the dashes included.");
+        errln!();
+        err!("    ");
+        // The bytes themselves, never through a format string (no copy is left behind).
+        let _ = std::io::stderr().write_all(&pass);
+        errln!();
+        errln!();
+    }
+    errln!("{INIT}: you will need it, and the file, to recover. Nothing else can stand in for it.");
+    errln!("{INIT}: now unlock it once, to prove the passphrase you saved is the one you have.");
+    for left in (0..3).rev() {
+        let typed = match read_passphrase(&format!("{INIT}: the passphrase, from your saved copy:")) {
+            Ok(t) => t,
+            Err(Stop::Interrupted) => return Err(gone("stopped by a signal")),
+            Err(Stop::Failed(why)) => return Err(gone(&why)),
+        };
+        if !same(&typed, &pass) {
+            if left > 0 {
+                errln!("{INIT}: that did not unlock it; try again ({left} left)");
+            }
+            continue;
+        }
+        drop(typed);
+        // The right passphrase: the file as it is on disk must open with it, to the key
+        // that was just made.
+        let read = read_file(file);
+        let opened = read.as_ref().map(|bytes| pq::unlock_recovery(bytes, pass_text));
+        return match opened {
+            Ok(pq::Unlocked::Key { key, .. }) if key.recipient() == recipient => Ok(rkey),
+            Ok(other) => Err(gone(&format!("the file on disk did not unlock to the key just made ({})", describe(&other)))),
+            Err(e) => Err(gone(&format!("cannot read {} back: {}", file.display(), e.kind()))),
+        };
+    }
+    Err(gone("that did not unlock it"))
+}
+
+/// Steps 2 and 3 of a run that finishes an earlier one: `FILE` is unlocked with the
+/// passphrase from the user's saved copy, three tries, and must be the key `recovery.pub`
+/// records, when it records one. The file is never removed or changed here.
+fn unlock_existing(file: &Path, recorded: Option<&str>) -> Result<pq::FileKey, i32> {
+    let bytes = read_file(file).map_err(|e| stop(&[format!("cannot read {}: {}", file.display(), e.kind())]))?;
+    let kept = format!("{} was left as it is and nothing was enrolled", file.display());
+    errln!("{INIT}: {} is there already: unlocking it, to finish what an earlier run started", file.display());
+    for left in (0..3).rev() {
+        let typed = match read_passphrase(&format!("{INIT}: the passphrase for {}:", file.display())) {
+            Ok(t) => t,
+            Err(Stop::Interrupted) => return Err(stop(&["stopped by a signal".into(), kept])),
+            Err(Stop::Failed(why)) => return Err(stop(&[why, kept])),
+        };
+        let opened = match std::str::from_utf8(&typed) {
+            Ok(p) => pq::unlock_recovery(&bytes, p),
+            Err(_) => pq::Unlocked::WrongPassphrase,
+        };
+        match opened {
+            pq::Unlocked::Key { key, .. } => {
+                if recorded.is_some_and(|r| r != key.recipient()) {
+                    return Err(stop(&[
+                        format!("{} is not this store's recovery key: recovery.pub records another", file.display()),
+                        kept,
+                    ]));
+                }
+                return Ok(key);
+            }
+            pq::Unlocked::WrongPassphrase => {
+                if left > 0 {
+                    errln!("{INIT}: that did not unlock it; try again ({left} left)");
+                }
+            }
+            other => return Err(stop(&[format!("{}: {}", file.display(), describe(&other)), kept])),
+        }
+    }
+    Err(stop(&[format!("that did not unlock it; {kept}")]))
+}
+
+/// One line on an unlock that gave no key, for the user.
+fn describe(u: &pq::Unlocked) -> String {
+    match u {
+        pq::Unlocked::Key { .. } => "it holds another key".into(),
+        pq::Unlocked::WrongPassphrase => "wrong passphrase".into(),
+        pq::Unlocked::Classic => {
+            "a recovery file of fastsecrets 0.x (a classic key inside), which 1.0 cannot use; make a new one: fastsecrets recovery init".into()
+        }
+        pq::Unlocked::Refused(why) => format!("not a recovery file this tool unlocks: {why}"),
+        pq::Unlocked::Damaged(why) => format!("damaged, or not a recovery file: {why}"),
+    }
+}
+
+/// A recovery file's bytes, at most one byte over the limit `unlock_recovery` reads, so a
+/// huge file is refused without being read whole.
+fn read_file(file: &Path) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)?.take(pq::MAX_RECOVERY_FILE as u64 + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// `--own-passphrase`: typed twice without echo. Empty is refused, and so is anything that
+/// is not text; nothing is said about its strength.
+fn choose_own() -> Result<Zeroizing<Vec<u8>>, i32> {
+    errln!("{INIT}: choose a passphrase for the recovery key (nothing checks how strong it is).");
+    let ask = |prompt: &str| {
+        read_passphrase(prompt).map_err(|s| match s {
+            Stop::Interrupted => stop(&["stopped by a signal; nothing was made".into()]),
+            Stop::Failed(why) => stop(&[format!("{why}; nothing was made")]),
+        })
+    };
+    let first = ask(&format!("{INIT}: passphrase:"))?;
+    if first.is_empty() {
+        return Err(stop(&["an empty passphrase is refused; nothing was made".into()]));
+    }
+    if std::str::from_utf8(&first).is_err() {
+        return Err(stop(&["the passphrase is not text (UTF-8); nothing was made".into()]));
+    }
+    let again = ask(&format!("{INIT}: the same passphrase again:"))?;
+    if !same(&first, &again) {
+        return Err(stop(&["the two did not match; nothing was made".into()]));
+    }
+    Ok(first)
+}
+
+/// 26 symbols drawn evenly from `ALPHABET` (each from the low five bits of one random byte:
+/// 256 is a multiple of 32, so every symbol is equally likely), 130 bits, in groups of 6,
+/// 5, 5, 5 and 5 joined by `-`. The dashes are part of it: what is shown is what is typed,
+/// here and in stock age. Built at its final size, so no copy is left behind.
+fn generate_passphrase() -> Zeroizing<Vec<u8>> {
+    let mut rnd = Zeroizing::new([0u8; 26]);
+    util::random_bytes(&mut rnd[..]);
+    let mut out = Zeroizing::new(Vec::with_capacity(30));
+    for (i, r) in rnd.iter().enumerate() {
+        if matches!(i, 6 | 11 | 16 | 21) {
+            out.push(b'-');
+        }
+        out.push(ALPHABET[usize::from(r & 31)]);
+    }
+    out
+}
+
+/// Equal bytes, compared in full whatever the first difference (a wrong try takes as long
+/// as a near one). The lengths are not hidden.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// Step 4: with the store lock held, pull, then write `recovery.pub` (one line, the
+/// recipient) and commit it by itself and push, unless the pull brought the same record.
+/// A failure undoes the commit and the file, as `fastsecrets-edit` undoes its own; `FILE`
+/// stays, so a second run finishes the work.
+fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result<(), i32> {
+    let store = git.0;
+    let file = &plan.file;
+    if plan.origin {
+        // Pull before reading what is recorded: another machine may have recorded a key.
+        if !git.loud(&["pull", "--rebase", "--autostash", "--quiet"]) {
+            return Err(stop(&["git pull failed; nothing was recorded".into(), keep_line(file)]));
+        }
+        if !git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty()) {
+            return Err(stop(&[
+                format!("the pull left unmerged paths; resolve them in {} first; nothing was recorded", store.display()),
+                keep_line(file),
+            ]));
+        }
+    }
+    let rp = store.join("recovery.pub");
+    match hidden::recorded_recovery_key(store) {
+        Recorded::None => {}
+        Recorded::Key(k) if k == rkey.recipient() => {
+            errln!("{INIT}: recovery.pub already records this key");
+            return Ok(());
+        }
+        Recorded::Key(_) => {
+            let file_line = if made_here {
+                let _ = std::fs::remove_file(file);
+                "the file this run made was removed".to_string()
+            } else {
+                format!("{} was left as it is", file.display())
+            };
+            return Err(stop(&[
+                "another recovery key was recorded in recovery.pub in the meantime; nothing was recorded".into(),
+                file_line,
+            ]));
+        }
+        Recorded::Unreadable => return Err(stop(&[format!("cannot read {}; nothing was recorded", rp.display()), keep_line(file)])),
+        Recorded::Refused(why) => {
+            return Err(stop(&[format!("{} is refused ({why}); nothing was recorded", rp.display()), keep_line(file)]))
+        }
+    }
+    // From here until the change is published or undone, signals wait, as in
+    // fastsecrets-edit: git inherits the ignored signals and finishes.
+    signals(Signals::Ignore);
+    let res = publish(plan, git, "fastsecrets recovery init: record the recovery key", &["recovery.pub"], || {
+        pq::write_file(&rp, format!("{}\n", rkey.recipient()).as_bytes())
+            .map_err(|e| format!("cannot write {}: {}", rp.display(), e.kind()))
+    }, || {
+        let _ = std::fs::remove_file(&rp);
+    });
+    signals(Signals::Note);
+    match res {
+        Ok(how) => {
+            errln!("{INIT}: recorded the recovery key in recovery.pub ({how})");
+            Ok(())
+        }
+        Err(why) => Err(stop(&[why, keep_line(file)])),
+    }
+}
+
+/// Writes a change (`write`), then commits exactly `paths` and pushes, as one change that
+/// reaches the remote or is undone (`restore` puts the files back). Returns how far it
+/// went, or the line of what failed.
+fn publish(
+    plan: &Plan,
+    git: &Git,
+    msg: &str,
+    paths: &[&str],
+    write: impl FnOnce() -> Result<(), String>,
+    restore: impl FnOnce(),
+) -> Result<&'static str, String> {
+    write()?;
+    if !plan.repo {
+        return Ok("the store is not a git repository");
+    }
+    let mut add = vec!["add", "--"];
+    add.extend_from_slice(paths);
+    let mut commit = vec!["commit", "-q", "-m", msg, "--"];
+    commit.extend_from_slice(paths);
+    if !(git.loud(&add) && git.loud(&commit)) {
+        undo(git, msg, paths, false, restore);
+        return Err("git commit failed (see above)".into());
+    }
+    if !plan.origin {
+        return Ok("committed, no remote configured");
+    }
+    if git.loud(&["pull", "--rebase", "--autostash", "--quiet"])
+        && git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty())
+        && git.loud(&["push", "--quiet"])
+    {
+        return Ok("pushed");
+    }
+    undo(git, msg, paths, true, restore);
+    Err("could not publish it (the remote moved or cannot be reached)".into())
+}
+
+/// `_undo` of fastsecrets-edit: only ever the commit this run made, found by its subject.
+fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, restore: impl FnOnce()) {
+    git.quiet(&["rebase", "--abort"]);
+    if committed {
+        if git.output(&["log", "-1", "--format=%s"]).is_none_or(|s| s.strip_suffix(b"\n").unwrap_or(&s) != msg.as_bytes()) {
+            errln!("{INIT}: COMMITTED LOCALLY BUT NOT PUSHED, and the checkout is not where it was left.");
+            errln!("{INIT}: look at it before anything else: git -C {} status", git.0.display());
+            return;
+        }
+        git.quiet(&["reset", "-q", "--mixed", "HEAD~1"]);
+    }
+    let mut reset = vec!["reset", "-q", "HEAD", "--"];
+    reset.extend_from_slice(paths);
+    git.quiet(&reset);
+    restore();
+    errln!("{INIT}: the change was undone on this machine; nothing changed anywhere");
+}
+
+/// Step 5. A scope is done only when its store files, env and logins, open with the
+/// recovery key, tried with the key in memory after any re-encryption ran: never by its
+/// recipients list, which a failed re-encryption leaves changed. A scope with no store
+/// files is done when its list holds the key; such lists are written here, in one commit,
+/// because `edit --reencrypt` needs a file. Returns the scopes done and those that failed.
+fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<String>, Vec<String>) {
+    let me = rkey.recipient();
+    let holds = |s: &Scope| {
+        std::fs::read(&s.list).ok().and_then(|t| pq::parse_recipients(&t).ok()).is_some_and(|r| r.contains(me))
+    };
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
+    let mine: Vec<&Scope> = plan.scopes.iter().filter(|s| s.mine).collect();
+
+    let (empty, with_files): (Vec<&Scope>, Vec<&Scope>) = mine.into_iter().partition(|s| s.files.is_empty());
+    let (empty_done, to_add): (Vec<&Scope>, Vec<&Scope>) = empty.into_iter().partition(|s| holds(s));
+    done.extend(empty_done.iter().map(|s| s.name.clone()));
+    if !to_add.is_empty() {
+        let names: Vec<&str> = to_add.iter().map(|s| s.name.as_str()).collect();
+        let rel: Vec<String> = names.iter().map(|n| format!("recipients/{n}.txt")).collect();
+        let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+        let originals = std::cell::RefCell::new(Vec::new());
+        signals(Signals::Ignore);
+        let res = publish(
+            plan,
+            git,
+            &format!("fastsecrets recovery init: add the recovery key to {}", names.join(" ")),
+            &rel,
+            || {
+                for s in &to_add {
+                    let orig = add_to_list(&s.list, me).map_err(|why| format!("scope {}: {why}", s.name))?;
+                    originals.borrow_mut().push((s.list.clone(), orig));
+                }
+                Ok(())
+            },
+            || restore_lists(&originals.borrow()),
+        );
+        signals(Signals::Note);
+        match res {
+            Ok(how) => {
+                errln!("{INIT}: added the recovery key to the recipients list of {} ({how})", names.join(" "));
+                done.extend(names.iter().map(|n| n.to_string()));
+            }
+            Err(why) => {
+                // A write that failed half way puts back what it changed.
+                restore_lists(&originals.borrow());
+                errln!("{INIT}: {why}");
+                failed.extend(names.iter().map(|n| n.to_string()));
+            }
+        }
+    }
+
+    for s in with_files {
+        if interrupted() {
+            errln!("{INIT}: scope {}: not started: stopped by a signal", s.name);
+            failed.push(s.name.clone());
+            continue;
+        }
+        let listed = holds(s);
+        if listed && opens(&s.files, rkey) {
+            errln!("{INIT}: scope {}: already opens with the recovery key", s.name);
+            done.push(s.name.clone());
+            continue;
+        }
+        if !listed {
+            if let Err(why) = add_to_list(&s.list, me) {
+                errln!("{INIT}: scope {}: {why}", s.name);
+                failed.push(s.name.clone());
+                continue;
+            }
+        }
+        // Started from this binary's own version folder, told that the lock is held (this
+        // process holds it, and the helper inherits it), and waited for. The one tested
+        // git path that rewrites store files; it covers the scope's logins file itself.
+        let env = s.files.iter().any(|f| f.as_os_str().as_bytes().ends_with(b".env.age"));
+        let args: Vec<&OsStr> = if env {
+            vec![OsStr::new("--reencrypt"), OsStr::new(&s.name)]
+        } else {
+            vec![OsStr::new("--reencrypt"), OsStr::new("--logins"), OsStr::new(&s.name)]
+        };
+        errln!("{INIT}: scope {}: re-encrypting it to its list with the recovery key", s.name);
+        if let Err(why) = handoff::spawn_and_wait("edit", &args, &[("_FASTSECRETS_LOCK_HELD", "1")], Some(lock.0.as_raw_fd())) {
+            errln!("{INIT}: scope {}: {why}", s.name);
+        }
+        if opens(&s.files, rkey) {
+            done.push(s.name.clone());
+        } else {
+            errln!("{INIT}: scope {}: its store files do not open with the recovery key", s.name);
+            failed.push(s.name.clone());
+        }
+    }
+    (done, failed)
+}
+
+/// Adds the comment line and the key to a recipients list (a newline first if its last
+/// line has none), then checks that the list still parses and that its files' header stays
+/// under the limit (D14); if not, the list is put back. Returns the list as it was.
+fn add_to_list(list: &Path, recipient: &str) -> Result<Vec<u8>, String> {
+    let original = std::fs::read(list).map_err(|e| format!("cannot read {}: {}", list.display(), e.kind()))?;
+    let mut add = Vec::new();
+    if original.last().is_some_and(|&b| b != b'\n') {
+        add.push(b'\n');
+    }
+    add.extend_from_slice(format!("{COMMENT}\n{recipient}\n").as_bytes());
+    let appended = std::fs::OpenOptions::new().append(true).open(list).and_then(|mut f| f.write_all(&add));
+    let check = appended.map_err(|e| format!("cannot write {}: {}", list.display(), e.kind())).and_then(|()| {
+        let r = std::fs::read(list).map_err(|e| format!("cannot read {}: {}", list.display(), e.kind()))?;
+        let r = pq::parse_recipients(&r).map_err(|why| format!("{} with the recovery key: {why}", list.display()))?;
+        if r.header_bytes() > pq::MAX_HEADER {
+            return Err(format!("its files would need up to {} header bytes, over the limit of {}", r.header_bytes(), pq::MAX_HEADER));
+        }
+        Ok(())
+    });
+    match check {
+        Ok(()) => Ok(original),
+        Err(why) => {
+            let _ = std::fs::write(list, &original);
+            Err(format!("{why}; its list was put back"))
+        }
+    }
+}
+
+fn restore_lists(originals: &[(PathBuf, Vec<u8>)]) {
+    for (p, b) in originals {
+        let _ = std::fs::write(p, b);
+    }
+}
+
+/// Every one of `files` passes the policy and opens with `rkey`. The plain text is
+/// zeroized as it is dropped.
+fn opens(files: &[PathBuf], rkey: &pq::FileKey) -> bool {
+    files.iter().all(|f| {
+        std::fs::read(f).is_ok_and(|ct| matches!(pq::decrypt(&ct, &[rkey.identity() as &dyn age::Identity]), pq::Opened::Plain(_)))
+    })
+}
+
+// ---- test -------------------------------------------------------------------------------
+
+fn test(cfg: &Config, file: &Path) -> i32 {
+    if !file.is_file() {
+        errln!("{TEST}: no such file: {}", file.display());
+        return 1;
+    }
+    errln!("{TEST}: unlocking {}", file.display());
+    let bytes = match read_file(file) {
+        Ok(b) => b,
+        Err(e) => {
+            errln!("{TEST}: cannot read {}: {}", file.display(), e.kind());
+            return 1;
+        }
+    };
+    signals(Signals::Note);
+    let typed = match read_passphrase(&format!("{TEST}: passphrase:")) {
+        Ok(t) => t,
+        Err(Stop::Interrupted) => {
+            errln!("{TEST}: stopped by a signal");
+            return 1;
+        }
+        Err(Stop::Failed(why)) => {
+            errln!("{TEST}: {why}");
+            return 1;
+        }
+    };
+    let opened = match std::str::from_utf8(&typed) {
+        Ok(p) => pq::unlock_recovery(&bytes, p),
+        Err(_) => pq::Unlocked::WrongPassphrase,
+    };
+    drop(typed);
+    let rkey = match opened {
+        pq::Unlocked::Key { key, .. } => key,
+        pq::Unlocked::WrongPassphrase => {
+            errln!("{TEST}: could not unlock it: wrong passphrase");
+            return 1;
+        }
+        other => {
+            errln!("{TEST}: {}: {}", file.display(), describe(&other));
+            return 1;
+        }
+    };
+    let store = &cfg.secrets_dir;
+    let mut misses = 0;
+    match hidden::recorded_recovery_key(store) {
+        Recorded::Key(k) if k == rkey.recipient() => errln!("  recovery.pub: records this key"),
+        r => {
+            misses += 1;
+            match r {
+                Recorded::None => errln!("  recovery.pub: missing; this store records no recovery key"),
+                Recorded::Key(_) => errln!("  recovery.pub: records another key, NOT this one"),
+                Recorded::Unreadable => errln!("  recovery.pub: cannot be read"),
+                Recorded::Refused(why) => errln!("  recovery.pub: refused ({why})"),
+            }
+        }
+    }
+    let lists = sorted_names(&store.join("recipients"), b".txt");
+    for n in &lists {
+        let shown = String::from_utf8_lossy(&util::sanitize(n.as_bytes())).into_owned();
+        match std::fs::read(store.join("recipients").join(n)).map_err(|e| e.kind().to_string()).and_then(|t| pq::parse_recipients(&t)) {
+            Ok(r) if r.contains(rkey.recipient()) => errln!("  recipients/{shown}: holds this key"),
+            Ok(_) => {
+                misses += 1;
+                errln!("  recipients/{shown}: DOES NOT hold this key");
+            }
+            Err(why) => {
+                misses += 1;
+                errln!("  recipients/{shown}: refused ({why})");
+            }
+        }
+    }
+    let files = sorted_names(&store.join("store"), b".age");
+    let mut bad = 0;
+    for n in &files {
+        let shown = String::from_utf8_lossy(&util::sanitize(n.as_bytes())).into_owned();
+        let opened = std::fs::read(store.join("store").join(n))
+            .map(|ct| pq::decrypt(&ct, &[rkey.identity() as &dyn age::Identity]))
+            .unwrap_or(pq::Opened::Error("cannot be read"));
+        match opened {
+            pq::Opened::Plain(_) => errln!("  {shown}: opens with the recovery key"),
+            pq::Opened::NotForThisKey => {
+                bad += 1;
+                errln!("  {shown}: DOES NOT open with the recovery key");
+            }
+            pq::Opened::Refused(why) => {
+                bad += 1;
+                errln!("  {shown}: DOES NOT open: refused ({why})");
+            }
+            pq::Opened::Error(why) => {
+                bad += 1;
+                errln!("  {shown}: DOES NOT open ({why})");
+            }
+        }
+    }
+    let n = files.len();
+    audit::access(&cfg.state_dir, b"recovery-test", &[format!("{n} files").into_bytes()]);
+    if bad > 0 {
+        errln!("{TEST}: {bad} of {n} store file(s) cannot be recovered with this key");
+        errln!("{TEST}: add its public key to that scope's recipients file and run: fastsecrets edit --reencrypt <scope>");
+        return 1;
+    }
+    if misses > 0 {
+        errln!(
+            "{TEST}: {} store file(s) open, but the store does not hold this key everywhere (see above)",
+            if n == 0 { "no".to_string() } else { format!("all {n}") }
+        );
+        return 1;
+    }
+    if n == 0 {
+        errln!("{TEST}: no store files yet; recovery.pub and every recipients list hold this key");
+    } else {
+        errln!("{TEST}: all {n} store file(s) open with this key and passphrase");
+    }
+    0
+}
+
+/// The entries of `dir` that end in `suffix` and do not start with `.`, byte-sorted (bash's
+/// glob order in the C locale). A folder that is not there has none.
+fn sorted_names(dir: &Path, suffix: &[u8]) -> Vec<OsString> {
+    let mut v: Vec<OsString> = std::fs::read_dir(dir)
+        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name())).collect())
+        .unwrap_or_default();
+    v.retain(|n| n.as_bytes().ends_with(suffix) && !n.as_bytes().starts_with(b"."));
+    v.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    v
+}
+
+// ---- the store lock, git, signals and the terminal ----------------------------------------
+
+/// The store lock, held for as long as this value lives (the kernel drops it when the
+/// process dies, however it dies). See the module comment.
+struct StoreLock(std::fs::File);
+
+impl StoreLock {
+    /// `_lock_acquire`: one try, then the "waiting" line and one try a second for
+    /// FASTSECRETS_LOCK_WAIT seconds (default 120), then the "giving up" line. None after
+    /// a line that says why.
+    fn take(store: &Path, who: &str) -> Option<StoreLock> {
+        let path = store.join(".edit.lock");
+        // A directory here is a lock left by version 1 (bash: `[ -d ] && rm -rf`, which
+        // removes a link to one, not what it leads to).
+        if std::fs::metadata(&path).is_ok_and(|m| m.is_dir()) {
+            let _ = if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+                std::fs::remove_file(&path)
+            } else {
+                std::fs::remove_dir_all(&path)
+            };
+        }
+        let Ok(f) = std::fs::OpenOptions::new().append(true).create(true).open(&path) else {
+            errln!("{who}: cannot open {}", path.display());
+            return None;
+        };
+        let wait: u64 = util::env_nonempty("FASTSECRETS_LOCK_WAIT").and_then(|v| v.to_str()?.parse().ok()).unwrap_or(120);
+        // SAFETY: flock on a descriptor this File owns.
+        let try_lock = || unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        if !try_lock() {
+            errln!("{who}: waiting for another edit to finish...");
+            let got = (0..wait).any(|_| {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                try_lock()
+            });
+            if !got {
+                errln!("{who}: another edit still holds the store after {wait}s; giving up, nothing changed");
+                return None;
+            }
+        }
+        Some(StoreLock(f))
+    }
+}
+
+/// The caller's git on the store (`git -C <store>`), standard input closed.
+struct Git<'a>(&'a Path);
+
+impl Git<'_> {
+    fn cmd(&self, args: &[&str]) -> Command {
+        let mut c = Command::new("git");
+        c.arg("-C").arg(self.0).args(args).stdin(Stdio::null());
+        c
+    }
+
+    /// Ran and succeeded; git says nothing.
+    fn quiet(&self, args: &[&str]) -> bool {
+        self.cmd(args).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    }
+
+    /// Ran and succeeded; git's own messages go to standard error, as in fastsecrets-edit.
+    fn loud(&self, args: &[&str]) -> bool {
+        self.cmd(args).stdout(Stdio::null()).status().is_ok_and(|s| s.success())
+    }
+
+    /// Its standard output, when it succeeded.
+    fn output(&self, args: &[&str]) -> Option<Vec<u8>> {
+        self.cmd(args).stderr(Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| o.stdout)
+    }
+
+    /// `_require_working_git`: a git that is missing, or there and failing, stops the run
+    /// before anything changes. A real case: an Xcode license prompt made every git call fail.
+    fn working(&self) -> Result<(), Vec<String>> {
+        match Command::new("git").arg("--version").stdin(Stdio::null()).output() {
+            Ok(o) if o.status.success() => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(vec!["git is not installed; cannot sync the store".into()]),
+            other => {
+                let mut lines = vec!["git is installed but not working; refusing to change the store until git works".into()];
+                if let Ok(o) = other {
+                    let text = String::from_utf8_lossy(&[o.stderr, o.stdout].concat()).into_owned();
+                    lines.extend(text.lines().take(2).map(|l| format!("  {l}")));
+                }
+                Err(lines)
+            }
+        }
+    }
+}
+
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn note_signal(_: libc::c_int) {
+    INTERRUPTED.store(true, Ordering::SeqCst);
+}
+
+fn interrupted() -> bool {
+    INTERRUPTED.load(Ordering::SeqCst)
+}
+
+#[derive(Clone, Copy)]
+enum Signals {
+    Default,
+    /// Noted, and acted on where nothing is half done. Without SA_RESTART, so a read at a
+    /// prompt returns and the terminal's echo is put back. A program this process starts
+    /// gets the default (exec resets a caught signal), so an `edit` it waits for handles its
+    /// own, while this process lives on and keeps the lock until the helper is done.
+    Note,
+    /// Ignored, and so by git too, while a change is being published or undone.
+    Ignore,
+}
+
+/// INT, TERM and HUP.
+fn signals(how: Signals) {
+    let handler = match how {
+        Signals::Default => libc::SIG_DFL,
+        Signals::Ignore => libc::SIG_IGN,
+        Signals::Note => note_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+    };
+    for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+        // SAFETY: a zeroed sigaction is valid; the handler only stores to an atomic.
+        unsafe {
+            let mut act: libc::sigaction = std::mem::zeroed();
+            act.sa_sigaction = handler;
+            libc::sigemptyset(&mut act.sa_mask);
+            libc::sigaction(s, &act, std::ptr::null_mut());
+        }
+    }
+}
+
+enum Stop {
+    Interrupted,
+    Failed(String),
+}
+
+/// Reads one passphrase typed on the terminal on standard input, after `prompt`, the way
+/// stock age reads one (Go's x/term ReadPassword): canonical mode with echo off, a `\r`
+/// dropped, a backspace byte erasing the byte before it, `\n` ending it. Nothing is trimmed
+/// and no case is changed. The bytes go into a buffer sized up front, so a reallocation
+/// never leaves a copy behind, and are zeroized on drop. The terminal's settings are put
+/// back on every path.
+fn read_passphrase(prompt: &str) -> Result<Zeroizing<Vec<u8>>, Stop> {
+    // SAFETY: tcgetattr and tcsetattr on fd 0 with termios values owned here; read into a
+    // one-byte buffer.
+    unsafe {
+        let mut old: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(0, &mut old) != 0 {
+            return Err(Stop::Failed("cannot read the terminal's settings".into()));
+        }
+        let mut quiet = old;
+        quiet.c_lflag &= !libc::ECHO;
+        quiet.c_lflag |= libc::ICANON | libc::ISIG;
+        quiet.c_iflag |= libc::ICRNL;
+        // Echo off before the prompt shows: a passphrase typed (or pasted) the moment the
+        // prompt appears is never echoed. TCSANOW keeps anything typed ahead.
+        if libc::tcsetattr(0, libc::TCSANOW, &quiet) != 0 {
+            return Err(Stop::Failed("cannot turn the terminal's echo off".into()));
+        }
+        // One write, so the prompt never shows half drawn.
+        let _ = std::io::stderr().write_all(format!("{prompt} ").as_bytes());
+        let mut buf = Zeroizing::new(Vec::with_capacity(MAX_TYPED));
+        let mut b = Zeroizing::new([0u8; 1]);
+        let res = loop {
+            let n = libc::read(0, b.as_mut_ptr().cast(), 1);
+            if n == 1 {
+                match b[0] {
+                    b'\n' => break Ok(()),
+                    b'\r' => {}
+                    8 => {
+                        buf.pop();
+                    }
+                    c if buf.len() < MAX_TYPED => buf.push(c),
+                    _ => break Err(Stop::Failed(format!("the passphrase is longer than {MAX_TYPED} bytes"))),
+                }
+            } else if n == 0 {
+                break if buf.is_empty() { Err(Stop::Failed("no passphrase (end of input)".into())) } else { Ok(()) };
+            } else if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break Err(Stop::Failed("cannot read the terminal".into()));
+            } else if interrupted() {
+                break Err(Stop::Interrupted);
+            }
+        };
+        libc::tcsetattr(0, libc::TCSANOW, &old);
+        // The Enter that ended it was not echoed.
+        errln!();
+        res.map(|()| buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The generated passphrase: 26 symbols of the alphabet in groups of 6, 5, 5, 5 and 5
+    /// joined by `-`; the alphabet is 32 distinct symbols with no look-alikes.
+    #[test]
+    fn generated_passphrase_shape() {
+        let mut a = ALPHABET.to_vec();
+        a.sort_unstable();
+        a.dedup();
+        assert_eq!(a.len(), 32);
+        assert!(!ALPHABET.iter().any(|c| b"01IO".contains(c)));
+        for _ in 0..1000 {
+            let p = generate_passphrase();
+            assert_eq!(p.len(), 30);
+            let groups: Vec<usize> = p.split(|&c| c == b'-').map(<[u8]>::len).collect();
+            assert_eq!(groups, [6, 5, 5, 5, 5]);
+            assert!(p.iter().all(|c| *c == b'-' || ALPHABET.contains(c)));
+        }
+    }
+
+    /// An even spread: over many draws every symbol turns up about equally often, in all
+    /// and at each of the 26 places (a stuck or skewed place would show).
+    #[test]
+    fn generated_passphrase_is_even() {
+        const DRAWS: usize = 20_000;
+        let mut all = [0usize; 32];
+        let mut at = vec![[0usize; 32]; 26];
+        for _ in 0..DRAWS {
+            let p = generate_passphrase();
+            for (i, c) in p.iter().filter(|c| **c != b'-').enumerate() {
+                let k = ALPHABET.iter().position(|a| a == c).unwrap();
+                all[k] += 1;
+                at[i][k] += 1;
+            }
+        }
+        // 16,250 expected per symbol, a standard deviation of about 125: 5% is 6.5 of them.
+        let want = DRAWS * 26 / 32;
+        for (k, n) in all.iter().enumerate() {
+            assert!(n.abs_diff(want) * 20 < want, "symbol {} drawn {n} times, {want} expected", ALPHABET[k] as char);
+        }
+        // 625 expected per symbol and place, a deviation of about 25: 30% is 7.5 of them.
+        let want = DRAWS / 32;
+        for (i, row) in at.iter().enumerate() {
+            for (k, n) in row.iter().enumerate() {
+                assert!(n.abs_diff(want) * 10 < want * 3, "place {i}, symbol {}: {n}, {want} expected", ALPHABET[k] as char);
+            }
+        }
+    }
+
+    #[test]
+    fn same_compares_whole_values() {
+        assert!(same(b"ABC-DEF", b"ABC-DEF"));
+        assert!(!same(b"ABC-DEF", b"ABC-DEG"));
+        assert!(!same(b"ABC-DEF", b"abc-def"));
+        assert!(!same(b"ABC-DEF", b"ABC-DEF "));
+        assert!(!same(b"", b"A"));
+        assert!(same(b"", b""));
+    }
+
+    /// The comment line the bash side reads (fastsecrets-login, fastsecrets-verify).
+    #[test]
+    fn the_comment_line_is_the_one_bash_reads() {
+        assert!(COMMENT.starts_with("# recovery"));
+        let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
+        for f in ["fastsecrets-login", "fastsecrets-verify"] {
+            let text = std::fs::read_to_string(lib.join(f)).unwrap();
+            assert!(text.contains("'^# recovery") || text.contains("/^# recovery/"), "{f}");
+        }
+    }
+
+    /// A list without a final newline gets one before the comment; the key lands on its
+    /// own line under the comment, and the list still parses.
+    #[test]
+    fn add_to_list_keeps_lines_whole() {
+        let dir = crate::testutil::TempDir::new("rec-list");
+        let (_, mine) = pq::generate_key();
+        let (_, rk) = pq::generate_key();
+        let list = dir.path().join("all.txt");
+        std::fs::write(&list, format!("# me\n{mine}")).unwrap();
+        let orig = add_to_list(&list, &rk).unwrap();
+        assert_eq!(orig, format!("# me\n{mine}").into_bytes());
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), format!("# me\n{mine}\n{COMMENT}\n{rk}\n"));
+        assert!(pq::parse_recipients(&std::fs::read(&list).unwrap()).unwrap().contains(&rk));
+        // Twice is a repeated recipient: refused, and the list is put back.
+        let before = std::fs::read(&list).unwrap();
+        assert!(add_to_list(&list, &rk).unwrap_err().contains("put back"));
+        assert_eq!(std::fs::read(&list).unwrap(), before);
+    }
+}
