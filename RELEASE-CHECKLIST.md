@@ -143,23 +143,26 @@ Nothing here is done yet. The repository is local and private until every box is
       crates.io (no token asked for) and with no tap token.
 - [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs"
       (not run yet), or "Re-run failed jobs" after a failed build leg (run in the scratch
-      repository before the `dry-run` job existed; not run yet with it), a failed
-      `dry-run` (not run yet) or a failed preflight (not run yet); `dry-run` waits for the
-      build and preflight for both, so they run again too. Re-running the `release` job
-      alone (or "Re-run failed jobs" when `release` was the job that failed) stops at its
-      first step on purpose: preflight's result would be from an earlier attempt.
+      repository before the `dry-run` job existed; not run yet with it) or a failed
+      `dry-run` (not run yet): GitHub re-runs the jobs that depend on a failed job, so the
+      dry run and preflight run again. Never "Re-run failed jobs" after a failed
+      preflight: it runs preflight again but keeps the dry run of the earlier attempt, so
+      the release job stops at its first step (not run yet); use "Re-run all jobs".
+      Re-running the `release` job alone (or "Re-run failed jobs" when `release` was the
+      job that failed) also stops at its first step on purpose: the dry run's and
+      preflight's results would be from an earlier attempt.
 - [ ] **Once the GitHub release exists**, never "Re-run all jobs" and never re-run the
       build, `dry-run`, `preflight` or `release` job. "Re-run all jobs", or a re-run of the
-      build, `dry-run` or `preflight` job (GitHub re-runs the jobs that depend on it too),
-      reaches the release job, which then fails at `gh release create` (the release
-      exists); a re-run of the `release` job alone fails at its first step (preflight ran
-      in an earlier attempt). Either way that run's `tap` and `crates-io` jobs, which need
-      a release job that succeeded, are left behind, so recovery is by hand (read from the
-      workflow and GitHub's documentation, not run). Re-run only a failed `tap` or
-      `crates-io` job, on its own; neither waits for the other. The `tap` job pushes the
-      `fastsecrets.rb` attached to the release, and stops before it writes when its tag is
-      no longer the latest release. A re-run of the `tap` job on its own (not run yet); a
-      re-run of the `crates-io` job on its own (not run yet).
+      build or `dry-run` job (GitHub re-runs the jobs that depend on it too), reaches the
+      release job, which then fails at `gh release create` (the release exists); a re-run
+      of the `preflight` or `release` job alone stops at the release job's first step (the
+      dry run ran in an earlier attempt). Either way that run's `tap` and `crates-io` jobs,
+      which need a release job that succeeded, are left behind, so recovery is by hand
+      (read from the workflow and GitHub's documentation, not run). Re-run only a failed
+      `tap` or `crates-io` job, on its own; neither waits for the other. The `tap` job
+      pushes the `fastsecrets.rb` attached to the release, and stops before it writes when
+      its tag is no longer the latest release. A re-run of the `tap` job on its own
+      (not run yet); a re-run of the `crates-io` job on its own (not run yet).
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
       as a GitHub pre-release and skips the `dry-run` and `preflight` jobs, the Homebrew

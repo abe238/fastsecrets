@@ -16,8 +16,8 @@
 # hand out a publish token, and the tap token, when set, must reach the tap). A run of the
 # release test (plan T1, run C) showed why: the release was public and "latest" before the
 # tap step ran and failed. The release job does not run when either of them fails, and its
-# first step fails when preflight ran in an earlier attempt of the run (a re-run of the
-# release job alone keeps preflight's old result).
+# first step fails when the dry run or preflight ran in an earlier attempt of the run (a
+# re-run keeps the old results of the jobs it does not run again).
 #
 # A tag with a "-" in it (v1.0.0-rc.1) is a release candidate. It becomes a GitHub
 # pre-release, which releases/latest never points at, so `fastsecrets update` and install.sh
@@ -122,14 +122,21 @@ jobs:
   # job's own token is read-only here, and checkout does not keep it.
   # It waits for the build, so that "Re-run failed jobs" after a failed build leg runs it
   # again, and preflight waits for it. A failed dry run skips preflight, so that run shows
-  # none of preflight's own checks.
+  # none of preflight's own checks. Its output `attempt` is the run attempt it ran in, so
+  # the release job can refuse a dry run from an earlier attempt.
   dry-run:
     needs: build
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    outputs:
+      attempt: ${{ steps.attempt.outputs.attempt }}
     steps:
+      # Read by the release job's first step.
+      - name: The run attempt this dry run runs in
+        id: attempt
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Is this version already on crates.io (published by hand)?
         id: check
         run: |
@@ -266,27 +273,36 @@ jobs:
   # a skipped job is skipped by default (the implicit success()). !cancelled() in place of
   # always(): a cancelled run creates no release. Any other preflight result (failure,
   # cancelled, or skipped for a plain tag, which happens only when the build or the dry
-  # run did not succeed) means no release.
+  # run did not succeed) means no release. It needs dry-run only for its output `attempt`,
+  # read by the first step: the `if:` starts with !cancelled(), so that need adds no
+  # implicit success(), and a plain tag reaches the release only through a preflight that
+  # succeeded, which needs a dry run that succeeded.
   release:
-    needs: [build, preflight]
+    needs: [build, dry-run, preflight]
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.result == 'success' || (needs.preflight.result == 'skipped' && contains(github.ref_name, '-'))) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       # A re-run of this job alone, or "Re-run failed jobs" when this job was the one that
-      # failed, does not run preflight again: `needs` keeps its result from the earlier
-      # attempt, up to 30 days old, and the tap token or the crates.io setup may have changed
-      # since. So a plain tag goes on only with a preflight from this attempt. It fails the job
-      # rather than adding to the job's `if:`, because a skipped release job leaves the run
-      # green with no release. A candidate has no preflight, so this step skips for it: the
-      # step keys on the tag kind, not on preflight's result, so a plain tag never skips it.
-      - name: Preflight ran in this attempt of the run
+      # failed, runs neither the dry run nor preflight again; "Re-run failed jobs" after a
+      # failed preflight, or a re-run of preflight alone, does not run the dry run again:
+      # `needs` keeps their results from the earlier attempt, up to 30 days old, and what
+      # they checked (the toolchain, the tap token, the crates.io setup) may have changed
+      # since. So a plain tag goes on only with a dry run and a preflight from this attempt.
+      # It fails the job rather than adding to the job's `if:`, because a skipped release job
+      # leaves the run green with no release. A candidate has neither, so this step skips for
+      # it: the step keys on the tag kind, not on their results, so a plain tag never skips it.
+      - name: Dry run and preflight ran in this attempt of the run
         if: ${{ !contains(github.ref_name, '-') }}
         env:
+          DRY_RUN_ATTEMPT: ${{ needs.dry-run.outputs.attempt }}
           PREFLIGHT_ATTEMPT: ${{ needs.preflight.outputs.attempt }}
         run: |
-          [ "$PREFLIGHT_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "preflight ran in attempt ${PREFLIGHT_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT): if this run made no GitHub release, use \"Re-run all jobs\" (or \"Re-run failed jobs\" after a build, dry-run or preflight failure); once the release exists, re-run only a failed tap or crates-io job (RELEASE-CHECKLIST.md)"; exit 1; }
+          ok=true
+          [ "$DRY_RUN_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "the dry run ran in attempt ${DRY_RUN_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT)"; ok=false; }
+          [ "$PREFLIGHT_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "preflight ran in attempt ${PREFLIGHT_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT)"; ok=false; }
+          [ "$ok" = true ] || { echo "if this run made no GitHub release, use \"Re-run all jobs\" (or \"Re-run failed jobs\" after a failed build leg or a failed dry run, which runs the dry run and preflight again; never after a failed preflight, which keeps the dry run of the earlier attempt); once the release exists, re-run only a failed tap or crates-io job (RELEASE-CHECKLIST.md)"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
