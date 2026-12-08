@@ -141,3 +141,60 @@ today. This is outside W1b and is the owner's to settle (set the secret, or push
 `fastsecrets.rb` by hand as the workflow's comment says). With no token, preflight prints
 "HOMEBREW_TAP_TOKEN is not set" and passes, and the 1.0.0 tap job would skip the push the
 same way.
+
+## The follow-up: runs G to G3, and a probe
+
+Branch `claude/pqc-w1b-followup`, first version `f794470`, after two fix rounds `67aa1e0`,
+merged as `51befa6` (what it changed: `plan-v4.md`, fourteenth update). Each version ran
+in the same private scratch repository as above, with the release workflow reading no
+secret there (no tap token is set). Jobs and steps per attempt: `followup-runs.txt`.
+
+| Run | Tag | Tree | What it shows | Result |
+|---|---|---|---|---|
+| G | `v0.0.8-rc.1` | `f794470` | a candidate | pre-release; preflight, tap and crates-io skipped |
+| H | `v0.0.9` | `f794470` | plain, not on crates.io | preflight's dry run failed (the scratch crate is `publish = false`), so no token was asked for; no release |
+| I, attempt 1 | `v0.5.0` | `f794470` | plain, already on crates.io, older than the scratch repository's `v0.6.0` | dry run and token request skipped; release made, and it became the latest release (see below); tap: no token; crates-io: version there, skipped |
+| I, attempt 2 | same run | | the release job alone re-run | its first step failed ("preflight ran in attempt 1, not in this attempt (2)"); nothing else ran |
+| H2 | `v0.0.10` | `9c91150` | plain, not on crates.io, with the dry run as a job of its own | dry-run failed; preflight, release, tap and crates-io skipped |
+| G2 | `v0.0.11-rc.1` | `9c91150` | a candidate | pre-release; dry-run, preflight, tap and crates-io skipped |
+| J, attempt 1 | `v0.4.1` | `67aa1e0` and one scratch-only step that fails preflight on the first attempt | plain, already on crates.io | dry-run passed (its work skipped: the version is there); preflight failed; release, tap and crates-io skipped |
+| J, attempt 2 | same run | | "Re-run failed jobs" | preflight passed; the release job's first step failed ("the dry run ran in attempt 1, not in this attempt (2)"); no release |
+| J, attempt 3 | same run | | "Re-run all jobs" | dry run and preflight ran again; release made; tap: no token; crates-io: version there, skipped |
+| G3 | `v0.0.12-rc.1` | `67aa1e0` | a candidate, at the final version | pre-release, made with `--prerelease --latest=false`; dry-run, preflight, tap and crates-io skipped; the latest release stayed `v0.4.1` |
+
+On every run that built, the helper answered `yes` on the Apple silicon leg and `no: no
+Secure Enclave` on the Intel leg. The helper's answer makes no key.
+
+Found here: a plain tag on an older line becomes the latest release. `v0.5.0` after
+`v0.6.0` (run I) and then `v0.4.1` (run J) each took "latest", because `gh release
+create` runs without `--latest` for a plain tag. In the real repository `releases/latest`,
+which `install.sh` and `fastsecrets update` read, would go back to the older version, and
+the tap job's new check (is this tag the latest release?) would pass, so the tap would go
+back too. This was so before the follow-up as well. `RELEASE-CHECKLIST.md` says not to use
+the workflow for such a tag; the fix is W8's.
+
+The probe (run `48103041802`, then removed with its dummy secret): the dry-run job's
+comment says a job that names no secret holds none, while the runner's worker process of
+a job that references a secret holds it for the whole job, readable by any step through
+the runner's `sudo`. A one-off workflow with a random dummy secret checked this. Its
+`holder` job references the secret, and the scan of its worker's memory found the value
+in 4 regions (1 as UTF-8, 3 as UTF-16), so the scan works. Its `other` job, in the same
+workflow, names no secret: 0 of 688 readable regions held the value. One run, on one
+runner version (2.338.2, Ubuntu 24.04).
+
+CI on the four pushed versions (`f794470`, `9c91150`, `67aa1e0`, `51befa6`): 16 of 16 jobs
+green on each; six throwaway chip keys on GitHub's machine in each run, 24 in all; none on
+the owner's Mac. After all these runs the real repository, the tap and crates.io were
+unchanged: latest release `v0.6.0`, tags `v0.4.0` to `v0.6.0`, the tap last written on
+2026-12-06, crates.io at `0.6.0`.
+
+Not shown, after the follow-up:
+
+- A dry run that passes, in the workflow: the scratch crate stops it at once. `cargo
+  publish --dry-run --locked` passed on a Mac with an empty cargo home.
+- The tap job's check of the latest release and its write: both need the tap token, which
+  the real repository does not have yet.
+- A re-run of the tap or crates-io job on its own.
+- A candidate tag skips the dry run, so a 1.0.0 candidate will not run it either: the
+  first run of the workflow that packages the crate as crates.io would get it, and builds
+  that package on Linux, will be 1.0.0's plain tag.

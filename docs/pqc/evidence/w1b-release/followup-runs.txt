@@ -1,0 +1,560 @@
+W1b follow-up (fastsecrets commits f794470, 9c91150 and 67aa1e0; merged as 51befa6): the release workflow in the private scratch repository, 2026-12-08 (UTC).
+Each scratch commit is the tree of the named fastsecrets commit with the version set, publish = false, no ci or audit workflow; the release workflow reads no secret there (no tap token is set).
+Runs G, H and I: tree of f794470. Runs H2 and G2: tree of 9c91150. Runs J and G3: tree of 67aa1e0; run J adds one scratch-only step to preflight that fails on the run's first attempt.
+Jobs and steps as GitHub's API lists them for each attempt ("Set up job", "Complete job" and "Post" steps left out). An attempt lists every job of the run, including those kept from an earlier attempt.
+
+Run G: ref v0.0.8-rc.1, scratch commit 4ae8481, run 48077852749, attempts 1
+  attempt 1
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    release success
+        Preflight ran in this attempt of the run: skipped
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093: success
+        SHA256SUMS: success
+        Homebrew formula: success
+        GitHub Release: success
+    preflight skipped
+    tap skipped
+    crates-io skipped
+
+Run H: ref v0.0.9, scratch commit c0163d6, run 48077890174, attempts 1
+  attempt 1
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    preflight failure
+        The run attempt this preflight runs in: success
+        Is this version already on crates.io (published by hand)?: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        cargo publish --dry-run: failure
+        Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+        crates.io handed out a publish token: skipped
+        No tap token: success
+        The tap token reaches the tap (reads only): skipped
+    release skipped
+    tap skipped
+    crates-io skipped
+
+Run I: ref v0.5.0, scratch commit 3000522, run 48077920165, attempts 2
+  attempt 1
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    preflight success
+        The run attempt this preflight runs in: success
+        Is this version already on crates.io (published by hand)?: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: skipped
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: skipped
+        cargo publish --dry-run: skipped
+        Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+        crates.io handed out a publish token: skipped
+        No tap token: success
+        The tap token reaches the tap (reads only): skipped
+    release success
+        Preflight ran in this attempt of the run: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093: success
+        SHA256SUMS: success
+        Homebrew formula: success
+        GitHub Release: success
+    crates-io success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        Skip if this version is already on crates.io (published by hand): success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: skipped
+        Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+        cargo publish: skipped
+    tap success
+        No tap token: success
+        The formula attached to the release: skipped
+        This tag is still the latest release: skipped
+        Update the Homebrew tap (through the contents API, no git identity needed): skipped
+  attempt 2
+    release failure
+        Preflight ran in this attempt of the run: failure
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: skipped
+        Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093: skipped
+        SHA256SUMS: skipped
+        Homebrew formula: skipped
+        GitHub Release: skipped
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    preflight success
+        The run attempt this preflight runs in: success
+        Is this version already on crates.io (published by hand)?: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: skipped
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: skipped
+        cargo publish --dry-run: skipped
+        Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+        crates.io handed out a publish token: skipped
+        No tap token: success
+        The tap token reaches the tap (reads only): skipped
+    crates-io skipped
+    tap skipped
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+
+Run H2: ref v0.0.10, scratch commit 5d8ac5c, run 48086787185, attempts 1
+  attempt 1
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    dry-run failure
+        Is this version already on crates.io (published by hand)?: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        cargo publish --dry-run: failure
+    preflight skipped
+    release skipped
+    crates-io skipped
+    tap skipped
+
+Run G2: ref v0.0.11-rc.1, scratch commit 52e8db1, run 48086817612, attempts 1
+  attempt 1
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    release success
+        Preflight ran in this attempt of the run: skipped
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093: success
+        SHA256SUMS: success
+        Homebrew formula: success
+        GitHub Release: success
+    dry-run skipped
+    preflight skipped
+    tap skipped
+    crates-io skipped
+
+Run J: ref v0.4.1, scratch commit 43d6972, run 48093028057, attempts 3
+  attempt 1
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    dry-run success
+        The run attempt this dry run runs in: success
+        Is this version already on crates.io (published by hand)?: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: skipped
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: skipped
+        cargo publish --dry-run: skipped
+    preflight failure
+        The run attempt this preflight runs in: success
+        Scratch only, test J, preflight fails on the first attempt: failure
+        Is this version already on crates.io (published by hand)?: skipped
+        Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+        crates.io handed out a publish token: skipped
+        No tap token: success
+        The tap token reaches the tap (reads only): skipped
+    release skipped
+    tap skipped
+    crates-io skipped
+  attempt 2
+    preflight success
+        The run attempt this preflight runs in: success
+        Scratch only, test J, preflight fails on the first attempt: skipped
+        Is this version already on crates.io (published by hand)?: success
+        Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+        crates.io handed out a publish token: skipped
+        No tap token: success
+        The tap token reaches the tap (reads only): skipped
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    dry-run success
+        The run attempt this dry run runs in: success
+        Is this version already on crates.io (published by hand)?: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: skipped
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: skipped
+        cargo publish --dry-run: skipped
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    release failure
+        Dry run and preflight ran in this attempt of the run: failure
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: skipped
+        Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093: skipped
+        SHA256SUMS: skipped
+        Homebrew formula: skipped
+        GitHub Release: skipped
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    tap skipped
+    crates-io skipped
+  attempt 3
+    build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (aarch64-apple-darwin, macos-26, yes) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: success
+        Build: success
+        The chip helper (Mac targets): skipped
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        The tag matches the version: success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+        musl tools: skipped
+        Build: success
+        The chip helper (Mac targets): success
+        Package: success
+        Check the tarball: success
+        Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+    dry-run success
+        The run attempt this dry run runs in: success
+        Is this version already on crates.io (published by hand)?: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: skipped
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: skipped
+        cargo publish --dry-run: skipped
+    preflight success
+        The run attempt this preflight runs in: success
+        Scratch only, test J, preflight fails on the first attempt: skipped
+        Is this version already on crates.io (published by hand)?: success
+        Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+        crates.io handed out a publish token: skipped
+        No tap token: success
+        The tap token reaches the tap (reads only): skipped
+    release success
+        Dry run and preflight ran in this attempt of the run: success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093: success
+        SHA256SUMS: success
+        Homebrew formula: success
+        GitHub Release: success
+    crates-io success
+        Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+        Skip if this version is already on crates.io (published by hand): success
+        Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: skipped
+        Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+        cargo publish: skipped
+    tap success
+        No tap token: success
+        The formula attached to the release: skipped
+        This tag is still the latest release: skipped
+        Update the Homebrew tap (through the contents API, no git identity needed): skipped
+
+Run G3: ref v0.0.12-rc.1 (candidate), scratch commit 49f3b9b, run 48102823193, attempts 1
+  GitHub's API step list for this run was still incomplete when read (steps with no conclusion), so this is from the job logs:
+  build, all 4 legs: success. Check the tarball on the Mac legs: "aarch64-apple-darwin: _chip answered: yes (exit 0)"; "x86_64-apple-darwin: _chip answered: no: no Secure Enclave (exit 0)".
+  release: success. Its first step ("Dry run and preflight ran in this attempt of the run") skipped (candidate tag); gh release create ran with "--prerelease --latest=false".
+  dry-run, preflight, tap, crates-io: skipped.
+  GitHub release: v0.0.12-rc.1, prerelease=true, 7 assets. releases/latest stayed v0.4.1.
+
+Run probe: workflow_dispatch on scratch commit 32b7535, run 48103041802 (workflow removed and its dummy secret deleted afterwards, scratch commit 68e461d).
+  Question: does a job that names no secret hold, in its runner's worker process, a secret that another job of the same workflow references?
+  The repository secret was a random dummy value made for this probe. Each job's scan (sudo, python3) read every readable region of /proc/<pid>/mem of each Runner.Worker process and counted regions holding the value in UTF-8 and UTF-16LE; the value reached the scan as two halves joined inside the scan, and only counts were printed.
+  holder (references the secret; positive control): success. "Runner.Worker processes: 1; readable regions: 721; regions holding the probe value: {'utf-8': 1, 'utf-16le': 3}"
+  other (names no secret): success. "Runner.Worker processes: 1; readable regions: 688; regions holding the probe value: {'utf-8': 0, 'utf-16le': 0}"
