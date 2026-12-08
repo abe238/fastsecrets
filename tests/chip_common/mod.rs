@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 use zeroize::Zeroizing;
 
+pub mod served;
+
 /// How many keys the helper made in this test process (reported for the chip, set C).
 pub static KEYS_MADE: AtomicUsize = AtomicUsize::new(0);
 
@@ -124,6 +126,10 @@ pub struct ChipBox {
     /// then carries how the key path's look failed. Off for set C and the CI key test,
     /// which run the binary as shipped.
     pub trace: bool,
+    /// Served tests only (`served.rs`): a short folder made by `mkdtemp` under /tmp, and the
+    /// state folder in it. A socket path in the temp folder of the tests is too long for
+    /// `sun_path`. Its helpers are killed and the folder removed on drop.
+    pub served: Option<(PathBuf, PathBuf)>,
 }
 
 impl ChipBox {
@@ -136,7 +142,7 @@ impl ChipBox {
         std::fs::create_dir_all(root.join("libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"))).unwrap();
         let root = std::fs::canonicalize(&root).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_fastsecrets"), root.join("bin/fastsecrets")).unwrap();
-        ChipBox { root, trace: false }
+        ChipBox { root, trace: false, served: None }
     }
     pub fn libexec(&self) -> PathBuf {
         self.root.join("libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"))
@@ -148,7 +154,10 @@ impl ChipBox {
         self.root.join("home/.fastsecrets/store/store")
     }
     pub fn state(&self) -> PathBuf {
-        self.root.join("state")
+        match &self.served {
+            Some((_, state)) => state.clone(),
+            None => self.root.join("state"),
+        }
     }
     pub fn log(&self) -> PathBuf {
         self.root.join("starts.log")
@@ -221,18 +230,8 @@ impl ChipBox {
     /// `fastsecrets ARGS...` with the key file text on standard input (FASTSECRETS_KEY is
     /// /dev/stdin), a cleared environment, and a time it took.
     pub fn run(&self, args: &[&str], key: &str) -> (Output, Duration) {
-        let mut c = Command::new(self.root.join("bin/fastsecrets"));
-        c.args(args)
-            .env_clear()
-            .env("HOME", self.root.join("home"))
-            .env("FASTSECRETS_DIR", self.root.join("home/.fastsecrets/store"))
-            .env("FASTSECRETS_KEY", "/dev/stdin")
-            .env("FASTSECRETS_STATE_DIR", self.state())
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(&self.root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        let mut c = self.command(&self.root.join("bin/fastsecrets"));
+        c.args(args);
         if self.trace {
             c.env("FASTSECRETS_TRACE", "1");
         }
@@ -261,6 +260,23 @@ impl ChipBox {
             println!("fastsecrets {args:?}: its trace\n{trace}");
         }
         (o, t0.elapsed())
+    }
+
+    /// `program` with the environment `run` gives the binary (the key file on standard
+    /// input), standard input, output and error piped.
+    pub fn command(&self, program: &Path) -> Command {
+        let mut c = Command::new(program);
+        c.env_clear()
+            .env("HOME", self.root.join("home"))
+            .env("FASTSECRETS_DIR", self.root.join("home/.fastsecrets/store"))
+            .env("FASTSECRETS_KEY", "/dev/stdin")
+            .env("FASTSECRETS_STATE_DIR", self.state())
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(&self.root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        c
     }
 
     /// `fastsecrets ARGS...` with the key file at `key` (a path: `key new` writes it), a
@@ -338,6 +354,13 @@ pub fn key_new_chip_end_to_end(b: &ChipBox, key_path: &Path) {
 
 impl Drop for ChipBox {
     fn drop(&mut self) {
+        // The backstop when a test panics: its helpers are killed (only a process whose
+        // command line still holds this box's run folder), then the folder goes; a helper
+        // missed here exits within 10 seconds of losing its socket.
+        if let Some((tmp, state)) = &self.served {
+            served::kill_for(&state.join("run"));
+            let _ = std::fs::remove_dir_all(tmp);
+        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

@@ -202,7 +202,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: target/test-keys
           FASTSECRETS_TEST_KEYS_HELPER: ${{ runner.temp }}/helpers/test/_fastsecrets-chip
-        run: cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys
+        run: cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys --test chip_served
       # scripts/package.sh refuses the real test builds (tests/install-local.sh proves the
       # refusals with stand-ins only): the test-feature binary of set B, and the test-keys
       # helper next to the plain binary built for the ignored chip_decoys test. Each must be
@@ -302,6 +302,18 @@ jobs:
         env:
           FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
         run: cargo test --locked --test chip_real -- --ignored --nocapture --exact the_intel_mac_answers_no
+      # The served tests (set B on both machines, set C here) start helpers that stay running,
+      # with state folders under /tmp/fsc.*: each test kills its own and removes its folder.
+      # None may be left, even after a failed step.
+      - name: no helper or served test folder is left
+        if: always()
+        run: |
+          left=0
+          if pgrep -fl '_fastsecrets-chip serve /tmp/fsc\.'; then echo "a helper of a served test is still running"; left=1; fi
+          for d in /tmp/fsc.*; do
+            if [ -e "$d" ]; then echo "left behind: $d"; left=1; fi
+          done
+          exit "$left"
 
   # The helper's "no" on an older system (plan T19): the tarball the chip job packed in this
   # run, on macOS 15, where the helper must start and answer "no: macOS older than 26".

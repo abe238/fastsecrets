@@ -16,11 +16,13 @@
 #![cfg(all(target_os = "macos", not(feature = "insecure-test-keys-never-ship")))]
 
 mod chip_common;
+use chip_common::served;
 use chip_common::*;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 const VAR: &str = "FASTSECRETS_TEST_CHIP_HELPER";
 
@@ -73,6 +75,39 @@ fn chip_round_trip_failures_and_halves() {
     public_halves_disagree(&b, &helper, &made, &other);
     refused_file_starts_no_helper(&b, &helper, &made);
     four_entries_one_start(&b, &helper, &made, None);
+    report(before);
+}
+
+/// The helper that stays running (W4c, plan 5.9, T24) with the real chip and the real
+/// helper, one chip key for all of it: same bytes on and off (warm and cold, get, run,
+/// _decrypt), 20 first reads start one helper, 50 reads on a warm helper, signal 9, a
+/// removed socket (the real 10-second check), SIGTERM, `v="$(get)"`, the helper's
+/// environment and parent after `run`; and the chip build takes no test-only serve
+/// argument. The cases that need one (idle, slow, garbage, hang, the handle count, the fifth
+/// key) are set B's only (chip_served.rs). The code is shared with set B
+/// (chip_common/served.rs). Its state folder is a fresh short folder under /tmp.
+#[test]
+#[ignore = "makes one throwaway chip key: Apple silicon, macOS 26+, FASTSECRETS_TEST_CHIP_HELPER"]
+fn the_helper_that_stays_running() {
+    let before = KEYS_MADE.load(Ordering::SeqCst);
+    let helper = helper_from(VAR);
+    drop(this_mac_can(&helper));
+    served::chip_build_refuses_extra_serve_arguments(&helper);
+    let made = make_key(&helper, 1);
+    let key = made.key_file();
+    let b = ChipBox::new_served("real-served");
+    b.install_serving(&helper);
+    b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
+    served::same_bytes_on_and_off(&b, &key);
+    served::twenty_first_reads(&b, &key);
+    served::fifty_warm_reads(&b, &key);
+    served::kill_9_then_fresh(&b, &key);
+    served::removed_socket_ends_the_helper(&b, &key, Duration::from_secs(12));
+    served::sigterm_removes_the_socket(&b, &key);
+    served::command_substitution_returns(&b, &key);
+    served::started_from_run(&b, &key, &helper);
+    b.end();
+    assert_eq!(KEYS_MADE.load(Ordering::SeqCst) - before, 1, "this test makes exactly one chip key");
     report(before);
 }
 

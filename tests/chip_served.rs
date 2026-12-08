@@ -1,0 +1,591 @@
+//! Set B for the helper that stays running (W4c, plan 5.9, T24), against the test-keys
+//! helper. Built only with the test feature, like chip_testkeys.rs:
+//!
+//!   scripts/build-chip-helper.sh <dir>/_fastsecrets-chip --test-keys
+//!   FASTSECRETS_TEST_KEYS_HELPER=<dir>/_fastsecrets-chip \
+//!     cargo test --features insecure-test-keys-never-ship --test chip_served
+//!
+//! The cases set C also runs with the real chip are in chip_common/served.rs; the ones that
+//! need a test-only serve argument (a slow, hung, lying or idle helper, the handle count)
+//! are here only. Every test's state folder is a fresh short folder under /tmp, removed by
+//! its drop with every helper it started; `end` checks that none is left.
+#![cfg(all(target_os = "macos", feature = "insecure-test-keys-never-ship"))]
+
+mod chip_common;
+use chip_common::served::*;
+use chip_common::*;
+use std::path::PathBuf;
+use std::time::Duration;
+use zeroize::Zeroizing;
+
+const VAR: &str = "FASTSECRETS_TEST_KEYS_HELPER";
+
+/// A served box with the logging wrapper, one store file for a fresh test key, the key file.
+fn setup(tag: &str) -> (ChipBox, PathBuf, Made, Zeroizing<String>) {
+    let helper = helper_from(VAR);
+    let made = make_key(&helper, 2);
+    let mut b = ChipBox::new_served(tag);
+    // Each read's trace in the output of a test that fails (see `ChipBox::trace`).
+    b.trace = true;
+    b.install_serving(&helper);
+    b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
+    let key = made.key_file();
+    (b, helper, made, key)
+}
+
+/// Runs `get` until `last-fallback` holds `want` (a busy machine can make any read slow
+/// first); at most `tries`.
+fn until_word(b: &ChipBox, key: &str, want: &str, tries: usize) -> bool {
+    for _ in 0..tries {
+        b.clear_fallback();
+        b.get_ok(key);
+        if b.fallback().as_deref() == Some(want) {
+            return true;
+        }
+    }
+    false
+}
+
+/// T24 "off by default", and the file-key path: without the marker no command makes a
+/// `run` folder, a socket, a lock or a process, and every chip read is one per-read start.
+/// With the marker on, a file-key read makes nothing either (it never builds the chip
+/// identity, the only code that looks at the marker).
+#[test]
+fn off_by_default_nothing_is_made() {
+    let (b, _, _, key) = setup("off");
+    let f = b.store().join("a.env.age");
+    for args in [
+        vec!["get", "CHIP_DUMMY"],
+        vec!["get", "CHIP_DUMMY"],
+        vec!["get", "CHIP_DUMMY", "OTHER_DUMMY"],
+        vec!["run", "CHIP_DUMMY", "--", "/usr/bin/true"],
+        vec!["_decrypt", f.to_str().unwrap()],
+    ] {
+        let before = b.per_read_starts();
+        let (o, _) = b.run(&args, &key);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", s(&o.stderr));
+        assert_eq!(b.per_read_starts(), before + 1, "{args:?}: one per-read start");
+    }
+    assert_eq!(b.serve_starts(), 0);
+    assert!(!b.run_dir().exists() && !b.marker().exists(), "a run folder or a marker was made");
+    assert!(b.helper_pids().is_empty());
+
+    let (file_key, recipient) = fastsecrets::pq::generate_key();
+    let r: age::pq::Recipient = recipient.parse().unwrap();
+    let enc = age::Encryptor::with_recipients(std::iter::once(&r as &dyn age::Recipient)).unwrap();
+    let mut file = Vec::new();
+    let mut w = enc.wrap_output(&mut file).unwrap();
+    std::io::Write::write_all(&mut w, b"FILE_DUMMY=made-up-value-3\n").unwrap();
+    w.finish().unwrap();
+    b.scope("b.env.age", &file);
+    b.turn_on();
+    let (o, _) = b.run(&["get", "FILE_DUMMY"], &file_key);
+    assert_eq!(o.status.code(), Some(0), "file key: {}", s(&o.stderr));
+    assert!(o.stdout == b"made-up-value-3");
+    assert!(!b.run_dir().exists() && b.helper_pids().is_empty(), "a file-key read made something");
+    assert_eq!(b.serve_starts() + b.per_read_starts(), 5, "a file-key read started a helper");
+    b.end();
+}
+
+/// T24 "on": the first read starts exactly one helper; every command (warm and cold, get,
+/// run, _decrypt) gives the same bytes, exit code and standard error as off, and each is
+/// served at least once.
+#[test]
+fn on_reads_as_off_and_is_served() {
+    let (b, _, _, key) = setup("on");
+    same_bytes_on_and_off(&b, &key);
+    b.end();
+}
+
+#[test]
+fn twenty_first_reads_start_one_helper() {
+    let (b, _, _, key) = setup("twenty");
+    twenty_first_reads(&b, &key);
+    b.end();
+}
+
+#[test]
+fn fifty_reads_on_a_warm_helper() {
+    let (b, _, _, key) = setup("fifty");
+    fifty_warm_reads(&b, &key);
+    b.end();
+}
+
+/// T24: a `run` folder that is a link (to a good folder) or open to group: the option
+/// behaves as off; nothing is made in it or where it points, its mode is left alone, and
+/// nothing is written (`folder` is traced only). Another owner: the unit test
+/// `chipserve::tests::the_run_folder_check`.
+#[test]
+fn a_run_folder_that_is_a_link_or_open_is_not_used() {
+    use std::os::unix::fs::PermissionsExt;
+    let (b, _, _, key) = setup("folder");
+    b.turn_on();
+    let target = b.state().join("elsewhere");
+    std::fs::DirBuilder::new().recursive(true).create(&target).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::os::unix::fs::symlink(&target, b.run_dir()).unwrap();
+    let before = b.per_read_starts();
+    b.get_ok(&key);
+    assert_eq!((b.serve_starts(), b.per_read_starts()), (0, before + 1), "a linked run folder was used");
+    assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0, "something was made where the link points");
+    std::fs::remove_file(b.run_dir()).unwrap();
+    std::fs::create_dir(b.run_dir()).unwrap();
+    std::fs::set_permissions(b.run_dir(), std::fs::Permissions::from_mode(0o750)).unwrap();
+    b.get_ok(&key);
+    assert_eq!((b.serve_starts(), b.per_read_starts()), (0, before + 2), "a run folder open to group was used");
+    assert_eq!(std::fs::read_dir(b.run_dir()).unwrap().count(), 0, "something was made in it");
+    let mode = std::fs::metadata(b.run_dir()).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o750, "its mode was changed");
+    b.end();
+}
+
+/// T24: kinds 1 to 3, a request without the wrapped key, and anything malformed are
+/// declined on the socket (closed with no byte); the helper stays and still answers a good
+/// request. A connection from another user is closed with no answer: the helper is told to
+/// take another uid as its own (`--peer-uid`, test-keys build only); the uid comparison
+/// itself is the unit test `chipserve::tests::only_the_same_user_is_served_or_used`.
+#[test]
+fn requests_the_helper_declines() {
+    let (b, _, made, _) = setup("declines");
+    let mut h = b.start_test_helper(&[]);
+    let mut kind3 = b"FSC1\x03".to_vec();
+    for blob in [&made.p256_blob, &made.mlkem_blob] {
+        kind3.extend_from_slice(&(blob.len() as u16).to_be_bytes());
+        kind3.extend_from_slice(blob);
+    }
+    let mut no_key = b"FSC1\x04\x00\x00\x01".to_vec();
+    no_key.extend_from_slice(&[7u8; 1088]);
+    let mut no_ct = b"FSC1\x04".to_vec();
+    no_ct.extend_from_slice(&(made.mlkem_blob.len() as u16).to_be_bytes());
+    no_ct.extend_from_slice(&made.mlkem_blob);
+    no_ct.push(0);
+    let mut long = mlkem_request(&made, 1);
+    long.push(0);
+    let rows: Vec<(&str, Vec<u8>)> = vec![
+        ("kind 1", b"FSC1\x01".to_vec()),
+        ("kind 2", b"FSC1\x02".to_vec()),
+        ("kind 3", kind3),
+        ("kind 4 without the wrapped key", no_key),
+        ("kind 4 with no ciphertext", no_ct),
+        ("kind 4 with a byte more", long),
+        ("exit with a byte more", b"FSC1\x08\x00".to_vec()),
+        ("kind 9 with a byte more", b"FSC1\x09\x00".to_vec()),
+        ("not a request", b"XXXX\x04".to_vec()),
+        ("nothing", Vec::new()),
+    ];
+    for (what, req) in rows {
+        assert!(ask_socket(&b.sock(), &req).is_empty(), "{what}: answered");
+        assert!(h.try_wait().unwrap().is_none(), "{what}: the helper exited");
+    }
+    assert!(is_answer(&ask_socket(&b.sock(), &mlkem_request(&made, 2)), &made, 2, 2), "a good request after them");
+    b.kill_helpers();
+    let _ = h.wait();
+
+    // SAFETY: plain syscall.
+    let me = unsafe { libc::geteuid() };
+    let other = if me == 12345 { "12346" } else { "12345" };
+    let mut h = b.start_test_helper(&["--peer-uid", other]);
+    assert!(ask_socket(&b.sock(), &mlkem_request(&made, 1)).is_empty(), "another user got an answer");
+    assert!(h.try_wait().unwrap().is_none(), "the helper exited");
+    b.kill_helpers();
+    let _ = h.wait();
+    b.end();
+}
+
+/// T24: a helper that answers after 300 ms: the read succeeds per-read (`slow`), and the
+/// helper and its socket are still there afterwards.
+#[test]
+fn a_slow_helper_is_left_alone() {
+    let (b, _, _, key) = setup("slow");
+    b.turn_on();
+    let mut h = b.start_test_helper(&["--delay-ms", "300"]);
+    let (pids, id) = (b.helper_pids(), b.sock_id());
+    let before = b.per_read_starts();
+    b.get_ok(&key);
+    assert_eq!(b.per_read_starts(), before + 1, "the read did not go per-read");
+    assert_eq!(b.fallback().as_deref(), Some("slow"));
+    assert!(h.try_wait().unwrap().is_none() && b.helper_pids() == pids, "the slow helper is gone");
+    assert_eq!(b.sock_id(), id, "the slow helper's socket was removed");
+    b.kill_helpers();
+    let _ = h.wait();
+    b.end();
+}
+
+/// T24: a helper that answers garbage, and served answers that fail a check in `attempt`
+/// (right lengths and wrong secrets; another key's public half): the read succeeds
+/// per-read and the socket is removed. `last-fallback` holds the row's word and no byte
+/// from the helper (the garbage is 0x5A bytes; the word check allows fixed words only).
+#[test]
+fn garbage_and_lying_helpers_lose_their_socket() {
+    let (b, _, _, key) = setup("garbage");
+    b.turn_on();
+    for (mode, word) in [("bytes", "garbage"), ("secrets", "check failed"), ("public", "check failed")] {
+        let mut h = b.start_test_helper(&["--garbage", mode]);
+        let id = b.sock_id();
+        assert!(until_word(&b, &key, word, 5), "--garbage {mode}: last-fallback never said {word}");
+        assert!(b.sock_id() != id, "--garbage {mode}: the socket was not removed");
+        b.kill_helpers();
+        let _ = h.wait();
+        let _ = std::fs::remove_file(b.sock());
+    }
+    b.end();
+}
+
+/// T24: a socket nobody listens on, the lock free (a stale socket): the read succeeds
+/// per-read, the socket is removed (`stale`) and a fresh helper started. The same socket
+/// with the lock held (a live helper between bind and listen, or its backlog full): left
+/// alone (`refused while running`), nothing started.
+#[test]
+fn stale_and_refused_sockets() {
+    let (b, _, _, key) = setup("stale");
+    b.turn_on();
+    b.make_run_dir();
+    dead_socket(&b.sock());
+    let id = b.sock_id();
+    let held = b.take_lock().unwrap();
+    b.get_ok(&key);
+    assert_eq!(b.fallback().as_deref(), Some("refused while running"));
+    assert_eq!(b.sock_id(), id, "the socket of a live helper was removed");
+    assert_eq!(b.serve_starts(), 0, "a helper was started while the lock is held");
+    // No socket at all, the lock held (a helper that lost its socket and has not seen it
+    // yet): nothing is started and nothing written.
+    std::fs::remove_file(b.sock()).unwrap();
+    b.clear_fallback();
+    b.get_ok(&key);
+    assert_eq!(b.serve_starts(), 0, "a helper was started while the lock is held");
+    assert_eq!(b.fallback(), None);
+    dead_socket(&b.sock());
+    let id = b.sock_id();
+    drop(held);
+    b.get_ok(&key);
+    assert_eq!(b.fallback().as_deref(), Some("stale"));
+    assert!(b.wait_serving(), "no helper serves after a stale socket");
+    assert_eq!(b.serve_starts(), 1, "no fresh helper after a stale socket");
+    assert!(b.sock_id() != id, "the stale socket is still there");
+    b.end();
+}
+
+/// T24: a helper whose socket file was removed exits (the real 10-second check: the binary
+/// never passes the shorter test interval), no second one starts meanwhile, and the next
+/// read starts a fresh one.
+#[test]
+fn a_removed_socket_ends_the_helper() {
+    let (b, _, _, key) = setup("removed");
+    removed_socket_ends_the_helper(&b, &key, Duration::from_secs(11));
+    b.end();
+}
+
+/// T24: the same at the shorter test interval (`--check-ms`, a helper started by the test):
+/// it exits within the interval of the removal and frees its lock, and the next read starts
+/// a fresh helper. (No read while it lives here: `stale_and_refused_sockets` shows a held
+/// lock starts nothing.)
+#[test]
+fn a_removed_socket_ends_the_helper_at_the_test_interval() {
+    let (b, _, _, key) = setup("removed-fast");
+    b.turn_on();
+    let mut h = b.start_test_helper(&["--check-ms", "500"]);
+    std::fs::remove_file(b.sock()).unwrap();
+    let t0 = std::time::Instant::now();
+    assert!(wait_gone(h.id() as i32, Duration::from_secs(3)), "the helper did not exit");
+    let took = t0.elapsed();
+    let _ = h.wait();
+    assert!(took < Duration::from_millis(1500), "the helper took {took:?} to exit");
+    assert!(b.take_lock().is_some(), "it left its lock held");
+    println!("exited {took:?} after its socket was removed");
+    b.get_ok(&key);
+    assert!(b.wait_serving());
+    assert_eq!(b.serve_starts(), 1);
+    b.end();
+}
+
+/// T24: idle exit, with a short idle time from the test.
+#[test]
+fn an_idle_helper_exits() {
+    let (b, _, _, _) = setup("idle");
+    let mut h = b.start_test_helper(&["--idle-ms", "400"]);
+    assert!(wait_gone(h.id() as i32, Duration::from_secs(3)), "the idle helper did not exit");
+    let _ = h.wait();
+    assert!(b.sock_id().is_none(), "the idle helper left its socket");
+    assert!(b.take_lock().is_some(), "the idle helper left its lock held");
+    b.end();
+}
+
+/// T24: a live helper on another version's socket is never used: its listener gets no
+/// connection, and the read starts this version's helper.
+#[test]
+fn another_versions_socket_is_never_used() {
+    let (b, _, _, key) = setup("version");
+    b.turn_on();
+    b.make_run_dir();
+    let other = FakeListener::bind(&b.run_dir().join("chip-0.0.1.sock"));
+    b.get_ok(&key);
+    assert!(b.wait_serving());
+    for _ in 0..3 {
+        b.get_ok(&key);
+    }
+    assert!(!other.queued(), "a read connected to another version's socket");
+    assert_eq!(b.serve_starts(), 1);
+    drop(other);
+    std::fs::remove_file(b.run_dir().join("chip-0.0.1.sock")).unwrap();
+    b.end();
+}
+
+#[test]
+fn sigterm_ends_the_helper_and_its_socket() {
+    let (b, _, _, key) = setup("term");
+    sigterm_removes_the_socket(&b, &key);
+    b.end();
+}
+
+/// T24 "the start": `v="$(fastsecrets get NAME)"` returns in under 2 seconds with the
+/// helper it started alive; a helper started from inside `run` has only
+/// `__CF_USER_TEXT_ENCODING` in its environment and is no child of the command.
+#[test]
+fn the_start_is_detached() {
+    let (b, helper, _, key) = setup("detached");
+    command_substitution_returns(&b, &key);
+    started_from_run(&b, &key, &helper);
+    b.end();
+}
+
+#[test]
+fn signal_9_leaves_no_lock() {
+    let (b, _, _, key) = setup("kill9");
+    kill_9_then_fresh(&b, &key);
+    b.end();
+}
+
+/// T24: a helper whose program file was replaced exits at its next request (the read is
+/// declined and goes per-read), and removes its socket.
+#[test]
+fn a_replaced_program_file_ends_the_helper() {
+    let (b, _, _, key) = setup("replaced");
+    b.turn_on();
+    let mut h = b.start_test_helper(&[]);
+    let new = b.root.join("real/new");
+    std::fs::copy(b.real_copy(), &new).unwrap();
+    std::fs::rename(&new, b.real_copy()).unwrap();
+    assert!(h.try_wait().unwrap().is_none(), "the helper exited before a request");
+    b.get_ok(&key);
+    assert_eq!(b.fallback().as_deref(), Some("declined"));
+    assert!(wait_gone(h.id() as i32, Duration::from_secs(3)), "the helper outlived its program file");
+    let _ = h.wait();
+    assert!(b.sock_id().is_none(), "it left its socket");
+    b.end();
+}
+
+/// T24: a request longer than the request limit (a peer that trickles bytes, each well
+/// within the 1-second receive time) makes the helper exit by its own timer.
+#[test]
+fn a_request_over_the_limit_ends_the_helper() {
+    use std::io::Write;
+    let (b, _, _, _) = setup("limit");
+    let mut h = b.start_test_helper(&["--request-limit-ms", "300"]);
+    let mut c = std::os::unix::net::UnixStream::connect(b.sock()).unwrap();
+    let t0 = std::time::Instant::now();
+    for _ in 0..10 {
+        if c.write_all(b"F").is_err() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(wait_gone(h.id() as i32, Duration::from_secs(3)), "the helper did not end the long request");
+    println!("the helper exited {:?} after the request began", t0.elapsed());
+    let _ = h.wait();
+    assert!(b.sock_id().is_none(), "it left its socket");
+    b.end();
+}
+
+/// T24: a fifth key is served, and at most 4 loaded keys are held (the test-keys build's
+/// kind 9 reports the count); the first key, replaced, is served again.
+#[test]
+fn a_fifth_key_with_four_handles() {
+    let (b, helper, made, _) = setup("fifth");
+    let mut keys = vec![made];
+    for _ in 0..4 {
+        keys.push(make_key(&helper, 2));
+    }
+    let mut h = b.start_test_helper(&[]);
+    let count = || {
+        let a = ask_socket(&b.sock(), b"FSC1\x09");
+        assert!(a.len() == 11 && &a[..6] == b"FSC1\x02\x09", "kind 9");
+        a[6]
+    };
+    for (i, k) in keys.iter().enumerate() {
+        assert!(is_answer(&ask_socket(&b.sock(), &mlkem_request(k, 1)), k, 1, 2), "key {i} not served");
+        assert_eq!(count(), (i + 1).min(4) as u8, "loaded keys after key {i}");
+    }
+    assert!(is_answer(&ask_socket(&b.sock(), &mlkem_request(&keys[0], 3)), &keys[0], 3, 2), "the first key again");
+    assert_eq!(count(), 4);
+    assert!(h.try_wait().unwrap().is_none());
+    b.kill_helpers();
+    let _ = h.wait();
+    b.end();
+}
+
+/// T24: a store file with our tag that does not open (a bad file, not a lying helper): the
+/// read fails exactly as with the option off (exit, message, per-read starts), and the
+/// healthy helper and its socket stay; nothing is written.
+#[test]
+fn a_bad_store_file_fails_as_off_and_the_helper_stays() {
+    let (b, _, made, key) = setup("badfile");
+    let good = encrypt_to(&[&made.recipient()], PLAIN, false);
+    // The entry's body changed in its first base64 letter: the entry no longer opens, and
+    // the header is still read (its MAC is never reached without a file key).
+    let text = String::from_utf8_lossy(&good).into_owned();
+    let at = text.find("-> mlkem768p256tagv2 ").unwrap();
+    let body_at = at + text[at..].find('\n').unwrap() + 1;
+    let mut bad = good.clone();
+    bad[body_at] = if bad[body_at] == b'A' { b'B' } else { b'A' };
+    b.scope("a.env.age", &bad);
+    let run = |on: bool| {
+        if on { b.turn_on() } else { b.turn_off() }
+        let _ = std::fs::remove_file(b.index());
+        let before = b.per_read_starts();
+        let (o, _) = b.run(&["get", "CHIP_DUMMY"], &key);
+        no_secret_in("get", &o);
+        (o.status.code(), o.stdout, o.stderr, b.per_read_starts() - before)
+    };
+    let off = run(false);
+    assert_eq!(off.0, Some(1));
+    assert!(s(&off.2).contains("an entry for this key did not open"), "{}", s(&off.2));
+    // A healthy helper, started by a good read.
+    b.scope("a.env.age", &good);
+    b.turn_on();
+    b.get_ok(&key);
+    assert!(b.wait_serving());
+    let (pids, id) = (b.helper_pids(), b.sock_id());
+    b.scope("a.env.age", &bad);
+    let on = run(true);
+    assert!(on == off, "a bad file reads otherwise with the option on");
+    assert_eq!((b.helper_pids(), b.sock_id()), (pids, id), "the healthy helper or its socket is gone");
+    assert_eq!(b.fallback(), None, "a bad file was recorded as the helper's fault");
+    b.end();
+}
+
+/// T24: a P-256 fault on the served path (the key file's P-256 blob is another key's: the
+/// P-256 half of "disagree", the binary's own step): the same result as off, `p256`, the
+/// socket stays. A key that needs a prompt and a test key in a chip build: the unit test
+/// `chipread::tests::each_served_fallback_row_reads_exactly_as_off` (set B has no prompting
+/// key; set C's prompt test makes one with the option off).
+#[test]
+fn a_p256_fault_on_the_served_path() {
+    let (b, helper, made, key) = setup("p256");
+    let other = make_key(&helper, 2);
+    let wrong = made.with_p256_of(&other);
+    let run = |on: bool| {
+        if on { b.turn_on() } else { b.turn_off() }
+        let (o, _) = b.run(&["get", "CHIP_DUMMY"], &wrong);
+        no_secret_in("get", &o);
+        (o.status.code(), o.stdout, o.stderr)
+    };
+    let off = run(false);
+    assert_eq!(off.0, Some(1));
+    assert!(s(&off.2).contains("the key file and the chip disagree"), "{}", s(&off.2));
+    b.turn_on();
+    b.get_ok(&key);
+    assert!(b.wait_serving());
+    let (pids, id) = (b.helper_pids(), b.sock_id());
+    let on = run(true);
+    assert!(on == off, "a P-256 fault reads otherwise with the option on");
+    assert_eq!(b.fallback().as_deref(), Some("p256"));
+    assert_eq!((b.helper_pids(), b.sock_id()), (pids, id), "the helper or its socket is gone");
+    b.end();
+}
+
+/// T24: `--deadline-ms 400` with a helper that never answers: the read succeeds per-read.
+/// With a deadline under the skip bound (39 ms: a quarter is under 10 ms whenever the read
+/// gets there) the served path is not tried: a listener on this version's socket, with the
+/// lock held as a live helper holds it, gets no connection; with 3 seconds it gets one.
+#[test]
+fn the_deadline_with_a_hung_helper_and_the_skip() {
+    let (b, _, _, key) = setup("deadline");
+    b.turn_on();
+    let mut h = b.start_test_helper(&["--hang"]);
+    let (o, took) = b.run(&["get", "CHIP_DUMMY", "--deadline-ms", "400"], &key);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert!(o.stdout == VALUE);
+    assert_eq!(b.fallback().as_deref(), Some("slow"));
+    println!("get --deadline-ms 400 with a hung helper took {took:?}");
+    b.kill_helpers();
+    let _ = h.wait();
+
+    let _ = std::fs::remove_file(b.sock());
+    let held = b.take_lock().unwrap();
+    let listener = FakeListener::bind(&b.sock());
+    b.clear_fallback();
+    let (o, _) = b.run(&["get", "CHIP_DUMMY", "--deadline-ms", "39"], &key);
+    println!("get --deadline-ms 39: exit {:?}", o.status.code());
+    assert!(!listener.queued(), "the served path was tried under the skip bound");
+    assert_eq!(b.fallback(), None, "something was written under the skip bound");
+    let (o, _) = b.run(&["get", "CHIP_DUMMY", "--deadline-ms", "3000"], &key);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert!(listener.queued(), "the control read did not try the served path");
+    drop(listener);
+    drop(held);
+    let _ = std::fs::remove_file(b.sock());
+    b.end();
+}
+
+/// T24: a socket path of 103 bytes (with its final zero, the most `sun_path` holds) is
+/// served; one of 104 bytes behaves as off, `last-fallback` says `path too long` (its `run`
+/// folder made by the test: the binary makes `run` only to start a helper), and no helper
+/// is started.
+#[test]
+fn socket_path_length() {
+    let helper = helper_from(VAR);
+    let made = make_key(&helper, 2);
+    let key = made.key_file();
+    for (len, served) in [(103, true), (104, false)] {
+        let mut b = ChipBox::new_served_with_socket_len("pathlen", len);
+        b.trace = true;
+        b.install_serving(&helper);
+        b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
+        b.turn_on();
+        if !served {
+            b.make_run_dir();
+        }
+        b.get_ok(&key);
+        if served {
+            assert!(b.wait_serving(), "{len}: no helper serves");
+            assert_eq!(b.serve_starts(), 1, "{len}");
+        } else {
+            assert_eq!(b.serve_starts(), 0, "{len}: a helper was started");
+            assert!(b.sock_id().is_none(), "{len}: a socket");
+            assert_eq!(b.fallback().as_deref(), Some("path too long"), "{len}");
+        }
+        b.end();
+    }
+}
+
+/// The check set C runs on the chip build is not vacuous: the test-keys build takes the
+/// test-only arguments, so the same check fails for it (each helper it starts is killed
+/// within 3 seconds and the check's folder removed).
+#[test]
+fn the_set_c_argument_check_catches_a_build_that_takes_them() {
+    let helper = helper_from(VAR);
+    let r = std::panic::catch_unwind(|| chip_build_refuses_extra_serve_arguments(&helper));
+    assert!(r.is_err(), "the check passed for the test-keys build");
+}
+
+/// The test-keys build refuses an unknown serve argument and a relative run folder, before
+/// any lock or socket.
+#[test]
+fn the_test_keys_build_checks_its_serve_arguments() {
+    let (b, _, _, _) = setup("args");
+    b.make_run_dir();
+    for args in [vec!["serve".to_string(), b.run_dir().display().to_string(), "--bogus".into()], vec!["serve".into(), "run".into()]] {
+        let st = std::process::Command::new(b.real_copy())
+            .args(&args)
+            .env_clear()
+            .current_dir(b.state())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(!st.success(), "{args:?} was taken");
+        assert_eq!(std::fs::read_dir(b.run_dir()).unwrap().count(), 0, "{args:?} made a file");
+    }
+    b.end();
+}
