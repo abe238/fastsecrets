@@ -28,9 +28,9 @@
 // FASTSECRETS_TEST_KEYS, which swaps the chip keys for software keys (for machines with no
 // Secure Enclave) and marks every answer with build byte 2. A packaged build never has it.
 //
-// Parts follow age-plugin-se 0.3.0 (MIT, Copyright (c) 2023 Remko Tronçon): the protection
-// class and flags for access control "none" (Plugin.swift 29-53) and the key types
-// (Crypto.swift 81-125).
+// Parts follow age-plugin-se 0.3.0 (MIT, Copyright (c) 2023 Remko Tronçon): the flags for
+// access control "none" (Plugin.swift 29-53; the protection class differs, see
+// `protectionClass`) and the key types (Crypto.swift 81-125).
 
 import CryptoKit
 import Foundation
@@ -53,12 +53,22 @@ let maxCiphertexts = 4
   let errorPrefix = "_fastsecrets-chip"
 #endif
 
-/// The protection class of a key this program makes: the one age-plugin-se 0.3.0 uses for
-/// access control "none" (Plugin.swift 47-50, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`
-/// with the flag `.privateKeyUsage` only). A lookup, not a choice of ours: whether a read
-/// works with the screen locked depends on it, and that question (U19) is still open, so
-/// it must not change here without a decision.
-let protectionClass = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+/// The protection class of a key this program makes. A decision (plan U19 and 3.5,
+/// 2026-12-08 UTC), not a lookup: age-plugin-se 0.3.0 uses
+/// `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` for every key (Plugin.swift 47-50), and so
+/// did this program before. With that class a read from a shell or a background job failed
+/// from 11 to 16 seconds after the screen locked until it was unlocked (measured on an M5);
+/// the hourly sync, which decrypts every scope, would fail the same way. "After first
+/// unlock" keeps the key usable while the screen is locked, once the user has unlocked the
+/// Mac with their password since it started; before that nothing can use it (by the
+/// class's definition, not measured). On the M5, reads from a shell, a launchd job and an
+/// SSH session all worked through a two-minute lock. The cost: any program running as the
+/// user, including one started while the Mac is locked (a launchd or cron job, an SSH
+/// login), can use the key while the Mac is locked, not only while it is in use. Still this
+/// device only. The flags stay those of access control "none" (`.privateKeyUsage` only).
+/// The class is fixed when a key is made: a key made by the plugin, or by this program
+/// before, keeps "when unlocked".
+let protectionClass = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 let protectionFlags: SecAccessControlCreateFlags = [.privateKeyUsage]
 
 func fail(_ why: String) -> Never {
