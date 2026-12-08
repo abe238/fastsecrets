@@ -1,0 +1,4 @@
+arms: begin at 2026-12-08 04:42:30 UTC, limit 5100 s
+arms: start results/diagnose-linux-2026-12-08-arms-1.txt at 04:42:30 UTC, load 1.14, waited 0 s for load
+arms: end results/diagnose-linux-2026-12-08-arms-1.txt rc=0 at 06:02:49 UTC, load 1.85, wall 4819 s, steal ticks 97755
+arms: over
