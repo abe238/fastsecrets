@@ -160,7 +160,7 @@ jobs:
       # shows both faults.
       - name: No tap token
         if: ${{ !cancelled() && env.HAVE_TAP_TOKEN != 'true' }}
-        run: echo "HOMEBREW_TAP_TOKEN is not set; the tap job will skip the push and the owner pushes fastsecrets.rb by hand"
+        run: echo "::warning::HOMEBREW_TAP_TOKEN is not set; the tap job will skip the push and the owner pushes fastsecrets.rb by hand"
       # Reads only. What it shows: the token is accepted (run C's failure was a 401 here),
       # the tap is visible to it, the formula path answers 200 or 404 as the tap step's
       # first call needs, and the owner of the token has push rights on the tap
@@ -264,33 +264,51 @@ jobs:
   # of its own, so a failed tap update fails only this job: crates-io still runs, and
   # "Re-run failed jobs" runs this job again without `gh release create`, which fails on a
   # release that exists. It pushes the fastsecrets.rb attached to the release, so a re-run
-  # pushes what was released. The tap token is only in the env of the step that writes the
-  # tap; the job level holds only whether it is set, as "true" or "false".
+  # pushes what was released, and only while this tag is the latest release: a re-run of an
+  # old run's tap job after a newer release stops before it writes, so the older formula is
+  # never written back. The tap token is only in the env of the step that writes the tap;
+  # the job level holds only whether it is set, as "true" or "false". These steps are run
+  # by tests/bash/test-release-tap.sh, with stand-ins for gh and base64.
   tap:
     needs: release
     if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: read # the job's token reads the latest release, in a private repository too
     env:
       HAVE_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
     steps:
       - name: No tap token
         if: env.HAVE_TAP_TOKEN != 'true'
-        run: echo "HOMEBREW_TAP_TOKEN is not set; the tap is skipped and the owner pushes fastsecrets.rb by hand"
+        run: echo "::warning::HOMEBREW_TAP_TOKEN is not set; the tap is skipped and the owner pushes fastsecrets.rb by hand"
       - name: The formula attached to the release
         if: env.HAVE_TAP_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern fastsecrets.rb --dir "$RUNNER_TEMP/formula"
+      # With the job's own token, never the tap token.
+      - name: This tag is still the latest release
+        if: env.HAVE_TAP_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || { echo "::error::cannot read the latest release of $GITHUB_REPOSITORY: the tap is not written"; exit 1; }
+          [ "$latest" = "$GITHUB_REF_NAME" ] || { echo "::error::the latest release is '$latest', not $GITHUB_REF_NAME: the tap is not written (an older formula would replace a newer one)"; exit 1; }
+          echo "$GITHUB_REF_NAME is the latest release"
+      # The sha is empty whenever its read fails: on an error gh prints the error body to
+      # standard output and skips --jq (cli/cli pkg/cmd/api/api.go, processResponse), so a
+      # missing file must not pass that body on as the sha.
       - name: Update the Homebrew tap (through the contents API, no git identity needed)
         if: env.HAVE_TAP_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           path=repos/abe238/homebrew-tap/contents/Formula/fastsecrets.rb
-          sha="$(gh api "$path" --jq .sha 2>/dev/null || true)"
-          set -- -X PUT "$path" -f message="fastsecrets ${GITHUB_REF_NAME#v}" -f content="$(base64 -w0 "$RUNNER_TEMP/formula/fastsecrets.rb")"
+          formula="$RUNNER_TEMP/formula/fastsecrets.rb"
+          test -s "$formula" || { echo "::error::no formula at $formula, or it is empty: the tap is not written"; exit 1; }
+          content="$(base64 -w0 "$formula")" || { echo "::error::base64 failed: the tap is not written"; exit 1; }
+          sha="$(gh api "$path" --jq .sha 2>/dev/null)" || sha=""
+          set -- -X PUT "$path" -f message="fastsecrets ${GITHUB_REF_NAME#v}" -f content="$content"
           if [ -n "$sha" ]; then set -- "$@" -f sha="$sha"; fi
           gh api "$@" --jq .commit.sha
 
