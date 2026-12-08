@@ -431,10 +431,11 @@ Thirteenth update, 2026-12-08 (UTC). Seven things, the bad ones first:
 0. **The first CI run of the recovery tests failed on both Linux legs**, 9 of 26 tests,
    for two reasons. The tests' origin repository named git's own default branch, `master`
    on the Linux runners, so every clone of it (another machine, in nine tests) checked out
-   nothing. And Ctrl-C at a passphrase prompt counted as an empty passphrase there: the
-   line typed after it was read before the signal stopped the read. The second is a
-   product fix: a signal noted while a passphrase is read now stops the run even when the
-   read returned a line. Both are fixed (`099e6e2`, `4e51c8b`), and CI then passed, 16 of
+   nothing. And Ctrl-C at a passphrase prompt, sent together with an Enter (the test
+   types both in one write), counted as an empty passphrase there: the line was read
+   before the signal stopped the read. A bare Ctrl-C was never seen failing. The second
+   is a product fix: a signal noted while a passphrase is read now stops the run even when
+   the read returned a line. Both are fixed (`099e6e2`, `4e51c8b`), and CI then passed, 16 of
    16 jobs, on the W4 branch and on the merge (`cf1c463`), with the 26 recovery tests on
    all six test legs. Neither fix had an independent review; W8b's council covers them.
 1. **A count in the twelfth update was wrong.** The CI run for the merge of W4 parts 1 to
