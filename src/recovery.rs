@@ -640,6 +640,10 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
             return Err(stop(&[format!("{} is refused ({why}); nothing was recorded", rp.display()), keep_line(file)]))
         }
     }
+    // A signal noted during the pull stops here, before anything is written.
+    if interrupted() {
+        return Err(stop(&["stopped by a signal; nothing was recorded".into(), keep_line(file)]));
+    }
     // From here until the change is published or undone, signals wait, as in
     // fastsecrets-edit: git inherits the ignored signals and finishes.
     signals(Signals::Ignore);
@@ -660,8 +664,9 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
 }
 
 /// Writes a change (`write`), then commits exactly `paths` and pushes, as one change that
-/// reaches the remote or is undone (`restore` puts the files back). Returns how far it
-/// went, or the line of what failed.
+/// reaches the remote or is undone (`restore` puts back the files as they were before the
+/// write; a write that fails half way is put back the same way). Returns how far it went,
+/// or the line of what failed.
 fn publish(
     plan: &Plan,
     git: &Git,
@@ -670,7 +675,10 @@ fn publish(
     write: impl FnOnce() -> Result<(), String>,
     restore: impl FnOnce(),
 ) -> Result<&'static str, String> {
-    write()?;
+    if let Err(why) = write() {
+        restore();
+        return Err(why);
+    }
     if !plan.repo {
         return Ok("the store is not a git repository");
     }
@@ -678,8 +686,9 @@ fn publish(
     add.extend_from_slice(paths);
     let mut commit = vec!["commit", "-q", "-m", msg, "--"];
     commit.extend_from_slice(paths);
+    let before = git.head();
     if !(git.loud(&add) && git.loud(&commit)) {
-        undo(git, msg, paths, false, restore);
+        undo(git, msg, paths, false, before.as_deref(), restore);
         return Err("git commit failed (see above)".into());
     }
     if !plan.origin {
@@ -691,12 +700,17 @@ fn publish(
     {
         return Ok("pushed");
     }
-    undo(git, msg, paths, true, restore);
+    undo(git, msg, paths, true, before.as_deref(), restore);
     Err("could not publish it (the remote moved or cannot be reached)".into())
 }
 
 /// `_undo` of fastsecrets-edit: only ever the commit this run made, found by its subject.
-fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, restore: impl FnOnce()) {
+/// The saved bytes (`restore`) go back only when HEAD is again `before`, where it was just
+/// before the commit. A pull that rebased the commit leaves HEAD at the remote's tip, which
+/// may hold a remote change to the same files: then each path comes from HEAD, as bash
+/// restores it, or the working tree would silently revert that change for the next write
+/// to commit. Nothing is put back after a stop at COMMITTED LOCALLY.
+fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl FnOnce()) {
     git.quiet(&["rebase", "--abort"]);
     if committed {
         if git.output(&["log", "-1", "--format=%s"]).is_none_or(|s| s.strip_suffix(b"\n").unwrap_or(&s) != msg.as_bytes()) {
@@ -709,7 +723,17 @@ fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, restore: impl FnO
     let mut reset = vec!["reset", "-q", "HEAD", "--"];
     reset.extend_from_slice(paths);
     git.quiet(&reset);
-    restore();
+    if git.head().as_deref() == before {
+        restore();
+    } else {
+        for p in paths {
+            if git.quiet(&["cat-file", "-e", &format!("HEAD:{p}")]) {
+                git.quiet(&["checkout", "-q", "HEAD", "--", p]);
+            } else {
+                let _ = std::fs::remove_file(git.0.join(p));
+            }
+        }
+    }
     errln!("{INIT}: the change was undone on this machine; nothing changed anywhere");
 }
 
@@ -727,8 +751,15 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
     let mine: Vec<&Scope> = plan.scopes.iter().filter(|s| s.mine).collect();
 
     let (empty, with_files): (Vec<&Scope>, Vec<&Scope>) = mine.into_iter().partition(|s| s.files.is_empty());
-    let (empty_done, to_add): (Vec<&Scope>, Vec<&Scope>) = empty.into_iter().partition(|s| holds(s));
+    let (empty_done, mut to_add): (Vec<&Scope>, Vec<&Scope>) = empty.into_iter().partition(|s| holds(s));
     done.extend(empty_done.iter().map(|s| s.name.clone()));
+    // A signal noted before the list commit stops it before anything is written.
+    if !to_add.is_empty() && interrupted() {
+        for s in to_add.drain(..) {
+            errln!("{INIT}: scope {}: not started: stopped by a signal", s.name);
+            failed.push(s.name.clone());
+        }
+    }
     if !to_add.is_empty() {
         let names: Vec<&str> = to_add.iter().map(|s| s.name.as_str()).collect();
         let rel: Vec<String> = names.iter().map(|n| format!("recipients/{n}.txt")).collect();
@@ -755,9 +786,9 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
                 errln!("{INIT}: added the recovery key to the recipients list of {} ({how})", names.join(" "));
                 done.extend(names.iter().map(|n| n.to_string()));
             }
+            // `publish` put back what it could: never here again, after an undo that stopped
+            // at COMMITTED LOCALLY, or from saved bytes when a pull moved HEAD.
             Err(why) => {
-                // A write that failed half way puts back what it changed.
-                restore_lists(&originals.borrow());
                 errln!("{INIT}: {why}");
                 failed.extend(names.iter().map(|n| n.to_string()));
             }
@@ -828,15 +859,17 @@ fn add_to_list(list: &Path, recipient: &str) -> Result<Vec<u8>, String> {
     match check {
         Ok(()) => Ok(original),
         Err(why) => {
-            let _ = std::fs::write(list, &original);
+            let _ = pq::write_file(list, &original);
             Err(format!("{why}; its list was put back"))
         }
     }
 }
 
+/// Puts each list back as it was, each through a temp file and a rename: a crash in the
+/// middle never leaves a shortened list.
 fn restore_lists(originals: &[(PathBuf, Vec<u8>)]) {
     for (p, b) in originals {
-        let _ = std::fs::write(p, b);
+        let _ = pq::write_file(p, b);
     }
 }
 
@@ -1072,6 +1105,11 @@ impl Git<'_> {
     /// Its standard output, when it succeeded.
     fn output(&self, args: &[&str]) -> Option<Vec<u8>> {
         self.cmd(args).stderr(Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| o.stdout)
+    }
+
+    /// The commit HEAD names; None when there is none yet (or git fails).
+    fn head(&self) -> Option<Vec<u8>> {
+        self.output(&["rev-parse", "-q", "--verify", "HEAD"])
     }
 
     /// `_require_working_git`: a git that is missing, or there and failing, stops the run

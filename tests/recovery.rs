@@ -3,8 +3,9 @@
 //! sandbox (temp HOME, store, key, state and `--out` path, every old name a trap) and a
 //! prefix of its own: a copy of the binary with the real helper scripts in its version
 //! folder, because step 5 runs `edit --reencrypt` from there. Keys are post-quantum, made
-//! here. Git is the one on the sandbox's PATH (through a wrapper that can hold a pull),
-//! with no system settings; `security`, `osascript` and the like are stubs that fail.
+//! here. Git is the one on the sandbox's PATH (through a wrapper that can hold a pull, or
+//! run a script before one), with no system settings; `security`, `osascript` and the like
+//! are stubs that fail.
 //!
 //! A fresh `init` takes one scrypt at work factor 18 to lock and one to unlock, many
 //! seconds each in a debug build, so only a few tests make a key; the rest start from a
@@ -95,14 +96,16 @@ impl T {
         for c in ["security", "osascript", "launchctl", "crontab", "sudo", "pbcopy", "pbpaste"] {
             exec_file(&root.join("stubs").join(c), "#!/bin/sh\nexit 1\n");
         }
-        // git, except that a pull waits while gate/block exists, until gate/go appears
-        // (at most two minutes); each waiting pull leaves gate/waiting.<pid>.
+        // git, except that a pull first runs gate/on-pull when that is there, and waits
+        // while gate/block exists, until gate/go appears (at most two minutes); each waiting
+        // pull leaves gate/waiting.<pid>.
         std::fs::create_dir_all(root.join("gate")).unwrap();
         std::fs::create_dir_all(root.join("gitwrap")).unwrap();
         exec_file(
             &root.join("gitwrap/git"),
             &format!(
                 "#!/bin/sh\ng='{}'\nsub=\"$1\"; [ \"$1\" = -C ] && sub=\"$3\"\n\
+                 if [ \"$sub\" = pull ] && [ -x \"$g/on-pull\" ]; then \"$g/on-pull\"; fi\n\
                  if [ \"$sub\" = pull ] && [ -e \"$g/block\" ]; then\n  : >\"$g/waiting.$$\"\n  i=0\n  \
                  while [ ! -e \"$g/go\" ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\nfi\nexec '{}' \"$@\"\n",
                 root.join("gate").display(),
@@ -637,6 +640,63 @@ fn a_failed_push_in_step_4_leaves_nothing_behind() {
     }
     assert_eq!(t.state(), before);
     assert!(std::fs::read(&file).unwrap() == bytes);
+}
+
+/// The list commit's pull brings in a remote change to the same list, cleanly, and its push
+/// then fails: the undo puts the list back from HEAD, which holds the remote's change, never
+/// from the bytes saved before that pull (they would revert the remote's change in the
+/// working tree, for the next write to commit).
+#[test]
+fn an_undo_after_a_pull_keeps_the_remote_change() {
+    let t = T::new("undo-pull");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    let (_, machine) = new_key();
+    let (git, gate, origin) = (real_git(), t.gate(), t.s.root.join("origin.git"));
+    let (git, gate, origin) = (git.display(), gate.display(), origin.display());
+    // Once, between the list commit and its pull: another machine adds itself at the top of
+    // the list (away from the lines this run adds at the end, so the rebase is clean) and
+    // pushes.
+    exec_file(
+        &t.gate().join("on-pull"),
+        &format!(
+            "#!/bin/sh\n[ -e '{gate}/moved' ] && exit 0\n\
+             case \"$('{git}' -C '{store}' log -1 --format=%s)\" in\n  \
+               'fastsecrets recovery init: add the recovery key to '*) ;;\n  *) exit 0 ;;\nesac\n\
+             : >'{gate}/moved'\n\
+             '{git}' clone -q '{origin}' '{other}' || exit 1\n\
+             {{ printf '# another machine\\n%s\\n' '{machine}'; cat '{other}/recipients/all.txt'; }} >'{other}/all.new' || exit 1\n\
+             mv '{other}/all.new' '{other}/recipients/all.txt' || exit 1\n\
+             '{git}' -C '{other}' commit -q -am 'add a machine' || exit 1\n\
+             '{git}' -C '{other}' push -q origin main\n",
+            store = t.dir().display(),
+            other = t.s.root.join("other").display(),
+        ),
+    );
+    // The origin takes every push but the list commit's.
+    exec_file(
+        &t.s.root.join("origin.git/hooks/pre-receive"),
+        &format!(
+            "#!/bin/sh\nwhile read old new ref; do\n  \
+               case \"$('{git}' log -1 --format=%s \"$new\")\" in\n    \
+                 'fastsecrets recovery init: add the recovery key to '*) echo 'test hook: refused' >&2; exit 1 ;;\n  \
+               esac\ndone\nexit 0\n"
+        ),
+    );
+    let (text, _) = new_key();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    assert!(t.gate().join("moved").exists(), "the remote change was never made: {}", last_lines(&out));
+    for want in ["recorded the recovery key in recovery.pub (pushed)", "could not publish it", "the change was undone on this machine"] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    // Key text is never printed, not even a public one: fixed messages only.
+    let head = t.git(&["show", "HEAD:recipients/all.txt"]);
+    assert!(head.starts_with("# another machine\n") && head.contains(&machine), "HEAD does not hold the remote's change");
+    assert!(std::fs::read_to_string(t.list("all")).unwrap().trim_end() == head, "the list in the working tree is not HEAD's");
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
 }
 
 /// The store lock is bash's flock on <store>/.edit.lock, both ways: while `recovery init`
