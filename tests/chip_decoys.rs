@@ -290,7 +290,11 @@ fn key_new_asks_the_helper_and_never_falls_back_silently() {
     const MALFORMED: &str = "the chip helper gave a malformed answer";
     const BUILD: &str = "the chip helper and this binary are built for different keys (chip or test)";
     const TIMEOUT: &str = "the chip helper did not answer within 5 seconds";
+    const CANNOT_START: &str = "the chip helper could not be started";
+    // Installed, and will not start: a helper file that is not executable.
+    const NOT_EXECUTABLE: &str = "is there and will not start";
     let rows: Vec<(&str, String, &str, &str, usize)> = vec![
+        (NOT_EXECUTABLE, "exit 0".into(), ASK, CANNOT_START, 0),
         ("exits with an error", "exit 1".into(), ASK, ERROR, 1),
         ("answers something else", two_step(&answer("unknown", &[me, 1, 9]), "exit 1"), ASK, MALFORMED, 1),
         ("the other build", two_step(&answer("otherbuild", &[other, 1, 0]), "exit 1"), ASK, BUILD, 1),
@@ -303,6 +307,9 @@ fn key_new_asks_the_helper_and_never_falls_back_silently() {
     ];
     for (what, body, at, reason, starts) in rows {
         decoy(&hp, &b.log(), &body);
+        if what == NOT_EXECUTABLE {
+            std::fs::set_permissions(&hp, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
         b.clear_starts();
         let _ = std::fs::remove_file(b.pidfile());
         let key_path = b.root.join("keys-not-made/key.txt");
