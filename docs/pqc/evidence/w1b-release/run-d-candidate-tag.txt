@@ -1,0 +1,58 @@
+Run D: tag v0.0.4-rc.1 (a candidate), scratch commit 3aa0e68, workflow of fastsecrets commit b995ea6
+Tap secret: placeholder (set). Crate: publish = false. Run 47989034258, 2026-12-08.
+
+Jobs:
+  build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+  build (aarch64-apple-darwin, macos-26, yes) success
+  build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+  build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+  preflight skipped
+  release success
+  crates-io skipped
+
+Release job steps:
+  Set up job: success
+  Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+  Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093: success
+  SHA256SUMS: success
+  Homebrew formula: success
+  GitHub Release: success
+  Update the Homebrew tap (through the contents API, no git identity needed): skipped
+  Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262: success
+  Complete job: success
+
+Package checks (scripts/check-package.sh, one per build leg):
+  check-package: x86_64-unknown-linux-musl: ok: layout, version folder 0.0.4-rc.1
+  check-package: x86_64-unknown-linux-musl: ok: no chip helper
+  check-package: x86_64-unknown-linux-musl: ok: bin/fastsecrets version: fastsecrets 0.0.4-rc.1
+  check-package: aarch64-apple-darwin: ok: layout, version folder 0.0.4-rc.1
+  check-package: aarch64-apple-darwin: ok: chip helper: signed, x86_64 arm64, minimum system 14.0 for both, not the test-keys build
+  check-package: aarch64-apple-darwin: ok: bin/fastsecrets version: fastsecrets 0.0.4-rc.1
+  check-package: aarch64-apple-darwin: _chip answered: yes (exit 0)
+  check-package: aarch64-apple-darwin: ok: _chip answer starts with 'yes'
+  check-package: aarch64-unknown-linux-musl: ok: layout, version folder 0.0.4-rc.1
+  check-package: aarch64-unknown-linux-musl: ok: no chip helper
+  check-package: aarch64-unknown-linux-musl: ok: bin/fastsecrets version: fastsecrets 0.0.4-rc.1
+  check-package: x86_64-apple-darwin: ok: layout, version folder 0.0.4-rc.1
+  check-package: x86_64-apple-darwin: ok: chip helper: signed, x86_64 arm64, minimum system 14.0 for both, not the test-keys build
+  check-package: x86_64-apple-darwin: ok: bin/fastsecrets version: fastsecrets 0.0.4-rc.1
+  check-package: x86_64-apple-darwin: _chip answered: no: no Secure Enclave (exit 0)
+  check-package: x86_64-apple-darwin: ok: _chip answer starts with 'no: no Secure Enclave'
+
+The GitHub release:
+  v0.0.4-rc.1 prerelease=true draft=false
+    fastsecrets-aarch64-apple-darwin.tar.gz 715654
+    fastsecrets-aarch64-unknown-linux-musl.tar.gz 730363
+    fastsecrets-x86_64-apple-darwin.tar.gz 747057
+    fastsecrets-x86_64-unknown-linux-musl.tar.gz 763830
+    fastsecrets.rb 2145
+    install.sh 11556
+    SHA256SUMS 434
+
+releases/latest after run D (API): v0.0.3
+
+The four packages, downloaded from the release and checked against its SHA256SUMS:
+  fastsecrets-aarch64-apple-darwin.tar.gz: OK
+  fastsecrets-aarch64-unknown-linux-musl.tar.gz: OK
+  fastsecrets-x86_64-apple-darwin.tar.gz: OK
+  fastsecrets-x86_64-unknown-linux-musl.tar.gz: OK
