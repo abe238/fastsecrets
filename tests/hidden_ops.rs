@@ -167,6 +167,69 @@ fn encrypt_checks_the_header_limit_before_writing() {
     assert_eq!(names_in(&dir), ["r.txt"], "42 keys: something was written");
 }
 
+/// Plan 5.5 item 5: with a `recovery.pub` in the store, `_encrypt` writes only to a list
+/// that holds the recorded key; a `recovery.pub` that is not exactly one post-quantum
+/// file-key recipient stops every write. Without one, nothing changes. A refusal is one
+/// line, exit 1, and nothing written.
+#[test]
+fn encrypt_keeps_the_recorded_recovery_key_on_every_list() {
+    let s = Sandbox::new("hop-recov");
+    let top = s.home().join(".fastsecrets/store");
+    std::fs::create_dir(top.join("recipients")).unwrap();
+    let rcpt = top.join("recipients/work.txt");
+    let out = s.store().join("work.env.age");
+    let pubf = top.join("recovery.pub");
+    let me = s.recipient.to_string();
+    let (_, recovery) = fastsecrets::pq::generate_key();
+    let (_, other) = fastsecrets::pq::generate_key();
+    let enc = || op(&s, &[os(Path::new("_encrypt")), os(&rcpt), os(&out)], b"A=1\n");
+    let refused = |what: &str, want: &str| {
+        let o = enc();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!((code(&o), o.stdout.len(), err.lines().count()), (1, 0, 1), "{what}: {err}");
+        assert!(err.contains(want), "{what}: {err}");
+        assert!(names_in(&s.store()).is_empty(), "{what}: something was written");
+    };
+    // No recovery.pub: a list without the key writes, as before.
+    std::fs::write(&rcpt, format!("{me}\n")).unwrap();
+    assert_eq!(code(&enc()), 0);
+    std::fs::remove_file(&out).unwrap();
+    // Recorded: a list without it is refused and names the fix for this scope.
+    std::fs::write(&pubf, format!("{recovery}\n")).unwrap();
+    refused("list without the key", "work.txt lacks the recovery key recorded in");
+    refused("list without the key", "run: fastsecrets edit --reencrypt work");
+    // The list holds it, under the comment line `recovery init` writes: it writes, and the
+    // file still opens with this machine's key.
+    std::fs::write(&rcpt, format!("{me}\n# recovery (offline key in a passphrase-locked file)\n{recovery}\n")).unwrap();
+    assert_eq!(code(&enc()), 0);
+    let o = op(&s, &[os(Path::new("_decrypt")), os(&out)], b"");
+    assert!(code(&o) == 0 && o.stdout == b"A=1\n");
+    std::fs::remove_file(&out).unwrap();
+    // A recovery.pub that is not one post-quantum file-key recipient stops every write,
+    // even to a list that holds every key it names.
+    let chip = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/crates/core/tests/chip-example.recipient")).unwrap();
+    std::fs::write(&rcpt, format!("{me}\n{recovery}\n{other}\n")).unwrap();
+    for (what, text, want) in [
+        ("two recipients", format!("{recovery}\n{other}\n"), "2 recipients"),
+        ("a chip key", chip.clone(), "a chip key"),
+        ("empty", String::new(), "no recipients"),
+        ("not a recipient", "hello\n".to_string(), "not a post-quantum recipient"),
+    ] {
+        std::fs::write(&pubf, text).unwrap();
+        refused(what, "recovery.pub is refused");
+        refused(what, want);
+    }
+    std::fs::write(&pubf, vec![b'#'; 64 * 1024 + 1]).unwrap();
+    refused("too large", "cannot read");
+    std::fs::remove_file(&pubf).unwrap();
+    std::fs::create_dir(&pubf).unwrap();
+    refused("a folder", "cannot read");
+    std::fs::remove_dir(&pubf).unwrap();
+    std::os::unix::fs::symlink(s.root.join("nowhere"), &pubf).unwrap();
+    refused("a link that leads nowhere", "cannot read");
+    no_logs(&s);
+}
+
 /// Each result code of `_decrypt` once, and nothing on standard output unless it is 0.
 #[test]
 fn decrypt_result_codes() {

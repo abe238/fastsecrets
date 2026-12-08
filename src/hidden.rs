@@ -66,6 +66,9 @@ fn encrypt(args: &[OsString]) -> i32 {
         Ok(r) => r,
         Err(why) => return fail(OP, &format!("{}: {why}", rcpt.display())),
     };
+    if let Err(why) = recovery_rule(&Config::from_env().secrets_dir, rcpt, &recipients) {
+        return fail(OP, &why);
+    }
     let plain = match util::read_zeroized(&mut std::io::stdin().lock(), usize::MAX) {
         Ok((p, _)) => p,
         Err(_) => return fail(OP, "cannot read standard input"),
@@ -79,6 +82,42 @@ fn encrypt(args: &[OsString]) -> i32 {
         Ok(()) => 0,
         Err(e) => fail(OP, &format!("cannot write {}: {}", Path::new(out).display(), e.kind())),
     }
+}
+
+/// The rule on every write (plan 5.5 item 5): when the store has a `recovery.pub`, a
+/// recipients list must hold that key, so no write leaves a scope the recovery key cannot
+/// open. A `recovery.pub` that cannot be read, or that is not exactly one post-quantum
+/// file-key recipient, stops every write: a damaged record must not switch the rule off.
+fn recovery_rule(store: &Path, rcpt: &Path, recipients: &pq::Recipients) -> Result<(), String> {
+    use std::io::Read;
+    // One recipient is about 2 KB; anything this large is not a recovery.pub.
+    const MAX: u64 = 64 * 1024;
+    let path = store.join("recovery.pub");
+    // A link that leads nowhere is a damaged record, not a missing one.
+    if std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        return Ok(());
+    }
+    let mut text = Vec::new();
+    let read = std::fs::File::open(&path).and_then(|f| f.take(MAX + 1).read_to_end(&mut text));
+    if read.is_err() || text.len() as u64 > MAX {
+        return Err(format!("cannot read {}; no store file is written until it reads", path.display()));
+    }
+    let key = pq::parse_recovery_pub(&text).map_err(|why| {
+        format!(
+            "{} is refused ({why}); no store file is written until it holds one post-quantum file-key recipient",
+            path.display()
+        )
+    })?;
+    if recipients.contains(&key) {
+        return Ok(());
+    }
+    let name = rcpt.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let scope = name.strip_suffix(".txt").unwrap_or(&name);
+    Err(format!(
+        "{} lacks the recovery key recorded in {}; run: fastsecrets edit --reencrypt {scope}",
+        rcpt.display(),
+        path.display()
+    ))
 }
 
 /// `_decrypt FILE`: the plain text on standard output, written to fd 1 directly and only
