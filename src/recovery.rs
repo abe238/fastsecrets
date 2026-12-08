@@ -204,6 +204,7 @@ struct Scope {
 /// What steps 4 and 5 need from step 1.
 struct Plan {
     file: PathBuf,
+    /// Read in step 1, and read again after record's pull, for step 5.
     scopes: Vec<Scope>,
     repo: bool,
     origin: bool,
@@ -631,9 +632,10 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Step 4: with the store lock held, pull, then write `recovery.pub` (one line, the
-/// recipient) and commit it by itself and push, unless the pull brought the same record.
-/// A failure undoes the commit and the file, as `fastsecrets-edit` undoes its own; `FILE`
-/// stays, so a second run finishes the work.
+/// recipient) and commit it by itself and push, unless the pull brought the same record
+/// (then only a `recovery.pub` that is not committed is committed and pushed). A failure
+/// undoes the commit and the file, as `fastsecrets-edit` undoes its own; `FILE` stays, so a
+/// second run finishes the work.
 fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result<(), i32> {
     let store = git.0;
     let file = &plan.file;
@@ -664,7 +666,8 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
                 return Err(stop(&["stopped by a signal; recovery.pub is not committed".into(), keep_line(file)]));
             }
             signals(Signals::Ignore);
-            // It was there before this run, so an undo leaves it as it is.
+            // It was there before this run: an undo with HEAD where it was leaves it as it
+            // is (after a pull that moved HEAD, it comes from HEAD, as every path does).
             let res = publish(plan, git, RECORD, &["recovery.pub"], || Ok(()), || {});
             signals(Signals::Note);
             return match res {
@@ -908,11 +911,11 @@ fn published(plan: &Plan, git: &Git, done: &[String]) -> Result<(), Vec<String>>
     }
     let mut status = vec!["status", "--porcelain", "--"];
     status.extend(paths.iter().map(String::as_str));
-    let changed = match git.output(&status) {
-        // Each line is "XY path"; the paths are scope names and fixed names, never quoted.
-        Some(o) => String::from_utf8_lossy(&o).lines().map(|l| l.get(3..).unwrap_or(l).to_string()).collect::<Vec<_>>(),
-        None => vec!["(git status failed)".to_string()],
+    let Some(o) = git.output(&status) else {
+        return Err(vec![format!("git status failed, so the work is not known to be committed (git -C {} status)", store.display())]);
     };
+    // Each line is "XY path"; the paths are scope names and fixed names, never quoted.
+    let changed: Vec<String> = String::from_utf8_lossy(&o).lines().map(|l| l.get(3..).unwrap_or(l).to_string()).collect();
     if !changed.is_empty() {
         return Err(vec![
             format!("these hold work that is not committed: {}", changed.join(" ")),
