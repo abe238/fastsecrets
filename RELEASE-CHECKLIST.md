@@ -95,10 +95,13 @@ Nothing here is done yet. The repository is local and private until every box is
       and the tap token, when set, must reach the tap. The release job does not run when
       it fails. What the tap check does not show: for a fine-grained token, that it was
       granted Contents write on the tap; such a token can pass the check and still fail in
-      the `tap` job, after the release exists. **Never run before 1.0.0**: a plain tag whose
-      preflight passes and whose release is then created. The scratch repository has no
-      crates.io publishing rights, so there preflight fails for a version not on crates.io
-      yet (which publishes nothing); a version already on crates.io skips the token request.
+      the `tap` job, after the release exists. **Never run before 1.0.0**: a preflight that
+      passes by getting a crates.io token and reading the tap with a real token, then the tap
+      write and the crates.io publish. The scratch repository has no crates.io publishing
+      rights, so there preflight fails for a version not on crates.io yet (which publishes
+      nothing). A plain tag whose preflight passed and whose release was then made did run
+      there (2026-12-08), for a version already on crates.io (no token asked for) and with
+      no tap token.
 - [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs", or
       "Re-run failed jobs" after a failed build leg or a failed preflight (preflight waits
       for the build, so it runs again too). Re-running the `release` job alone (or "Re-run
