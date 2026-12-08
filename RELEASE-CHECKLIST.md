@@ -48,7 +48,7 @@ Nothing here is done yet. The repository is local and private until every box is
       `libexec/fastsecrets/*` (the binary embeds them for `setup-libexec`).
 - [ ] **Homebrew tap**: create `github.com/abe238/homebrew-tap` with a `Formula/` folder;
       after the release, the owner session pushes the attached `fastsecrets.rb` to it. No
-      token secret is needed (the optional `HOMEBREW_TAP_TOKEN` step is skipped when absent).
+      token secret is needed (without the optional `HOMEBREW_TAP_TOKEN`, the `tap` job skips the push).
 - [ ] First public release is 0.4.0 (decided); confirm `Cargo.toml` and `libexec/fastsecrets/VERSION` say so.
 
 ## Every release
@@ -70,7 +70,10 @@ Nothing here is done yet. The repository is local and private until every box is
       held in memory only),
       `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once`.
       The release's Mac tarballs hold the chip build of the helper, never the test one
-      (`scripts/package.sh` refuses a test build of either program).
+      (`scripts/package.sh` refuses a test build of either program). CI's `chip` job also
+      packs the Mac tarballs as the release does and checks them with
+      `scripts/check-package.sh` (the same check `release.yml` runs), and `chip-old-macos`
+      checks them on macOS 15 (`_chip` must answer `no: macOS older than 26`).
 - [ ] `a_key_that_needs_a_prompt_fails_at_once` (a chip key that needs Touch ID or a
       passcode fails at once, with no prompt): green in CI's `chip` job on `macos-26`, or run
       alone, with `--exact`, only with the machine's owner at the Mac:
@@ -78,11 +81,39 @@ Nothing here is done yet. The repository is local and private until every box is
       (the tool: `tests/chip-prompt-key/main.swift`, test only, never packaged). A line
       starting `CANNOT PROVE HERE:` is a failure, never a pass.
 - [ ] gitleaks on tree and history, as above.
+- [ ] **crates.io trusted publisher** in place for this repository and `release.yml` (it
+      published 0.6.0 on 2026-12-06, the run of tag `v0.6.0`). Since the `preflight` job
+      was added (W1b), if it is missing or changed, a plain tag for a version not on
+      crates.io yet makes no release: preflight fails (in the scratch repository: status
+      400, "No Trusted Publishing config found") and the release job does not run.
 - [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
-      four targets, writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
+      four targets (the Mac ones with the chip helper), checks each tarball with
+      `scripts/check-package.sh` (`_chip` must answer `yes` on `macos-26` and
+      `no: no Secure Enclave` on `macos-26-intel`), writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
+- [ ] For a plain tag the `preflight` job runs before the GitHub release is created:
+      crates.io must hand out a publish token (not used, revoked at the end of the job),
+      and the tap token, when set, must reach the tap. The release job does not run when
+      it fails. What the tap check does not show: for a fine-grained token, that it was
+      granted Contents write on the tap; such a token can pass the check and still fail in
+      the `tap` job, after the release exists. **Never run before 1.0.0**: a preflight that
+      passes by getting a crates.io token and reading the tap with a real token, then the tap
+      write and the crates.io publish. The scratch repository has no crates.io publishing
+      rights, so there preflight fails for a version not on crates.io yet (which publishes
+      nothing). A plain tag whose preflight passed and whose release was then made did run
+      there (2026-12-08), for a version already on crates.io (no token asked for) and with
+      no tap token.
+- [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs", or
+      "Re-run failed jobs" after a failed build leg or a failed preflight (preflight waits
+      for the build, so it runs again too). Re-running the `release` job alone (or "Re-run
+      failed jobs" when `release` was the job that failed) stops at its first step on
+      purpose: preflight's result would be from an earlier attempt. After the release
+      exists, a failed `tap` job is re-run on its own (it pushes the `fastsecrets.rb`
+      attached to the release); `crates-io` does not wait for it.
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
-      as a GitHub pre-release and skips the Homebrew tap and crates.io. `releases/latest`
+      as a GitHub pre-release and skips the preflight job, the Homebrew tap and crates.io,
+      so a candidate exercises neither the tap nor crates.io: their first real use is the
+      plain tag. `releases/latest`
       never points at a pre-release, so `fastsecrets update` and `install.sh` on machines in
       use do not pick it up; install one on purpose with `install.sh --version vX.Y.Z-rc.N`.
       After a candidate's run, check: `gh release view vX.Y.Z-rc.N --json isPrerelease` says
@@ -94,6 +125,11 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
       machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
       fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.
+- [ ] After `brew install abe238/tap/fastsecrets` on a Mac: `codesign -v` on the installed
+      helper (`$(brew --prefix)/opt/fastsecrets/libexec/fastsecrets/X.Y.Z/_fastsecrets-chip`)
+      and `fastsecrets _chip` (`yes` on Apple silicon with macOS 26 or later). Whether
+      Homebrew leaves the helper's ad hoc signature valid has never been checked.
 - [ ] crates.io: the release workflow's `crates-io` job publishes through trusted
-      publishing (no token) and skips a version that is already there. Check that the
+      publishing (no token) and skips a version that is already there (`preflight` skips
+      its token check for such a version too). Check that the
       version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`.

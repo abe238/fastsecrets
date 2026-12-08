@@ -151,22 +151,48 @@ jobs:
   # SDK), set B with the test-keys build on both macOS 26 machines, set C with the real chip
   # on Apple silicon, and on Intel (no Secure Enclave) the check that the helper says "no".
   # Set C fails, never skips, when the machine cannot hold a key: a "no" here is a finding.
+  # Also the release tarball, packed and checked as release.yml does it (W1b), so a broken
+  # helper build or package shows on a push and not first on a tag; uploaded for the
+  # macOS 15 job below.
   chip:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-26-intel]
+        # chip: what `_chip` must answer here, as in release.yml's build matrix.
+        include:
+          - { os: macos-26, target: aarch64-apple-darwin, chip: "yes" }
+          - { os: macos-26-intel, target: x86_64-apple-darwin, chip: "no: no Secure Enclave" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
         with:
           toolchain: stable
+          targets: ${{ matrix.target }}
       - name: the two helper builds
         run: |
           xcrun --show-sdk-version
           scripts/build-chip-helper.sh "$RUNNER_TEMP/helpers/chip/_fastsecrets-chip"
           scripts/build-chip-helper.sh "$RUNNER_TEMP/helpers/test/_fastsecrets-chip" --test-keys
+      # Exactly release.yml's Build step (target triple, --release --locked, deployment
+      # target 14.0), so the macOS 15 job checks the binary a release would ship. Its own
+      # folder (target/<triple>/release), apart from the test builds below.
+      - name: release build, as release.yml builds it
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: package with the helper, and check it
+        env:
+          EXPECT: ${{ matrix.chip }}
+        run: |
+          scripts/package.sh "${{ matrix.target }}" "target/${{ matrix.target }}/release/fastsecrets" dist \
+            "$RUNNER_TEMP/helpers/chip/_fastsecrets-chip"
+          scripts/check-package.sh "dist/fastsecrets-${{ matrix.target }}.tar.gz" "${{ matrix.target }}" "$EXPECT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-dist-${{ matrix.target }}
+          path: dist/fastsecrets-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
       - name: a build without the test feature refuses the test-keys helper
         env:
           FASTSECRETS_TEST_KEYS_HELPER: ${{ runner.temp }}/helpers/test/_fastsecrets-chip
@@ -203,11 +229,45 @@ jobs:
             "$t" target/debug/fastsecrets "$out" "$RUNNER_TEMP/helpers/test/_fastsecrets-chip"
           if [ -e "$out/fastsecrets-$t.tar.gz" ]; then echo "a tarball was left"; exit 1; fi
           echo "both refusals happened, for their own reasons, and no tarball was left"
+      # For set C's stock round trip (plan T19): stock age v1.4.0 (the pinned release, as
+      # the test job installs it) and the stock plugin age-plugin-se v0.3.0, in one folder
+      # of their own. Each archive is checked against the SHA-256 of the copy downloaded
+      # for the W0 round trip on 2026-12-07. Every program of the age archive is copied:
+      # the test's PATH for stock age is this folder, /usr/bin and /bin only.
+      - name: stock age and age-plugin-se, for set C (Apple silicon)
+        if: matrix.os == 'macos-26'
+        run: |
+          d="$RUNNER_TEMP/stock"
+          mkdir -p "$d" "$RUNNER_TEMP/stock-dl"
+          cd "$RUNNER_TEMP/stock-dl"
+          curl -fsSL -o age.tar.gz https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-darwin-arm64.tar.gz
+          curl -fsSL -o se.zip https://github.com/remko/age-plugin-se/releases/download/v0.3.0/age-plugin-se-v0.3.0-macos.zip
+          printf '%s  %s\n' \
+            4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876 age.tar.gz \
+            c1950c6804d76ba8d7ea28bc935f56dedb6d38c4f99dd57998d3d07027e52df9 se.zip | shasum -a 256 -c
+          tar -xzf age.tar.gz
+          for f in age/*; do
+            [ "$(basename "$f")" = LICENSE ] || install -m 755 "$f" "$d/"
+          done
+          unzip -q se.zip -d se
+          install -m 755 se/age-plugin-se "$d/"
+          ls "$d"
+          "$d/age" --version
+      # FASTSECRETS_TEST_STOCK_BIN in this step's env only: the prompt test below must not
+      # get it (with it the test has a second way to make a key). Without it the round trip
+      # prints DID NOT RUN and passes, so that line fails the step.
       - name: set C, the real chip (Apple silicon)
         if: matrix.os == 'macos-26'
         env:
           FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
-        run: cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once
+          FASTSECRETS_TEST_STOCK_BIN: ${{ runner.temp }}/stock
+        run: |
+          # bash here runs with -e: keep the exit code so the file is printed either way.
+          rc=0
+          cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once > "$RUNNER_TEMP/set-c.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/set-c.txt"
+          [ "$rc" -eq 0 ] || exit "$rc"
+          if grep -q "DID NOT RUN" "$RUNNER_TEMP/set-c.txt"; then echo "a test of set C did not run"; exit 1; fi
       # A key that needs the user (made by the test-only tool tests/chip-prompt-key, never
       # packaged) fails at once with no prompt: here, where no person's screen is involved.
       # The tool is built with the helper's SDK and deployment target (scripts/build-chip-helper.sh),
@@ -227,3 +287,31 @@ jobs:
         env:
           FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
         run: cargo test --locked --test chip_real -- --ignored --nocapture --exact the_intel_mac_answers_no
+
+  # The helper's "no" on an older system (plan T19): the tarball the chip job packed in this
+  # run, on macOS 15, where the helper must start and answer "no: macOS older than 26".
+  # No build here: the binary and the helper are the ones checked on macOS 26 above.
+  # macos-15-intel was offered on 2026-12-07 (the W0 probe ran on it).
+  # Runs even when a chip test of a leg failed (only the packing step matters here): a
+  # missing tarball fails the download, loudly.
+  chip-old-macos:
+    needs: chip
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    steps:
+      # The check script, and libexec/fastsecrets/VERSION, which it compares with.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ci-dist-${{ matrix.target }}
+          path: dist
+      - name: the packaged helper answers no on macOS 15
+        run: |
+          sw_vers
+          scripts/check-package.sh "dist/fastsecrets-${{ matrix.target }}.tar.gz" "${{ matrix.target }}" "no: macOS older than 26"
