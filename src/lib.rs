@@ -508,10 +508,18 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     trace::mark("args, hygiene, config");
 
     // Any readable non-directory, as `age -i` takes it: a pipe (FASTSECRETS_KEY=/dev/stdin) is valid, not only a regular file.
-    let meta = std::fs::metadata(&cfg.age_key);
+    // Opened first and looked at through the open file: on macOS, `stat` of /dev/stdin fails
+    // now and then with EBADF when many reads start at once, while `open` and `fstat` do not
+    // (50 at a time: 62 of 10,000 against 0 of 10,000). A path that does not open is looked
+    // at by name, so each message stays what it was: a folder or nothing there is "no age
+    // identity", a file that does not open is "cannot read".
+    let opened = std::fs::File::open(&cfg.age_key);
+    let meta = match &opened {
+        Ok(f) => f.metadata(),
+        Err(_) => std::fs::metadata(&cfg.age_key),
+    };
     if !meta.as_ref().is_ok_and(|m| !m.is_dir()) {
-        // A test once got this for /dev/stdin, cause unknown: the opt-in trace says how the
-        // look failed, so the next time carries its own evidence. The line stays as it is.
+        // The opt-in trace says how the look failed.
         match &meta {
             Err(e) => trace::mark_with("no identity: metadata of the key path failed", format_args!("{:?}: {e}", e.kind())),
             Ok(_) => trace::mark("no identity: the key path is a folder"),
@@ -519,7 +527,7 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
         return Err(fail_all(cmd, names, &format!("no age identity at {}", cfg.age_key.display())));
     }
     // Reading stops past the limit, so a huge file is refused without being read whole.
-    let read_key = std::fs::File::open(&cfg.age_key).and_then(|mut f| util::read_zeroized(&mut f, keyfile::MAX_KEY_FILE));
+    let read_key = opened.and_then(|mut f| util::read_zeroized(&mut f, keyfile::MAX_KEY_FILE));
     let (key_bytes, over) = match read_key {
         Ok(r) => r,
         Err(_) => return Err(fail_all(cmd, names, &format!("cannot read the age identity at {}", cfg.age_key.display()))),

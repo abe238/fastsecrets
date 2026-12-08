@@ -122,8 +122,9 @@ pub struct ChipBox {
     pub root: PathBuf,
     /// Set B only: each `run` turns the binary's trace on, takes the trace's lines out of the
     /// standard error it returns and prints them, which the test shows only when it fails.
-    /// A rare "no age identity at /dev/stdin" (cause unknown, seen in two of these tests)
-    /// then carries how the key path's look failed. Off for set C and the CI key test,
+    /// A rare "no age identity at /dev/stdin" (seen in two of these tests: a `stat` of
+    /// /dev/stdin that failed with EBADF under load; the reader now looks at the open file)
+    /// would then carry how the key path's look failed. Off for set C and the CI key test,
     /// which run the binary as shipped.
     pub trace: bool,
     /// Served tests only (`served.rs`): a short folder made by `mkdtemp` under /tmp, and the

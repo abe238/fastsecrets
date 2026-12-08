@@ -175,6 +175,31 @@ fn identity_from_a_pipe() {
     assert_eq!(code(&o), 1);
 }
 
+/// The key path is opened first and looked at through the open file; each message stays
+/// what it was when the path was looked at by name first: nothing there or a folder is "no
+/// age identity", a file that does not open is "cannot read".
+#[test]
+fn key_path_messages() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Sandbox::new("keymsg");
+    s.scope("a.env.age", b"V=1\n");
+    let err = |path: &std::path::Path| {
+        let o = s.cmd().arg("get").arg("V").env("FASTSECRETS_KEY", path).output().unwrap();
+        assert_eq!(code(&o), 1, "{}", path.display());
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    };
+    let missing = s.home().join("no-such-key");
+    assert!(err(&missing).contains(&format!("no age identity at {}", missing.display())));
+    assert!(err(&s.home()).contains(&format!("no age identity at {}", s.home().display())));
+    // SAFETY: plain syscall.
+    if unsafe { libc::geteuid() } != 0 {
+        std::fs::set_permissions(s.key(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        let e = err(&s.key());
+        std::fs::set_permissions(s.key(), std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(e.contains(&format!("cannot read the age identity at {}", s.key().display())), "{e}");
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod index {
     use super::*;
