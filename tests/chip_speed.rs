@@ -28,20 +28,21 @@
 //!
 //! Back to back: all 13 rows, FASTSECRETS_SPEED_N reads per row (default 306, rounded up to
 //! a multiple of six) in six rounds; a row's slice of one round is one block, and the row
-//! order is shuffled anew each round (seed SEED + 1), so no row always follows the same row.
-//! After rest: rows 1 3 4 7 8 11 12 13, FASTSECRETS_SPEED_REST_N rounds (default 156,
-//! rounded up to a multiple of six) of one read per row, each read after FASTSECRETS_SPEED_REST_MS of rest
-//! (default 2000), the row order shuffled anew each round (`bench.py --idle --shuffle`), the
-//! rounds grouped in six blocks. One read per row per round keeps the helpers of rows 4 and
+//! order is shuffled anew each round (seed SEED + 1), so no row always follows the same row
+//! (a unit test checks it for this seed). After rest: rows 1 3 4 7 8 11 12 13,
+//! FASTSECRETS_SPEED_REST_N rounds (default 156, rounded up to a multiple of six) of one
+//! read per row, each read after FASTSECRETS_SPEED_REST_MS of rest (default 2000), the row
+//! order shuffled anew each round (`bench.py --idle --shuffle`), the rounds grouped in six
+//! blocks. One read per row per round keeps the helpers of rows 4 and
 //! 8 far from their 10-minute idle exit. About 45 minutes at the defaults. Each row keeps its
 //! own state folder (its scope index) between reads.
 //!
 //! A row gives no verdict when fewer of its reads succeeded than the plan's minimum (300
-//! back to back, 150 after rest; the defaults, 306 and 156, leave room for 1%), when more than 1% of its reads
-//! failed (up to 1% are left out of the numbers and named on the gate line: 0.6.0 has a rare
-//! `/dev/stdin` failure under load), when its phase was busy (load average above 9), when an
-//! "on" row was not served, or when the run is not valid (a helper left, a store at a
-//! default path, or a baseline whose hash changed during the run).
+//! back to back, 150 after rest; the defaults, 306 and 156, leave room for 1%), when more
+//! than 1% of its reads failed (up to 1% are left out of the numbers and named on the gate
+//! line: 0.6.0 has a rare `/dev/stdin` failure under load), when its phase was busy (load
+//! average above 9), when an "on" row was not served, or when the run is not valid (a
+//! helper left, a store at a default path, or a baseline whose hash changed during the run).
 //!
 //! Test mode: this file built with the feature `insecure-test-keys-never-ship`. The prefixes
 //! must be the test-keys builds, the key comes from the test-keys helper (software keys, no
@@ -73,7 +74,8 @@
 //! them is written to disk and no keychain item is made; a chip key without its wrapped form
 //! can never be used again. The baseline is the released 0.6.0 tarball's `bin/fastsecrets`,
 //! its hash checked against the release's SHA256SUMS (RELEASE-CHECKLIST.md). Real mode
-//! refuses FASTSECRETS_SPEED_N below 300, FASTSECRETS_SPEED_REST_N below 150 and
+//! refuses FASTSECRETS_SPEED_N below 306, FASTSECRETS_SPEED_REST_N below 156 (the plan's
+//! 300 and 150 successful reads, with room for 1% failed: a rerun costs 2 more keys) and
 //! FASTSECRETS_SPEED_REST_MS below 2000. On AC power, with `caffeinate -i` so the Mac does
 //! not sleep in the 45 minutes:
 //!
@@ -239,8 +241,11 @@ const ROWS: [Row; 13] = [
 const REST_ROWS: [u8; 8] = [1, 3, 4, 7, 8, 11, 12, 13];
 const PHASES: [&str; 2] = ["back to back", "after rest"];
 const CSV_PHASES: [&str; 2] = ["back-to-back", "after-rest"];
-/// The plan's minimum reads per row, per phase.
+/// The plan's minimum of successful reads per row, per phase.
 const MIN_N: [usize; 2] = [300, 150];
+/// The reads taken per row by default, per phase: the minimum with room for 1% failed reads.
+/// Real mode refuses fewer.
+const DEFAULT_N: [u64; 2] = [306, 156];
 
 fn row(n: u8) -> &'static Row {
     &ROWS[usize::from(n) - 1]
@@ -1070,7 +1075,8 @@ fn gate_lines(inputs: &dyn Fn(usize, u8) -> Input, test_mode: bool) -> Vec<Strin
     out
 }
 
-/// A small fixed-seed generator for the after-rest row order (xorshift64).
+/// A small fixed-seed generator for the row orders (xorshift64): back to back from seed
+/// SEED + 1 (`b2b_orders`), after rest from seed SEED.
 struct Rng(u64);
 
 impl Rng {
@@ -1088,6 +1094,19 @@ impl Rng {
             v.swap(i, j);
         }
     }
+}
+
+/// The back-to-back row order of each of the six rounds (indexes into ROWS), each round
+/// shuffled anew from the round before.
+fn b2b_orders() -> Vec<Vec<usize>> {
+    let mut rng = Rng(SEED + 1);
+    let mut order: Vec<usize> = (0..ROWS.len()).collect();
+    (0..6)
+        .map(|_| {
+            rng.shuffle(&mut order);
+            order.clone()
+        })
+        .collect()
 }
 
 fn load1() -> f64 {
@@ -1195,13 +1214,13 @@ fn chip_read_speed() {
             "real mode makes 2 Secure Enclave keys: it runs only with FASTSECRETS_SPEED_REAL_CHIP={OWNER_SAID_YES}, set only with the machine owner's say-so"
         );
     }
-    let n_in = number("FASTSECRETS_SPEED_N", 306, false);
-    let rest_n_in = number("FASTSECRETS_SPEED_REST_N", 156, false);
+    let n_in = number("FASTSECRETS_SPEED_N", DEFAULT_N[0], false);
+    let rest_n_in = number("FASTSECRETS_SPEED_REST_N", DEFAULT_N[1], false);
     let rest_ms = number("FASTSECRETS_SPEED_REST_MS", 2000, true);
     if !test_mode {
         assert!(
-            n_in >= MIN_N[0] as u64 && rest_n_in >= MIN_N[1] as u64 && rest_ms >= 2000,
-            "real mode: FASTSECRETS_SPEED_N {n_in} (at least 300), FASTSECRETS_SPEED_REST_N {rest_n_in} (at least 150), FASTSECRETS_SPEED_REST_MS {rest_ms} (at least 2000): below the plan, refused before anything starts"
+            n_in >= DEFAULT_N[0] && rest_n_in >= DEFAULT_N[1] && rest_ms >= 2000,
+            "real mode: FASTSECRETS_SPEED_N {n_in} (at least 306), FASTSECRETS_SPEED_REST_N {rest_n_in} (at least 156), FASTSECRETS_SPEED_REST_MS {rest_ms} (at least 2000): below the plan with room for 1% failed reads, refused before anything starts"
         );
     }
     let n = round6(n_in as usize);
@@ -1423,11 +1442,8 @@ fn chip_read_speed() {
     }
     let per = n / 6;
     loads[0].0 = load1();
-    let mut b2b_rng = Rng(SEED + 1);
-    let mut b2b_order: Vec<usize> = (0..ROWS.len()).collect();
-    for round in 0..6 {
-        b2b_rng.shuffle(&mut b2b_order);
-        for &j in &b2b_order {
+    for (round, order) in b2b_orders().iter().enumerate() {
+        for &j in order {
             let r = &ROWS[j];
             if skipped(r) {
                 continue;
@@ -1707,8 +1723,8 @@ fn chip_read_speed() {
 
 /// The gate arithmetic on made-up numbers: at the limit meets, a microsecond past it does
 /// not; a row that is not valid gives no verdict; test mode has no chip baseline; failed
-/// reads up to 1% are left out and named, past 1% the row gives no verdict; too few reads
-/// give no verdict.
+/// reads up to 1% are left out and named, past 1% the row gives no verdict; too few
+/// successful reads give no verdict.
 #[test]
 fn gate_arithmetic_on_made_up_numbers() {
     let table = |p50: [(u8, Input); 5], rest: [(u8, Input); 3]| {
@@ -1759,6 +1775,13 @@ fn gate_arithmetic_on_made_up_numbers() {
     assert_eq!(judge(&reads(299), 0, 300, None).unwrap_err(), "n below the plan's minimum");
     assert_eq!(judge(&reads(24), 0, 300, None).unwrap_err(), "n below the plan's minimum");
     assert_eq!(judge(&reads(300), 0, 300, Some("not served".into())).unwrap_err(), "not served");
+    // Exactly 1% failed is a verdict (it needs a count of reads taken that is a multiple of
+    // 100: real mode accepts FASTSECRETS_SPEED_REST_N=300 or FASTSECRETS_SPEED_N=600), and
+    // the after-rest defaults on both sides of the 1% line.
+    assert_eq!(judge(&reads(297), 3, 150, None).expect("3 of 300 failed: exactly 1%, a verdict").left_out, 3);
+    assert_eq!(judge(&reads(594), 6, 300, None).expect("6 of 600 failed: exactly 1%, a verdict").left_out, 6);
+    assert_eq!(judge(&reads(155), 1, 150, None).expect("1 of 156 failed: under 1%, a verdict").left_out, 1);
+    assert_eq!(judge(&reads(154), 2, 150, None).unwrap_err(), "2 failed reads of 156, above 1%");
     let left = table(
         [(1, Ok(P50 { ms: 11.6, left_out: 3 })), (3, p(15.6)), (7, p(15.0)), (11, p(4.9)), (12, Ok(P50 { ms: 5.9, left_out: 1 }))],
         [(1, p(21.28)), (3, p(25.28)), (7, p(25.30))],
@@ -1767,6 +1790,25 @@ fn gate_arithmetic_on_made_up_numbers() {
     assert_eq!(g[0], "gate, chip, back to back, default build: row 3 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): meets (row 1: 3 failed reads left out)");
     assert_eq!(g[4], "gate, file key, back to back: row 12 p50 minus row 11 p50 = 1.00 ms (limit 1.0 ms): meets (row 12: 1 failed read left out)");
     assert_eq!(g[5], "gate, file key, back to back: row 12 p50 = 5.90 ms (under 10 ms): meets (row 12: 1 failed read left out)");
+}
+
+/// The header's claim for this seed: in the six back-to-back rounds no row always follows
+/// the same row (the first row of a round follows none), and each round holds every row
+/// once.
+#[test]
+fn back_to_back_orders_vary_the_row_before() {
+    let orders = b2b_orders();
+    assert_eq!(orders.len(), 6);
+    for o in &orders {
+        let mut sorted = o.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..ROWS.len()).collect::<Vec<_>>(), "a round is not every row once: {o:?}");
+    }
+    for row in 0..ROWS.len() {
+        let before: HashSet<Option<usize>> =
+            orders.iter().map(|o| o.iter().position(|&r| r == row).and_then(|i| i.checked_sub(1)).map(|i| o[i])).collect();
+        assert!(before.len() > 1, "row {} has the same row before it in all six rounds: {orders:?}", ROWS[row].n);
+    }
 }
 
 /// Nearest rank as bench.py computes it, and the counts rounded up to six.
