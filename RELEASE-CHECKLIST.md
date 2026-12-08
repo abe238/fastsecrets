@@ -102,10 +102,14 @@ Nothing here is done yet. The repository is local and private until every box is
       four targets (the Mac ones with the chip helper), checks each tarball with
       `scripts/check-package.sh` (`_chip` must answer `yes` on `macos-26` and
       `no: no Secure Enclave` on `macos-26-intel`), writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
-- [ ] For a plain tag the `preflight` job runs before the GitHub release is created:
-      crates.io must hand out a publish token (not used, revoked at the end of the job),
-      and the tap token, when set, must reach the tap. The release job does not run when
-      it fails. What the tap check does not show: for a fine-grained token, that it was
+- [ ] For a plain tag the `preflight` job runs before the GitHub release is created: the
+      crate must pass `cargo publish --dry-run --locked` (packs and builds it, uploads
+      nothing, asks for no token; skipped, like the token request, for a version already
+      on crates.io; not run yet in the workflow), then crates.io must hand out a publish
+      token (asked for after the dry run, so none exists while cargo builds; not used,
+      revoked at the end of the job), and the tap token, when set, must reach the tap. The
+      release job does not run when it fails. What the tap check does not show: for a
+      fine-grained token, that it was
       granted Contents write on the tap; such a token can pass the check and still fail in
       the `tap` job, after the release exists. **Never run before 1.0.0**: a preflight that
       passes by getting a crates.io token and reading the tap with a real token, then the tap
@@ -143,5 +147,5 @@ Nothing here is done yet. The repository is local and private until every box is
       Homebrew leaves the helper's ad hoc signature valid has never been checked.
 - [ ] crates.io: the release workflow's `crates-io` job publishes through trusted
       publishing (no token) and skips a version that is already there (`preflight` skips
-      its token check for such a version too). Check that the
+      its dry run and its token check for such a version too). Check that the
       version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`.
