@@ -490,10 +490,12 @@ Fourteenth update, 2026-12-08 (UTC). Six things, the bad ones first:
    now refuses a dry run or a preflight from another attempt. Shown in the scratch
    repository (run J): preflight failed on purpose in attempt 1; "Re-run failed jobs" was
    refused ("the dry run ran in attempt 1") and made no release; "Re-run all jobs" made it.
-   The premise was then checked in the scratch repository with a dummy secret: the job
-   that referenced it held it in its worker's memory (the scan's control), and a job of the
-   same workflow that named no secret did not (0 of 688 memory regions; one run, one
-   runner version; `evidence/w1b-release/`).
+   The premise was then checked in the scratch repository with a dummy secret: in the job
+   that referenced it, a later step that did not name it found it in the worker's memory
+   (the scan's control), and a job of the same workflow that named no secret did not hold
+   it (0 of 688 memory regions; one run, one runner version; `evidence/w1b-release/`). The
+   probe did not scan before the referencing step, so that the secret is there for the
+   whole job rests on the runner's design, not on the probe.
 1. **Found in the scratch repository: a plain tag on an older line becomes the latest
    release.** 0.5.0, released there after 0.6.0, took "latest", and 0.4.1 after it (run J)
    did too (`gh release create` runs without `--latest`). For a real older-line tag,

@@ -177,16 +177,20 @@ The probe (run `48103041802`, then removed with its dummy secret): the dry-run j
 comment says a job that names no secret holds none, while the runner's worker process of
 a job that references a secret holds it for the whole job, readable by any step through
 the runner's `sudo`. A one-off workflow with a random dummy secret checked this. Its
-`holder` job references the secret, and the scan of its worker's memory found the value
-in 4 regions (1 as UTF-8, 3 as UTF-16), so the scan works. Its `other` job, in the same
-workflow, names no secret: 0 of 688 readable regions held the value. One run, on one
-runner version (2.338.2, Ubuntu 24.04).
+`holder` job references the secret in one step, and a later step that does not name it
+found the value in its worker's memory, in 4 regions (1 as UTF-8, 3 as UTF-16), so the
+scan works. Its `other` job, in the same workflow, names no secret: 0 of 688 readable
+regions held the value. One run, on one runner version (2.338.2, Ubuntu 24.04). The probe
+did not scan before the step that references the secret, so "for the whole job" rests on
+how the runner works (it receives a job's secrets when the job starts), not on this run.
+"Holds none" means no repository secret: every job still gets its `GITHUB_TOKEN`, which in
+the dry-run job can only read the repository's contents.
 
 CI on the four pushed versions (`f794470`, `9c91150`, `67aa1e0`, `51befa6`): 16 of 16 jobs
 green on each; six throwaway chip keys on GitHub's machine in each run, 24 in all; none on
 the owner's Mac. After all these runs the real repository, the tap and crates.io were
-unchanged: latest release `v0.6.0`, tags `v0.4.0` to `v0.6.0`, the tap last written on
-2026-12-06, crates.io at `0.6.0`.
+unchanged: latest release `v0.6.0`, tags `v0.4.0` to `v0.6.0`, the tap's formula last
+written on 2026-12-04, crates.io at `0.6.0`.
 
 Not shown, after the follow-up:
 
