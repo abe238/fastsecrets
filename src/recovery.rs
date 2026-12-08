@@ -709,7 +709,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
             signals(Signals::Ignore);
             // It was there before this run, and no undo touches it: its saved state is the
             // file as it is (HEAD, even after a pull moved it, has no recovery.pub).
-            let res = publish(plan, git, RECORD, &["recovery.pub"], || Ok(()), |_| {});
+            let res = publish(plan, git, RECORD, &["recovery.pub"], || Ok(()), |_| true);
             signals(Signals::Note);
             return match res {
                 Ok(how) => {
@@ -748,6 +748,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
             .map_err(|e| format!("cannot write {}: {}", rp.display(), e.kind()))
     }, |_| {
         let _ = std::fs::remove_file(&rp);
+        true
     });
     signals(Signals::Note);
     match res {
@@ -769,10 +770,13 @@ fn publish(
     msg: &str,
     paths: &[&str],
     write: impl FnOnce() -> Result<(), String>,
-    restore: impl Fn(&str),
+    restore: impl Fn(&str) -> bool,
 ) -> Result<&'static str, String> {
     if let Err(why) = write() {
-        paths.iter().for_each(|p| restore(p));
+        // A put-back that fails names itself.
+        paths.iter().for_each(|p| {
+            restore(p);
+        });
         return Err(why);
     }
     if !plan.repo {
@@ -808,8 +812,9 @@ fn publish(
 /// to commit. A path HEAD lacks was not committed before this run (one the remote deleted
 /// would have stopped the rebase), so it gets its saved state, never a removal: a list that
 /// was not committed yet, or a recovery.pub an earlier run left, stays as it was. Nothing is
-/// put back after a stop at COMMITTED LOCALLY.
-fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl Fn(&str)) {
+/// put back after a stop at COMMITTED LOCALLY. A put-back that fails (`restore` says false,
+/// having named it) is never reported as nothing changed.
+fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl Fn(&str) -> bool) {
     git.quiet(&["rebase", "--abort"]);
     if committed {
         if git.output(&["log", "-1", "--format=%s"]).is_none_or(|s| s.strip_suffix(b"\n").unwrap_or(&s) != msg.as_bytes()) {
@@ -823,14 +828,19 @@ fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[
     reset.extend_from_slice(paths);
     git.quiet(&reset);
     let moved = git.head().as_deref() != before;
+    let mut all_back = true;
     for p in paths {
         if moved && git.quiet(&["cat-file", "-e", &format!("HEAD:{p}")]) {
             git.quiet(&["checkout", "-q", "HEAD", "--", p]);
         } else {
-            restore(p);
+            all_back &= restore(p);
         }
     }
-    errln!("{INIT}: the change was undone on this machine; nothing changed anywhere");
+    if all_back {
+        errln!("{INIT}: the change was undone on this machine; nothing changed anywhere");
+    } else {
+        errln!("{INIT}: the commit was undone on this machine; what is named above was not put back");
+    }
 }
 
 /// Step 5. A scope is done only when its store files, env and logins, open with the
@@ -1008,18 +1018,32 @@ fn add_to_list(list: &Path, recipient: &str) -> Result<Vec<u8>, String> {
     });
     match check {
         Ok(()) => Ok(original),
-        Err(why) => {
-            let _ = pq::write_file(list, &original);
-            Err(format!("{why}; its list was put back"))
-        }
+        Err(why) => match put_back(list, &original) {
+            Ok(()) => Err(format!("{why}; its list was put back")),
+            Err(not) => Err(format!("{why}; {not}")),
+        },
     }
 }
 
-/// Puts `list` back as it was, when `originals` saved it, through a temp file and a rename:
-/// a crash in the middle never leaves a shortened list.
-fn restore_list(originals: &[(PathBuf, Vec<u8>)], list: &Path) {
-    if let Some((p, b)) = originals.iter().find(|(p, _)| p == list) {
-        let _ = pq::write_file(p, b);
+/// Puts a list back as it was, through a temp file and a rename: a crash in the middle
+/// never leaves a shortened list. The line of what failed, if it did.
+fn put_back(list: &Path, original: &[u8]) -> Result<(), String> {
+    pq::write_file(list, original).map_err(|e| format!("could not put its list back ({})", e.kind()))
+}
+
+/// Puts `list` back as it was, when `originals` saved it. False, the scope named, when that
+/// failed.
+fn restore_list(originals: &[(PathBuf, Vec<u8>)], list: &Path) -> bool {
+    let Some((p, b)) = originals.iter().find(|(p, _)| p == list) else {
+        return true;
+    };
+    match put_back(p, b) {
+        Ok(()) => true,
+        Err(why) => {
+            let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            errln!("{INIT}: scope {name}: {why}");
+            false
+        }
     }
 }
 
@@ -1473,5 +1497,36 @@ mod tests {
         let before = std::fs::read(&list).unwrap();
         assert!(add_to_list(&list, &rk).unwrap_err().contains("put back"));
         assert_eq!(std::fs::read(&list).unwrap(), before);
+    }
+
+    /// A list that cannot be put back says so, never that it was put back: in a folder that
+    /// cannot be written, appending to the list still works, its put-back (a temp file and
+    /// a rename) does not.
+    #[test]
+    fn a_put_back_that_fails_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        struct Writable(PathBuf);
+        impl Drop for Writable {
+            fn drop(&mut self) {
+                let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+            }
+        }
+        let dir = crate::testutil::TempDir::new("rec-putback");
+        let (_, mine) = pq::generate_key();
+        let (_, rk) = pq::generate_key();
+        let list = dir.path().join("all.txt");
+        std::fs::write(&list, format!("# me\n{mine}\n")).unwrap();
+        add_to_list(&list, &rk).unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let _back = Writable(dir.path().to_path_buf());
+        if std::fs::write(dir.path().join("probe"), b"").is_ok() {
+            println!("a_put_back_that_fails_says_so: the folder is writable at mode 555 (root?): not checked");
+            return;
+        }
+        // Twice is a repeated recipient: refused, and the put-back fails.
+        let why = add_to_list(&list, &rk).unwrap_err();
+        assert!(why.ends_with("; could not put its list back (permission denied)"), "the failed put-back was not reported");
+        assert!(!restore_list(&[(list.clone(), b"# me\n".to_vec())], &list));
+        assert!(restore_list(&[], &list), "a list that was never saved is not a failure");
     }
 }
