@@ -204,7 +204,8 @@ struct Scope {
 /// What steps 4 and 5 need from step 1.
 struct Plan {
     file: PathBuf,
-    /// Read in step 1, and read again after record's pull, for step 5.
+    /// Read in step 1, read again after record's pull, for step 5, and once more after the
+    /// last pull, for the report.
     scopes: Vec<Scope>,
     repo: bool,
     origin: bool,
@@ -348,9 +349,41 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
     plan.scopes = scopes;
 
     // Step 5: every scope this machine reads.
-    let (done, failed) = enroll(&plan, &git, &rkey, &lock);
+    let (mut done, failed) = enroll(&plan, &git, &rkey, &lock);
     // Before an exit 0, still under the lock: what counts as done is committed and pushed.
     let unpublished = if failed.is_empty() { published(&plan, &git, &done).err() } else { None };
+    // Then the scopes once more, after the last pull (the list commit's, each helper's,
+    // published()'s): a pull may have brought a scope, a list or store files the reading
+    // above never saw. Every scope this machine reads must hold the recovery key and open
+    // with it now; one that does not is named, is not counted as enrolled, and the run
+    // exits 1. Nothing is pulled, written or undone here.
+    let mut late = Vec::new();
+    if failed.is_empty() && unpublished.is_none() {
+        match read_scopes(store, &me) {
+            Ok(scopes) => {
+                for s in scopes.iter().filter(|s| s.mine) {
+                    let listed = holds_key(s, rkey.recipient());
+                    if listed && opens(&s.files, &rkey) {
+                        continue;
+                    }
+                    let why = if !plan.scopes.iter().any(|o| o.name == s.name) {
+                        "a pull brought this scope; it does not hold the recovery key yet"
+                    } else if !listed {
+                        "a pull brought a recipients list without the recovery key"
+                    } else {
+                        "a pull brought store files that do not open with the recovery key"
+                    };
+                    late.push(format!("scope {}: {why}", s.name));
+                    done.retain(|n| *n != s.name);
+                }
+                plan.scopes = scopes;
+            }
+            Err(lines) => late = lines,
+        }
+        if !late.is_empty() {
+            late.push(format!("to finish, run this again with --out {}", file.display()));
+        }
+    }
     drop(lock);
 
     // Step 6: the report.
@@ -359,7 +392,7 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
     if !done.is_empty() {
         errln!("{INIT}: enrolled in: {}", done.join(" "));
     }
-    for l in unpublished.iter().flatten() {
+    for l in unpublished.iter().flatten().chain(&late) {
         errln!("{INIT}: {l}");
     }
     if !failed.is_empty() {
@@ -376,7 +409,7 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
         );
     }
     errln!("{INIT}: the locked key is at {}", file.display());
-    if failed.is_empty() && unpublished.is_none() {
+    if failed.is_empty() && unpublished.is_none() && late.is_empty() {
         errln!("{INIT}: move it off these machines (a password manager, a USB stick).");
         errln!("{INIT}: then check it from where it lives: fastsecrets recovery test FILE");
         0
@@ -807,9 +840,7 @@ fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[
 /// because `edit --reencrypt` needs a file. Returns the scopes done and those that failed.
 fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<String>, Vec<String>) {
     let me = rkey.recipient();
-    let holds = |s: &Scope| {
-        std::fs::read(&s.list).ok().and_then(|t| pq::parse_recipients(&t).ok()).is_some_and(|r| r.contains(me))
-    };
+    let holds = |s: &Scope| holds_key(s, me);
     let (mut done, mut failed) = (Vec::new(), Vec::new());
     let mine: Vec<&Scope> = plan.scopes.iter().filter(|s| s.mine).collect();
 
@@ -989,6 +1020,11 @@ fn restore_lists(originals: &[(PathBuf, Vec<u8>)]) {
     for (p, b) in originals {
         let _ = pq::write_file(p, b);
     }
+}
+
+/// The scope's recipients list, as it is now, parses and holds `recipient`.
+fn holds_key(s: &Scope, recipient: &str) -> bool {
+    std::fs::read(&s.list).ok().and_then(|t| pq::parse_recipients(&t).ok()).is_some_and(|r| r.contains(recipient))
 }
 
 /// Every one of `files` passes the policy and opens with `rkey`. The plain text is

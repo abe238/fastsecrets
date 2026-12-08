@@ -946,6 +946,118 @@ fn a_list_the_pull_brings_over_the_header_limit_stops_step_5() {
     assert_eq!(t.git(&["status", "--porcelain"]), "");
 }
 
+/// Once, at the list commit's pull: another machine writes `late` (store paths, contents
+/// made here before the run) into its clone, commits and pushes. The hook only copies.
+fn push_at_the_list_commit(t: &T, late: &[(&str, Vec<u8>)]) {
+    let dir = t.s.root.join("late");
+    for (p, b) in late {
+        let p = dir.join(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b).unwrap();
+    }
+    let (git, gate, origin) = (real_git(), t.gate(), t.s.root.join("origin.git"));
+    let (git, gate, origin) = (git.display(), gate.display(), origin.display());
+    exec_file(
+        &t.gate().join("on-pull"),
+        &format!(
+            "#!/bin/sh\n[ -e '{gate}/moved' ] && exit 0\n\
+             case \"$('{git}' -C '{store}' log -1 --format=%s)\" in\n  \
+               'fastsecrets recovery init: add the recovery key to '*) ;;\n  *) exit 0 ;;\nesac\n\
+             : >'{gate}/moved'\n\
+             '{git}' clone -q '{origin}' '{other}' || exit 1\n\
+             cp -R '{late}/.' '{other}/' || exit 1\n\
+             '{git}' -C '{other}' add -A || exit 1\n\
+             '{git}' -C '{other}' commit -q -m 'another machine' || exit 1\n\
+             '{git}' -C '{other}' push -q origin main\n",
+            store = t.dir().display(),
+            other = t.s.root.join("other").display(),
+            late = dir.display(),
+        ),
+    );
+}
+
+/// A second run with the same FILE and passphrase finishes what the first one named: exit
+/// 0, and each of `files` opens with the recovery key, so the first run's line was true. It
+/// re-encrypts through the helper, which needs stock age.
+fn a_second_run_finishes(t: &T, test: &str, file: &Path, files: &[&str], text: &str) {
+    if no_stock_age(test) {
+        return;
+    }
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 0, "second run: {}", last_lines(&out));
+    assert!(out.contains("move it off these machines"), "second run: {}", last_lines(&out));
+    for f in files {
+        assert!(opens_with(&t.file(f), text), "{f} does not open with the recovery key after the second run");
+    }
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+}
+
+/// The last reading, after the last pull: the list commit's pull brings the first store
+/// file of a scope that had none, encrypted to the remote's list, which lacks the recovery
+/// key. The run names the scope, leaves it out of "enrolled in" and exits 1, never saying
+/// "move it off".
+#[test]
+fn a_store_file_a_late_pull_brings_is_named() {
+    let t = T::new("late-file");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    push_at_the_list_commit(&t, &[("store/all.env.age", encrypt_to(&[&t.me], "ALPHA=alpha-value-1\n"))]);
+    let (text, _) = new_key();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    assert!(t.gate().join("moved").exists(), "the late push was never made: {}", last_lines(&out));
+    for want in [
+        "added the recovery key to the recipients list of all (pushed)",
+        "scope all: a pull brought store files that do not open with the recovery key\n",
+        &format!("to finish, run this again with --out {}", file.display()),
+    ] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    assert!(!out.contains("enrolled in") && !out.contains("move it off"), "{}", last_lines(&out));
+    assert!(!opens_with(&t.file("all.env.age"), &text));
+    a_second_run_finishes(&t, "a_store_file_a_late_pull_brings_is_named", &file, &["all.env.age"], &text);
+}
+
+/// The same, with scopes the list commit's pull brings, this machine on their lists: one
+/// with a store file and one with none (judged by its list alone, which must hold the
+/// recovery key, never this machine's key). Each is named; the scope done stays enrolled.
+#[test]
+fn scopes_a_late_pull_brings_are_named() {
+    let t = T::new("late-scope");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    push_at_the_list_commit(
+        &t,
+        &[
+            ("recipients/new.txt", format!("# me\n{}\n", t.me).into_bytes()),
+            ("store/new.env.age", encrypt_to(&[&t.me], "DELTA=delta-value-4\n")),
+            ("recipients/bare.txt", format!("# me\n{}\n", t.me).into_bytes()),
+        ],
+    );
+    let (text, rk) = new_key();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    assert!(t.gate().join("moved").exists(), "the late push was never made: {}", last_lines(&out));
+    for want in [
+        "enrolled in: all\n",
+        "scope bare: a pull brought this scope; it does not hold the recovery key yet\n",
+        "scope new: a pull brought this scope; it does not hold the recovery key yet\n",
+        &format!("to finish, run this again with --out {}", file.display()),
+    ] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    assert!(!out.contains("move it off"), "{}", last_lines(&out));
+    a_second_run_finishes(&t, "scopes_a_late_pull_brings_are_named", &file, &["new.env.age"], &text);
+    if stock_age().is_some() {
+        assert!(t.origin_file("recipients/bare.txt").contains(&rk), "bare's list does not hold the recovery key after the second run");
+    }
+}
+
 /// The store lock is bash's flock on <store>/.edit.lock, both ways: while `recovery init`
 /// holds it (here, held in its pull in step 4) a bash `set` waits and gives up with its
 /// usual line; while a bash `edit` holds it (held in its pull), `recovery init` waits and
