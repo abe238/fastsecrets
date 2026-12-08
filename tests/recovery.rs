@@ -7,13 +7,15 @@
 //! with no system settings; `security`, `osascript` and the like are stubs that fail.
 //!
 //! A fresh `init` takes one scrypt at work factor 18 to lock and one to unlock, many
-//! seconds each in a debug build, so only three tests make a key; the rest start from a
-//! file locked here at a small work factor (the resume rows of the plan's table).
+//! seconds each in a debug build, so only a few tests make a key; the rest start from a
+//! file locked here at a small work factor (the resume rows of the plan's table). A file
+//! stock `age -p` locks is at 18 as well.
 //!
 //! Step 5 re-encrypts through bash `edit`, which still uses stock age (until W5): the
-//! tests that reach it need stock age at an explicit path, and say loudly when they did
-//! not run. No passphrase or value is printed: outputs are checked with `contains` and
-//! shown only through `scrubbed`.
+//! tests that reach it, and the checks against stock age, need stock age at an explicit
+//! path. Without it they say loudly that they did not run, and fail when CI is set. No
+//! passphrase or value is printed: outputs are checked with `contains` and shown only
+//! through `scrubbed`.
 
 mod common;
 use common::{old_names, on_pty, scrubbed, Sandbox};
