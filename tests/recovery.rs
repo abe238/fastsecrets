@@ -716,6 +716,36 @@ fn a_resumed_run_pushes_what_an_earlier_run_committed() {
     }
 }
 
+/// A recovery.pub an earlier run left that a gitignore rule matches (here this clone's
+/// exclude file) is not committed, and never read as committed: record tries to commit it,
+/// git refuses an ignored path and names it, and the run exits 1 with the file as it was.
+/// (The line naming it is git's own.)
+#[test]
+fn an_ignored_recovery_pub_is_not_taken_as_committed() {
+    let t = T::new("ignored");
+    let (text, rk) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
+    t.publish();
+    std::fs::write(t.dir().join(".git/info/exclude"), "recovery.pub\n").unwrap();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    assert_eq!(t.git(&["status", "--porcelain", "--", "recovery.pub"]), "", "the rule does not hide it");
+    let head = t.git(&["rev-parse", "HEAD"]);
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    for want in [
+        "recovery.pub already records this key",
+        "The following paths are ignored by one of your .gitignore files:\nrecovery.pub\n",
+        "git commit failed (see above)",
+    ] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+    assert!(!out.contains("move it off"), "{}", last_lines(&out));
+    assert!(std::fs::read_to_string(t.dir().join("recovery.pub")).unwrap() == format!("{rk}\n"), "recovery.pub was changed");
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), head);
+}
+
 /// A push that fails in step 4 (the remote's hook says no) undoes the commit and
 /// recovery.pub: the store, the remote and the lists are as they were. The locked file
 /// stays where it is, for a second run.

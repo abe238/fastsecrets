@@ -699,8 +699,9 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
             errln!("{INIT}: recovery.pub already records this key");
             // An earlier run may have stopped after writing it and before its commit: then
             // it is on this machine only, and is committed by itself here, as a fresh
-            // record is. (A commit not pushed yet is pushed at the end of the run.)
-            if !plan.repo || git.output(&["status", "--porcelain", "--", "recovery.pub"]).is_some_and(|o| o.is_empty()) {
+            // record is. (A commit not pushed yet is pushed at the end of the run.) With
+            // --ignored, one a gitignore rule matches shows too ("!!"), never as committed.
+            if !plan.repo || git.output(&["status", "--porcelain", "--ignored", "--", "recovery.pub"]).is_some_and(|o| o.is_empty()) {
                 return Ok(());
             }
             if interrupted() {
@@ -959,7 +960,8 @@ fn published(plan: &Plan, git: &Git, done: &[String]) -> Result<(), Vec<String>>
         paths.push(format!("recipients/{}.txt", s.name));
         paths.extend(s.files.iter().filter_map(|f| f.strip_prefix(store).ok()).map(|f| f.display().to_string()));
     }
-    let mut status = vec!["status", "--porcelain", "--"];
+    // --ignored: a path a gitignore rule matches is not committed either ("!!").
+    let mut status = vec!["status", "--porcelain", "--ignored", "--"];
     status.extend(paths.iter().map(String::as_str));
     let Some(o) = git.output(&status) else {
         return Err(vec![format!("git status failed, so the work is not known to be committed (git -C {} status)", store.display())]);
