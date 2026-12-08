@@ -118,6 +118,12 @@ pub enum Helper<'a> {
 
 pub struct ChipBox {
     pub root: PathBuf,
+    /// Set B only: each `run` turns the binary's trace on, takes the trace's lines out of the
+    /// standard error it returns and prints them, which the test shows only when it fails.
+    /// A rare "no age identity at /dev/stdin" (cause unknown, seen in two of these tests)
+    /// then carries how the key path's look failed. Off for set C and the CI key test,
+    /// which run the binary as shipped.
+    pub trace: bool,
 }
 
 impl ChipBox {
@@ -130,7 +136,7 @@ impl ChipBox {
         std::fs::create_dir_all(root.join("libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"))).unwrap();
         let root = std::fs::canonicalize(&root).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_fastsecrets"), root.join("bin/fastsecrets")).unwrap();
-        ChipBox { root }
+        ChipBox { root, trace: false }
     }
     pub fn libexec(&self) -> PathBuf {
         self.root.join("libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"))
@@ -215,34 +221,45 @@ impl ChipBox {
     /// `fastsecrets ARGS...` with the key file text on standard input (FASTSECRETS_KEY is
     /// /dev/stdin), a cleared environment, and a time it took.
     pub fn run(&self, args: &[&str], key: &str) -> (Output, Duration) {
-        self.run_env(args, key, &[])
-    }
-
-    /// `run`, with `extra` variables added to the cleared environment.
-    pub fn run_env(&self, args: &[&str], key: &str, extra: &[(&str, &str)]) -> (Output, Duration) {
-        let mut c = Command::new(self.root.join("bin/fastsecrets"))
-            .args(args)
+        let mut c = Command::new(self.root.join("bin/fastsecrets"));
+        c.args(args)
             .env_clear()
             .env("HOME", self.root.join("home"))
             .env("FASTSECRETS_DIR", self.root.join("home/.fastsecrets/store"))
             .env("FASTSECRETS_KEY", "/dev/stdin")
             .env("FASTSECRETS_STATE_DIR", self.state())
             .env("PATH", "/usr/bin:/bin")
-            .envs(extra.iter().copied())
             .current_dir(&self.root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::piped());
+        if self.trace {
+            c.env("FASTSECRETS_TRACE", "1");
+        }
+        let mut c = c.spawn().unwrap();
         let t0 = Instant::now();
         let mut w = c.stdin.take().unwrap();
         let input = Zeroizing::new(key.as_bytes().to_vec());
         let feeder = std::thread::spawn(move || {
             let _ = w.write_all(&input);
         });
-        let o = c.wait_with_output().unwrap();
+        let mut o = c.wait_with_output().unwrap();
         feeder.join().unwrap();
+        if self.trace {
+            // Line by line, not a tail: `run` writes its trace before it starts the command.
+            // What is returned is byte for byte the standard error of a run without it.
+            let (mut kept, mut trace) = (Vec::new(), String::new());
+            for line in o.stderr.split_inclusive(|&b| b == b'\n') {
+                if line.starts_with(b"trace: ") {
+                    trace.push_str(&s(line));
+                } else {
+                    kept.extend_from_slice(line);
+                }
+            }
+            o.stderr = kept;
+            // Phase names and times only; the key went in on standard input.
+            println!("fastsecrets {args:?}: its trace\n{trace}");
+        }
         (o, t0.elapsed())
     }
 

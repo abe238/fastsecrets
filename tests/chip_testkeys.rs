@@ -18,7 +18,10 @@ fn setup(tag: &str) -> (ChipBox, std::path::PathBuf, Made) {
     let helper = helper_from(VAR);
     let made = make_key(&helper, 2);
     assert_eq!(made.p256_blob.len(), 97, "a software P-256 key in its x9.63 private form");
-    (ChipBox::new(tag), helper, made)
+    let mut b = ChipBox::new(tag);
+    // Each read's trace in the output of a test that fails (see `ChipBox::trace`).
+    b.trace = true;
+    (b, helper, made)
 }
 
 fn scalar(made: &Made) -> [u8; 32] {
@@ -226,10 +229,9 @@ fn access_control_other_than_none_starts_no_helper() {
     b.install(Helper::Good(&helper));
     b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
     let key = made.key_file().replace("# access control: none", "# access control: passcode");
-    // This test once got "no age identity at /dev/stdin" (cause unknown). With the trace on,
-    // standard error in every failure message says how the key path's look failed (phase
-    // names, times and an error kind only; the key goes in on standard input).
-    let (o, _) = b.run_env(&["get", "CHIP_DUMMY"], &key, &[("FASTSECRETS_TRACE", "1")]);
+    // This test once got "no age identity at /dev/stdin" (cause unknown): standard error in
+    // each failure message, and the read's trace in the test's output (`setup`).
+    let (o, _) = b.run(&["get", "CHIP_DUMMY"], &key);
     let err = s(&o.stderr);
     assert_eq!(o.status.code(), Some(1), "{err}");
     assert!(err.contains("access control other than 'none'"), "{err}");
