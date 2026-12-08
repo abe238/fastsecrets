@@ -568,7 +568,7 @@ fn a_failed_push_in_step_4_leaves_nothing_behind() {
 /// The store lock is bash's flock on <store>/.edit.lock, both ways: while `recovery init`
 /// holds it (here, held in its pull in step 4) a bash `set` waits and gives up with its
 /// usual line; while a bash `edit` holds it (held in its pull), `recovery init` waits and
-/// then finishes.
+/// then finishes, or, given Ctrl-C while it waits, stops and records nothing.
 #[test]
 fn the_store_lock_excludes_bash_both_ways() {
     if no_stock_age("the_store_lock_excludes_bash_both_ways") {
@@ -654,6 +654,44 @@ fn the_store_lock_excludes_bash_both_ways() {
         assert!(out.contains("fastsecrets recovery init: waiting for another edit to finish..."), "{}", last_lines(&out));
         assert!(opens_with(&t.file("all.env.age"), &text));
         assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    }
+
+    // Ctrl-C while recovery init waits for a bash edit: it stops, records nothing.
+    {
+        let t = T::new("lock-c");
+        std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+        std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me], "ALPHA=alpha-value-1\n")).unwrap();
+        t.publish();
+        let file = t.s.root.join("rk.age");
+        prefab(&file, &text, PREFAB);
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::write(t.gate().join("block"), "").unwrap();
+        let mut edit = t.cmd(&["edit", "--reencrypt", "all"]);
+        let edit = edit.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+        waiting(&t);
+        let (mut typed, mut sent) = (false, false);
+        let (code, out) = on_pty(&mut t.cmd(&["recovery", "init", "--out", file.to_str().unwrap()]), LIMIT, |out, prompt| {
+            if !sent && String::from_utf8_lossy(out).contains("waiting for another edit to finish...") {
+                sent = true;
+                return Some(vec![3]);
+            }
+            (prompt && !typed).then(|| {
+                typed = true;
+                PREFAB.as_bytes().to_vec()
+            })
+        });
+        let out = scrubbed(&out, &[PREFAB.as_bytes()]);
+        std::fs::remove_file(t.gate().join("block")).unwrap();
+        std::fs::write(t.gate().join("go"), "").unwrap();
+        let e = edit.wait_with_output().unwrap();
+        assert!(e.status.success(), "the bash edit: {}", String::from_utf8_lossy(&e.stderr));
+        assert_eq!(code, 1, "{}", last_lines(&out));
+        for want in ["stopped by a signal while waiting; nothing changed", "the locked key stays at"] {
+            assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+        }
+        assert!(!t.dir().join("recovery.pub").exists());
+        assert!(!opens_with(&t.file("all.env.age"), &text));
+        assert!(std::fs::read(&file).unwrap() == bytes);
     }
 }
 

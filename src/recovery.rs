@@ -323,6 +323,9 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
     let Some(lock) = StoreLock::take(store, INIT) else {
         return stop(&[keep_line(file)]);
     };
+    if interrupted() {
+        return stop(&["stopped by a signal; nothing was recorded".into(), keep_line(file)]);
+    }
     if let Err(code) = record(&plan, &git, &rkey, made_here) {
         return code;
     }
@@ -992,10 +995,16 @@ impl StoreLock {
         let try_lock = || unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
         if !try_lock() {
             errln!("{who}: waiting for another edit to finish...");
+            // A signal (Ctrl-C) during the wait stops it, as it stops bash's: noted, then
+            // seen within a second.
             let got = (0..wait).any(|_| {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                try_lock()
+                interrupted() || try_lock()
             });
+            if interrupted() {
+                errln!("{who}: stopped by a signal while waiting; nothing changed");
+                return None;
+            }
             if !got {
                 errln!("{who}: another edit still holds the store after {wait}s; giving up, nothing changed");
                 return None;

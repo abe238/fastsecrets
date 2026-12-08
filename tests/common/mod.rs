@@ -303,9 +303,10 @@ pub fn bad_files() -> Vec<(&'static str, Vec<u8>, &'static str)> {
 /// Runs `c` on a new pseudo-terminal (its standard input, output and error), as a person at
 /// a terminal would: in a session of its own, with the terminal as its controlling one.
 /// After each piece of output, `answer` gets everything printed so far (carriage returns
-/// removed) with `false`, to watch it. When the output then stays quiet for 100 ms and,
-/// right-trimmed, ends with ':' (the convention of tests/bash/pty.py), it gets `true` once
-/// for that prompt, and Some(text) is typed, followed by Enter. Waits up to `limit` for the command to end, then kills it and fails.
+/// removed) with `false`, to watch it; Some(keys) is typed as it is (Ctrl-C is [3]). When
+/// the output then stays quiet for 100 ms and, right-trimmed, ends with ':' (the convention
+/// of tests/bash/pty.py), it gets `true` once for that prompt, and Some(text) is typed,
+/// followed by Enter. Waits up to `limit` for the command to end, then kills it and fails.
 /// Returns the exit code (minus the signal number) and the output.
 ///
 /// The output may hold what was typed or shown; callers check it with `contains` and print
@@ -361,7 +362,10 @@ pub fn on_pty(
             let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
             if n > 0 {
                 out.extend(buf[..n as usize].iter().filter(|&&b| b != b'\r'));
-                let _ = answer(&out, false);
+                if let Some(keys) = answer(&out, false) {
+                    // SAFETY: a write of a local buffer to the terminal.
+                    assert_eq!(unsafe { libc::write(fd, keys.as_ptr().cast(), keys.len()) }, keys.len() as isize);
+                }
                 continue;
             }
         } else if ready == 0 && exited.is_none() {
