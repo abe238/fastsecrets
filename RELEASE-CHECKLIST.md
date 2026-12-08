@@ -130,10 +130,11 @@ Nothing here is done yet. The repository is local and private until every box is
       with no tap token.
 - [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs"
       (not run yet), or "Re-run failed jobs" after a failed build leg (run in the scratch
-      repository) or after a failed preflight (not run yet); preflight waits for the build,
-      so it runs again too. Re-running the `release` job alone (or "Re-run failed jobs"
-      when `release` was the job that failed) stops at its first step on purpose:
-      preflight's result would be from an earlier attempt.
+      repository), a failed `dry-run` (not run yet) or a failed preflight (not run yet);
+      `dry-run` waits for the build and preflight for both, so they run again too.
+      Re-running the `release` job alone (or "Re-run failed jobs" when `release` was the
+      job that failed) stops at its first step on purpose: preflight's result would be
+      from an earlier attempt.
 - [ ] **Once the GitHub release exists**, never "Re-run all jobs" and never re-run the
       build, `preflight` or `release` job: the release job then fails at
       `gh release create` (the release exists), and that run's `tap` and `crates-io` jobs,

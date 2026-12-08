@@ -11,20 +11,20 @@
 # Both wait for the release job and not for each other: a failed tap update does not stop
 # crates.io, and the tap job is re-run on its own.
 #
-# For a plain tag, the preflight job runs after the build and before the GitHub release is
-# created: the crate must pass `cargo publish --dry-run`, crates.io must hand out a publish
-# token, and the tap token (when set) must reach the tap. A run of the release test (plan
-# T1, run C) showed why: the release was public and "latest" before the tap step ran and
-# failed. The release job does not run when preflight fails, and its first step fails when
-# preflight ran in an earlier attempt of the run (a re-run of the release job alone keeps
-# preflight's old result).
+# For a plain tag, two jobs run after the build and before the GitHub release is created:
+# dry-run (the crate must pass `cargo publish --dry-run`), then preflight (crates.io must
+# hand out a publish token, and the tap token, when set, must reach the tap). A run of the
+# release test (plan T1, run C) showed why: the release was public and "latest" before the
+# tap step ran and failed. The release job does not run when either of them fails, and its
+# first step fails when preflight ran in an earlier attempt of the run (a re-run of the
+# release job alone keeps preflight's old result).
 #
 # A tag with a "-" in it (v1.0.0-rc.1) is a release candidate. It becomes a GitHub
 # pre-release, which releases/latest never points at, so `fastsecrets update` and install.sh
-# on machines in use do not pick it up. It also skips preflight, the Homebrew tap and
-# crates.io, so a candidate exercises neither the tap nor crates.io: the first real use of
-# both is the first plain tag. The one test for "candidate" is
-# contains(github.ref_name, '-'), used in six places below.
+# on machines in use do not pick it up. It also skips the dry run, preflight, the Homebrew
+# tap and crates.io, so a candidate exercises neither the tap nor crates.io: the first real
+# use of both is the first plain tag. The one test for "candidate" is
+# contains(github.ref_name, '-'), used in seven places below.
 name: release
 
 on:
@@ -105,19 +105,64 @@ jobs:
           path: dist/fastsecrets-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
-  # Plain tags only, after the build and before the GitHub release exists: can this run
-  # publish to crates.io, and can the tap token reach the tap? It runs `cargo publish
-  # --dry-run` (packs and builds the crate, uploads nothing), then gets a crates.io publish
-  # token and revokes it, unused; it publishes nothing and writes nothing to GitHub or the
-  # tap. It needs nothing from the build but waits for it, so that "Re-run failed jobs"
-  # after a failed build leg runs it again (GitHub re-runs the jobs that depend on a re-run
-  # job). Its output `attempt` is the run attempt it ran in, so the release job can refuse
-  # a preflight result from an earlier attempt. A scratch repository with no crates.io
-  # publishing rights fails here for a version not on crates.io yet, which fails safe:
-  # nothing is published. (A version already on crates.io skips the dry run and the token
-  # request.)
-  preflight:
+  # Plain tags only, after the build and before preflight and the GitHub release: would
+  # `cargo publish` succeed? Preflight's token only shows that crates.io would take a
+  # publish, not that the crate packs and builds; without this, a packaging failure would
+  # leave the release public and crates.io behind. `--dry-run` packs and builds the crate as
+  # the publish does, uploads nothing and asks for no token (read in cargo's
+  # src/cargo/ops/registry/publish.rs, cargo 0.98 = Rust 1.97). For a version already on
+  # crates.io it only warns and goes on, so it is skipped then, as the crates-io job skips
+  # its publish.
+  # A job of its own, with no secret and no id-token, because the dry run runs the build
+  # scripts and proc macros of every dependency: the runner's worker process holds every
+  # secret a job references for the whole job, whatever step it is passed to, and a step
+  # can read that memory with the runner's passwordless sudo (the tj-actions/changed-files
+  # compromise, CVE-2025-30066, March 2025, read secrets that way). Moving steps within a
+  # job does not keep the tap token from them; only a job that names no secret does. The
+  # job's own token is read-only here, and checkout does not keep it.
+  # It waits for the build, so that "Re-run failed jobs" after a failed build leg runs it
+  # again, and preflight waits for it. A failed dry run skips preflight, so that run shows
+  # none of preflight's own checks.
+  dry-run:
     needs: build
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Is this version already on crates.io (published by hand)?
+        id: check
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          code="$(curl -s -o /dev/null -w '%{http_code}' -A 'fastsecrets-release (github.com/abe238/fastsecrets)' \
+            "https://crates.io/api/v1/crates/fastsecrets/$v")"
+          if [ "$code" = 200 ]; then echo "fastsecrets $v is already on crates.io: the publish job will skip it, so the dry run is skipped too"; echo skip=true >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
+        if: steps.check.outputs.skip != 'true'
+        with:
+          toolchain: stable
+      - name: cargo publish --dry-run
+        if: steps.check.outputs.skip != 'true'
+        run: cargo publish --dry-run --locked
+
+  # Plain tags only, after the build and the dry run, before the GitHub release exists: can
+  # this run publish to crates.io, and can the tap token reach the tap? It checks out
+  # nothing and runs no cargo (the dry run is the job above, which names no secret). It
+  # gets a crates.io publish token and revokes it, unused; it publishes nothing and writes
+  # nothing to GitHub or the tap. It needs nothing from the build or the dry run but waits
+  # for both, so that "Re-run failed jobs" after a failed build leg or a failed dry run
+  # runs it again (GitHub re-runs the jobs that depend on a re-run job), and so that it is
+  # skipped when either did not succeed (the implicit success()). Its output `attempt` is
+  # the run attempt it ran in, so the release job can refuse a preflight result from an
+  # earlier attempt. A scratch repository with no crates.io publishing rights fails here
+  # (or in the dry run before it) for a version not on crates.io yet, which fails safe:
+  # nothing is published. (A version already on crates.io skips the token request.)
+  preflight:
+    needs: [build, dry-run]
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     permissions:
@@ -143,26 +188,6 @@ jobs:
           code="$(curl -s -o /dev/null -w '%{http_code}' -A 'fastsecrets-release (github.com/abe238/fastsecrets)' \
             "https://crates.io/api/v1/crates/fastsecrets/$v")"
           if [ "$code" = 200 ]; then echo "fastsecrets $v is already on crates.io: the publish job will skip, no token needed"; echo skip=true >> "$GITHUB_OUTPUT"; fi
-      # Would `cargo publish` succeed? The token only shows that crates.io would take a
-      # publish, not that the crate packs and builds; without this, a packaging failure would
-      # leave the release public and crates.io behind. `--dry-run` packs and builds the crate
-      # as the publish does, uploads nothing and asks for no token (read in cargo's
-      # src/cargo/ops/registry/publish.rs, cargo 0.98 = Rust 1.97). For a version already on
-      # crates.io it only warns and goes on, so it gets the token request's skip. It runs
-      # before the token request, so no publish token exists while cargo runs build code;
-      # the job's OIDC request variables do (as in any step of a job with id-token: write,
-      # and the crates-io job builds with a live token anyway).
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: steps.check.outputs.skip != 'true'
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
-        if: steps.check.outputs.skip != 'true'
-        with:
-          toolchain: stable
-      - name: cargo publish --dry-run
-        if: steps.check.outputs.skip != 'true'
-        run: cargo publish --dry-run --locked
       # The publish job's own action at the same commit, and nothing after it uses the token.
       # Read at that commit (src/main.ts, src/post.ts, dist/): the main step exchanges the
       # job's OIDC token for a crates.io publish token, masks it in the log (setSecret) and
@@ -240,8 +265,8 @@ jobs:
   # skipped because the tag is a candidate. Written out, because a job whose `needs` holds
   # a skipped job is skipped by default (the implicit success()). !cancelled() in place of
   # always(): a cancelled run creates no release. Any other preflight result (failure,
-  # cancelled, or skipped for a plain tag, which happens only when the build did not
-  # succeed) means no release.
+  # cancelled, or skipped for a plain tag, which happens only when the build or the dry
+  # run did not succeed) means no release.
   release:
     needs: [build, preflight]
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.result == 'success' || (needs.preflight.result == 'skipped' && contains(github.ref_name, '-'))) }}
@@ -261,7 +286,7 @@ jobs:
         env:
           PREFLIGHT_ATTEMPT: ${{ needs.preflight.outputs.attempt }}
         run: |
-          [ "$PREFLIGHT_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "preflight ran in attempt ${PREFLIGHT_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT): if this run made no GitHub release, use \"Re-run all jobs\" (or \"Re-run failed jobs\" after a build or preflight failure); once the release exists, re-run only a failed tap or crates-io job (RELEASE-CHECKLIST.md)"; exit 1; }
+          [ "$PREFLIGHT_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "preflight ran in attempt ${PREFLIGHT_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT): if this run made no GitHub release, use \"Re-run all jobs\" (or \"Re-run failed jobs\" after a build, dry-run or preflight failure); once the release exists, re-run only a failed tap or crates-io job (RELEASE-CHECKLIST.md)"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
