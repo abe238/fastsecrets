@@ -196,7 +196,14 @@ impl T {
         self.git(&["add", "-A"]);
         self.git(&["commit", "-q", "-m", "test store"]);
         let origin = self.s.root.join("origin.git");
-        let o = Command::new(real_git()).arg("init").arg("-q").arg("--bare").arg(&origin).env_clear().output().unwrap();
+        // Its HEAD names main, the branch pushed below, whatever git's own default branch is
+        // (master on the Linux runners): a clone then checks main out.
+        let o = Command::new(real_git())
+            .args(["init", "-q", "--bare", "--initial-branch=main"])
+            .arg(&origin)
+            .env_clear()
+            .output()
+            .unwrap();
         assert!(o.status.success());
         self.git(&["remote", "add", "origin", origin.to_str().unwrap()]);
         self.git(&["push", "-q", "-u", "origin", "main"]);
