@@ -92,6 +92,16 @@ Nothing here is done yet. The repository is local and private until every box is
       `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip FASTSECRETS_TEST_PROMPT_KEYMAKER=<dir>/chip-prompt-key cargo test --locked --test chip_real -- --ignored --nocapture --exact a_key_that_needs_a_prompt_fails_at_once`
       (the tool: `tests/chip-prompt-key/main.swift`, test only, never packaged). A line
       starting `CANNOT PROVE HERE:` is a failure, never a pass.
+- [ ] The chip key's class, "after first unlock" (plan 3.5), by hand: on an Apple silicon
+      Mac with macOS 26 or later, with the machine's owner at the Mac, a throwaway store
+      and a chip key made by this release's build. Lock the screen, wait 30 seconds, then
+      read a secret with that key from a launchd job and over SSH. Both must work (a key
+      of the plugin's class, "when unlocked", failed from 11 to 16 seconds after the lock).
+- [ ] `recovery init`'s check that this machine can push to the store's remote was tried
+      only with a remote on the same disk. On a throwaway store, run it once with a remote
+      over SSH and once over HTTPS (not run yet).
+- [ ] `recovery init --out` onto a removable FAT or exFAT volume: not run yet (also in the
+      "Never run yet" box above).
 - [ ] gitleaks on tree and history, as above.
 - [ ] **crates.io trusted publisher** in place for this repository and `release.yml` (it
       published 0.6.0 on 2026-12-06, the run of tag `v0.6.0`). Since the `preflight` job
@@ -116,15 +126,24 @@ Nothing here is done yet. The repository is local and private until every box is
       write and the crates.io publish. The scratch repository has no crates.io publishing
       rights, so there preflight fails for a version not on crates.io yet (which publishes
       nothing). A plain tag whose preflight passed and whose release was then made did run
-      there (2026-12-08), for a version already on crates.io (no token asked for) and with
-      no tap token.
-- [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs", or
-      "Re-run failed jobs" after a failed build leg or a failed preflight (preflight waits
-      for the build, so it runs again too). Re-running the `release` job alone (or "Re-run
-      failed jobs" when `release` was the job that failed) stops at its first step on
-      purpose: preflight's result would be from an earlier attempt. After the release
-      exists, a failed `tap` job is re-run on its own (it pushes the `fastsecrets.rb`
-      attached to the release); `crates-io` does not wait for it.
+      there (2026-12-08 UTC), for a version already on crates.io (no token asked for) and
+      with no tap token.
+- [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs" (not
+      run yet), or "Re-run failed jobs" after a failed build leg (run in the scratch
+      repository) or after a failed preflight (not run yet); preflight waits for the build,
+      so it runs again too. Re-running the
+      `release` job alone (or "Re-run failed jobs" when `release` was the job that failed)
+      stops at its first step on purpose: preflight's result would be from an earlier
+      attempt.
+- [ ] **Once the GitHub release exists**, never "Re-run all jobs" and never re-run the
+      build, `preflight` or `release` job: the release job then fails at
+      `gh release create` (the release exists), and that run's `tap` and `crates-io` jobs,
+      which need a release job that succeeded, are left behind, so recovery is by hand
+      (read from the workflow and GitHub's documentation, not run). Re-run only a failed
+      `tap` or `crates-io` job, on its own; neither waits for the other. The `tap` job
+      pushes the `fastsecrets.rb` attached to the release, and stops before it writes when
+      its tag is no longer the latest release. A re-run of the `tap` job on its own: not
+      run yet. A re-run of the `crates-io` job on its own: not run yet.
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
       as a GitHub pre-release and skips the preflight job, the Homebrew tap and crates.io,
