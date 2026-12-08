@@ -415,7 +415,11 @@ Twelfth update, 2026-12-08 (UTC). Six things, the bad ones first:
 4. **Chip keys.** On the owner's Mac, four throwaway keys this time, each a P-256 and an
    ML-KEM-768 pair. Two were held in memory only: the prompt test and a check of the new
    class. Two were the two lock sessions, whose key files were removed by their scripts at
-   07:25:17 and 07:42:01 UTC. On GitHub's machine: five, in the CI run of the change.
+   07:25:17 and 07:42:01 UTC. On GitHub's machine: 22 on 2026-12-08, in four CI runs:
+   five each for the change (`5f08ed1`), its comment fix (`cbf2da8`) and its merge
+   (`243d79c`), and seven for the merge of W4 parts 1 to 3 (`bfc4e3f`). That last run is
+   the first in which `key new` made a chip key on a real chip (one key, with the new
+   class), then read it back; all 16 jobs passed.
 5. **State.** The integration branch holds W0 to W3, W6a, W4b, W1b, the class change
    (`243d79c`) and W4 parts 1 to 3 (`bfc4e3f`). Being built: W4 parts 4 and 5
    (`recovery`), with the three small points above and the error message of item 1. Next:
