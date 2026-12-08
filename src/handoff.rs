@@ -1,8 +1,8 @@
 //! The front door's hand-off to the bash side, and `setup-libexec` (DESIGN section 9).
 //!
-//! `get` and `run` are answered natively. Every other command, `get --copy`, and a `run`
-//! with a website login spec are handed to `fastsecrets-<command>` in the folder of this
-//! binary's own version:
+//! `get`, `run`, `key`, `recovery` and `chip-helper` are answered natively. Every other
+//! command, `get --copy`, and a `run` with a website login spec are handed to
+//! `fastsecrets-<command>` in the folder of this binary's own version:
 //! `<dir of the canonicalized executable>/../libexec/fastsecrets/<CARGO_PKG_VERSION>` (plan
 //! D12). There is no fallback to the flat 0.x folder or to another version's folder: during
 //! an update a running binary must never call helpers that are not its own.

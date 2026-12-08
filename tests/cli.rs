@@ -944,7 +944,7 @@ fn chip_helper_on_with_no_chip_key_makes_nothing() {
         assert!(e.starts_with("fastsecrets chip-helper on: there is no chip key here (") && e.ends_with("), so nothing changes\n"), "{what}: {e}");
         assert_eq!(e.lines().count(), 1, "{what}: {e}");
         #[cfg(target_os = "macos")]
-        assert!(e.contains(if what == "a file key" { "is a key file" } else { "cannot read the key file" }), "{what}: {e}");
+        assert!(e.contains(if what == "a file key" { "is a file key, not a chip key" } else { "cannot read the key file" }), "{what}: {e}");
         #[cfg(not(target_os = "macos"))]
         assert!(e.contains("fast chip reads need a Mac"), "{what}: {e}");
         println!("chip-helper on, {what}: {e}");
@@ -1059,4 +1059,40 @@ fn chip_helper_on_status_off_with_a_chip_key() {
     assert_eq!(out, format!("{} Note: {} is a folder, not the marker, so it was left as it is.\n", OFF_LINE.trim_end(), marker.display()));
     println!("chip-helper off, a folder at the marker's path: {out}");
     assert!(marker.is_dir(), "off removed the folder");
+}
+
+/// A lock path that is not a lock (here a folder): `status` says so and never that a helper
+/// runs; `off` does not wait for it, leaves it and `run`, and says why. A state "folder"
+/// that is a file: `status` says no helper is running.
+#[cfg(target_os = "macos")]
+#[test]
+fn chip_helper_with_a_lock_path_that_is_not_a_lock() {
+    use std::os::unix::fs::DirBuilderExt;
+    let s = Sandbox::new("ch-notalock");
+    let run = s.state().join("run");
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&run).unwrap();
+    let lock = run.join(format!("chip-{}.lock", env!("CARGO_PKG_VERSION")));
+    std::fs::create_dir(&lock).unwrap();
+    let why = format!("The lock file {} is not a regular file this user can read", lock.display());
+    let o = chip_helper(&s, &["status"], None, &[]);
+    let out = text(&o.stdout);
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+    assert!(out.lines().any(|l| l == format!("{why}, so fast chip reads behave as off.")), "{out}");
+    assert!(!out.contains("helper is running"), "{out}");
+    println!("chip-helper status, a lock path that is a folder:\n{out}");
+    let t = std::time::Instant::now();
+    let o = chip_helper(&s, &["off"], None, &[]);
+    let took = t.elapsed();
+    let want = format!("{} Note: {why}, so it and the run folder were left as they are.\n", OFF_LINE.trim_end());
+    assert_eq!((code(&o), text(&o.stdout)), (0, want), "{}", text(&o.stderr));
+    assert!(took < std::time::Duration::from_secs(1), "off waited {took:?} for a lock no helper can hold");
+    assert!(lock.is_dir() && run.is_dir(), "off removed the lock path or run");
+
+    let s = Sandbox::new("ch-statefile");
+    std::fs::write(s.state(), b"").unwrap();
+    let o = chip_helper(&s, &["status"], None, &[]);
+    let out = text(&o.stdout);
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+    assert!(out.lines().any(|l| l == "No helper is running.") && !out.contains("helper is running since"), "{out}");
+    assert!(std::fs::metadata(s.state()).unwrap().is_file(), "status changed the state path");
 }

@@ -197,8 +197,13 @@ fn on(cfg: &Config) -> i32 {
                 .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
                 .open(&marker);
             if let Err(e) = made {
-                errln!("{ON}: cannot make {}: {}; fast chip reads stay off", marker.display(), e.kind());
-                return 1;
+                // Another `on` that made it in between is fine: it is the marker, a regular file.
+                let raced = e.kind() == std::io::ErrorKind::AlreadyExists
+                    && std::fs::symlink_metadata(&marker).is_ok_and(|m| m.file_type().is_file());
+                if !raced {
+                    errln!("{ON}: cannot make {}: {}; fast chip reads stay off", marker.display(), e.kind());
+                    return 1;
+                }
             }
         }
         Err(e) => {
@@ -224,7 +229,7 @@ fn chip_key_here(path: &Path) -> Result<(), String> {
     let parsed = if over { Err("the key file is over 16 MiB".to_string()) } else { crate::keyfile::parse(&bytes) };
     match parsed {
         Ok(k) if k.chip().is_some() => Ok(()),
-        Ok(_) => Err(format!("the key at {} is a key file", path.display())),
+        Ok(_) => Err(format!("the key at {} is a file key, not a chip key", path.display())),
         Err(why) => Err(format!("the key file {} is refused: {why}", path.display())),
     }
 }
@@ -280,9 +285,13 @@ fn folders(state: &Path) -> (Vec<String>, Run) {
             }
         }
     };
-    let sock = run.join(chipserve::socket_name());
-    if !chipserve::fits_sun_path(sock.as_os_str().as_bytes()) {
-        lines.push(format!("The socket path {} is longer than this system allows, {OFF_SO}.", sock.display()));
+    // macOS's limit (104 bytes with the final zero); the option never runs anywhere else.
+    #[cfg(target_os = "macos")]
+    {
+        let sock = run.join(chipserve::socket_name());
+        if !chipserve::fits_sun_path(sock.as_os_str().as_bytes()) {
+            lines.push(format!("The socket path {} is longer than this system allows, {OFF_SO}.", sock.display()));
+        }
     }
     (lines, checked)
 }
@@ -314,9 +323,12 @@ enum Probe {
     Missing,
     /// Free: our shared lock on it, held until the file is dropped.
     Free(File),
-    /// Held by a helper, or not a lock this probe can take (not a regular file); the file
-    /// when it is one, for its start time (`status` on a Mac).
-    Held(#[cfg_attr(not(target_os = "macos"), allow(dead_code))] Option<File>),
+    /// Held by a helper; the file, for its start time (`status` on a Mac).
+    Held(#[cfg_attr(not(target_os = "macos"), allow(dead_code))] File),
+    /// Something at the path that is not a lock a helper can take or this probe can open
+    /// (a link, a folder, a FIFO, a file it cannot read): no helper starts with it, since a
+    /// read's lock fails there too, and nothing removes it.
+    NotALock,
 }
 
 fn probe_lock(path: &Path) -> Probe {
@@ -324,17 +336,23 @@ fn probe_lock(path: &Path) -> Probe {
     let f = match opened {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Probe::Missing,
-        Err(_) => return Probe::Held(None),
+        Err(_) => return Probe::NotALock,
     };
     if !f.metadata().is_ok_and(|m| m.file_type().is_file()) {
-        return Probe::Held(None);
+        return Probe::NotALock;
     }
     // SAFETY: our own descriptor; the lock drops when `f` closes.
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0 {
         Probe::Free(f)
     } else {
-        Probe::Held(Some(f))
+        Probe::Held(f)
     }
+}
+
+/// The line for a lock path that is not a lock (`status`, and `off`'s note; a Mac only).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn not_a_lock(path: &Path) -> String {
+    format!("The lock file {} is not a regular file this user can read", path.display())
 }
 
 /// 1 to 12 ASCII digits, the whole text: a time in seconds.
@@ -450,14 +468,16 @@ fn off(cfg: &Config) -> i32 {
         }
     }
     let (_, checked) = folders(&cfg.state_dir);
-    let still_running = match checked {
-        Run::Missing => false,
-        Run::Left(why) => {
-            notes.push(why);
-            false
-        }
-        Run::Ok => stop_and_clean(&cfg.state_dir.join(chipserve::RUN_DIR)),
-    };
+    let mut still_running = false;
+    match checked {
+        Run::Missing => {}
+        Run::Left(why) => notes.push(why),
+        Run::Ok => match stop_and_clean(&cfg.state_dir.join(chipserve::RUN_DIR)) {
+            Cleaned::Done => {}
+            Cleaned::StillRunning => still_running = true,
+            Cleaned::LockLeft(why) => notes.push(why),
+        },
+    }
     let mut line = String::from("Fast chip reads are off: each chip read starts its own helper again.");
     if still_running {
         line.push_str(
@@ -472,19 +492,30 @@ fn off(cfg: &Config) -> i32 {
     0
 }
 
-/// `off` steps 3 to 5 in a checked `run`. True when a helper still holds the lock.
+/// How `off` steps 3 to 5 ended.
+enum Cleaned {
+    Done,
+    /// A helper still held the lock after the wait: its lock file and `run` stay.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    StillRunning,
+    /// The lock path is not a lock (`not_a_lock`): it and `run` stay. Why, for the note.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    LockLeft(String),
+}
+
+/// `off` steps 3 to 5 in a checked `run`.
 #[cfg(target_os = "macos")]
-fn stop_and_clean(run: &Path) -> bool {
+fn stop_and_clean(run: &Path) -> Cleaned {
     let lock = mac::stop_helper(run);
     remove_other_versions(run);
-    !mac::clean(run, lock)
+    mac::clean(run, lock)
 }
 
 /// Off a Mac no helper runs and the socket calls are not there: step 5 only.
 #[cfg(not(target_os = "macos"))]
-fn stop_and_clean(run: &Path) -> bool {
+fn stop_and_clean(run: &Path) -> Cleaned {
     remove_other_versions(run);
-    false
+    Cleaned::Done
 }
 
 // ---- status -------------------------------------------------------------------------
@@ -496,12 +527,16 @@ fn status(cfg: &Config) -> i32 {
     let (folder_lines, checked) = folders(&cfg.state_dir);
     lines.extend(folder_lines);
     let run = cfg.state_dir.join(chipserve::RUN_DIR);
-    if matches!(checked, Run::Ok | Run::Missing) {
-        #[cfg(target_os = "macos")]
-        lines.extend(mac::helper_lines(&run));
-        if matches!(checked, Run::Ok) {
+    match checked {
+        Run::Ok => {
+            #[cfg(target_os = "macos")]
+            lines.extend(mac::helper_lines(&run));
             lines.extend(last_fallback_line(&run));
         }
+        // No `run` (or a state "folder" that is not one): nothing to probe, no helper.
+        #[cfg(target_os = "macos")]
+        Run::Missing => lines.push("No helper is running.".to_string()),
+        _ => {}
     }
     if on {
         lines.extend(on_text());
@@ -523,7 +558,7 @@ mod mac {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    use super::{parse_start, probe_lock, Probe};
+    use super::{not_a_lock, parse_start, probe_lock, Cleaned, Probe};
     use crate::chipserve;
     use crate::chipserve_macos::{connect_path, euid, left_ms};
     use crate::util;
@@ -592,6 +627,8 @@ mod mac {
         Free(Option<File>),
         /// A helper still held it after 2 seconds.
         Held,
+        /// The lock path is not a lock: no helper can hold it, and it stays.
+        NotALock,
     }
 
     /// `off` step 3: one bounded loop of at most 2 seconds. Each round asks this version's
@@ -609,6 +646,8 @@ mod mac {
             match probe_lock(&lock) {
                 Probe::Missing => return Stopped::Free(None),
                 Probe::Free(f) => return Stopped::Free(Some(f)),
+                // Waiting changes nothing here.
+                Probe::NotALock => return Stopped::NotALock,
                 // Also just after an answer: the helper exits right after it.
                 Probe::Held(_) => {}
             }
@@ -625,8 +664,9 @@ mod mac {
     /// `off` step 4: this version's socket and `last-fallback` by name; with the lock free,
     /// the lock file, our descriptor, then `run` (which stays when anything else is in it).
     /// With the lock still held by a helper, its lock file and `run` stay: the lock keeps a
-    /// second helper from starting next to the one that does not answer. False then.
-    pub(super) fn clean(run: &Path, lock: Stopped) -> bool {
+    /// second helper from starting next to the one that does not answer. A lock path that
+    /// is not a lock stays too, and `run` with it.
+    pub(super) fn clean(run: &Path, lock: Stopped) -> Cleaned {
         let _ = std::fs::remove_file(run.join(chipserve::socket_name()));
         let _ = std::fs::remove_file(run.join(chipserve::LAST_FALLBACK));
         match lock {
@@ -637,9 +677,12 @@ mod mac {
                 }
                 // Never recursive: anything left in it keeps it.
                 let _ = std::fs::remove_dir(run);
-                true
+                Cleaned::Done
             }
-            Stopped::Held => false,
+            Stopped::Held => Cleaned::StillRunning,
+            Stopped::NotALock => {
+                Cleaned::LockLeft(format!("{}, so it and the run folder were left as they are", not_a_lock(&run.join(chipserve::lock_name()))))
+            }
         }
     }
 
@@ -647,16 +690,18 @@ mod mac {
     /// helper), then, with the lock held, its start time and whether it answers an empty
     /// request (which it declines by closing) within 500 ms.
     pub(super) fn helper_lines(run: &Path) -> Vec<String> {
-        let f = match probe_lock(&run.join(chipserve::lock_name())) {
+        let lock = run.join(chipserve::lock_name());
+        let f = match probe_lock(&lock) {
             Probe::Missing | Probe::Free(_) => return vec!["No helper is running.".to_string()],
+            Probe::NotALock => return vec![format!("{}, so fast chip reads behave as off.", not_a_lock(&lock))],
             Probe::Held(f) => f,
         };
+        let mut b = Vec::new();
         let since = f
-            .and_then(|f| {
-                let mut b = Vec::new();
-                f.take(64).read_to_end(&mut b).ok()?;
-                parse_start(&b)
-            })
+            .take(64)
+            .read_to_end(&mut b)
+            .ok()
+            .and_then(|_| parse_start(&b))
             .map(|t| format!("{} (UTC)", util::utc_stamp(t)))
             .unwrap_or_else(|| "an unknown time".to_string());
         let sock = run.join(chipserve::socket_name());
@@ -779,10 +824,20 @@ mod tests {
         drop(first);
         // SAFETY: as above.
         assert_eq!(unsafe { libc::flock(ex.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
-        assert!(matches!(probe_lock(&p), Probe::Held(Some(_))), "held by a helper");
+        assert!(matches!(probe_lock(&p), Probe::Held(_)), "held by a helper");
         drop(ex);
         let link = d.path().join("chip-y.lock");
         std::os::unix::fs::symlink(&p, &link).unwrap();
-        assert!(matches!(probe_lock(&link), Probe::Held(None)), "a link is never followed");
+        assert!(matches!(probe_lock(&link), Probe::NotALock), "a link is never followed");
+        // A folder, and a file this user cannot read (skipped as root, who reads anything).
+        let folder = d.path().join("chip-z.lock");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(matches!(probe_lock(&folder), Probe::NotALock), "a folder");
+        // SAFETY: plain syscall.
+        if unsafe { libc::geteuid() } != 0 {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o000)).unwrap();
+            assert!(matches!(probe_lock(&p), Probe::NotALock), "an unreadable file");
+        }
     }
 }

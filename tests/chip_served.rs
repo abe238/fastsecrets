@@ -949,13 +949,14 @@ fn chip_helper_off_with_a_run_folder_that_is_a_link() {
     b.end();
 }
 
-/// The idle clock restarts only for a read: a helper with a short idle time, probed with an
-/// empty connection every 200 ms (as `status` probes it), still exits within 3 seconds.
+/// The idle clock restarts only for a read: a helper with an idle time of 1.5 seconds,
+/// probed with an empty connection every 200 ms (as `status` probes it), still exits within
+/// 3 seconds. (1.5 seconds, so a busy machine still gets several probes in first.)
 #[test]
 fn probes_do_not_keep_an_idle_helper_alive() {
     use std::io::Read;
     let (b, _, _, _) = setup("idle-probes");
-    let mut h = b.start_test_helper(&["--idle-ms", "800"]);
+    let mut h = b.start_test_helper(&["--idle-ms", "1500"]);
     let pid = h.id() as i32;
     let t0 = std::time::Instant::now();
     let mut probes = 0;
@@ -980,5 +981,35 @@ fn probes_do_not_keep_an_idle_helper_alive() {
     assert!(took < Duration::from_secs(3), "the helper exited after {took:?} of probes");
     assert!(probes >= 2, "only {probes} probes reached the helper");
     println!("the probed helper exited after {took:?}, {probes} probes");
+    b.end();
+}
+
+/// A read does restart the idle clock: a helper with an idle time of 1.5 seconds, sent a
+/// kind 4 request every 300 ms for 4 seconds, answers each one and is still running at the
+/// end; left alone, it then exits within 4 seconds.
+#[test]
+fn reads_keep_an_idle_helper_alive() {
+    let (b, _, made, _) = setup("idle-reads");
+    let mut h = b.start_test_helper(&["--idle-ms", "1500"]);
+    let pid = h.id() as i32;
+    let alive = || {
+        let mut st = 0;
+        // SAFETY: collects the helper only if it has exited; it is our child.
+        unsafe { libc::waitpid(pid, &mut st, libc::WNOHANG) };
+        !gone(pid)
+    };
+    let t0 = std::time::Instant::now();
+    let mut reads = 0;
+    // Bounded: 4 seconds of reads.
+    while t0.elapsed() < Duration::from_secs(4) {
+        assert!(alive(), "the helper exited after {:?} and {reads} reads", t0.elapsed());
+        assert!(is_answer(&ask_socket(&b.sock(), &mlkem_request(&made, 1)), &made, 1, 2), "read {reads} not answered");
+        reads += 1;
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    assert!(alive(), "the helper exited at the end of {reads} reads");
+    assert!(wait_gone(pid, Duration::from_secs(4)), "the helper outlived its idle time by more than 2.5 seconds");
+    let _ = h.wait();
+    println!("the helper stayed for {reads} reads over {:?}, then exited", t0.elapsed());
     b.end();
 }

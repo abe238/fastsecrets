@@ -68,7 +68,7 @@ You use credentials. You never see them.
 - Never run `fastsecrets chip-helper on` or `fastsecrets chip-helper off`. Turning fast chip
   reads (a helper that stays running) on or off is for the user at their own terminal, and
   both refuse in a recognized agent shell. `fastsecrets chip-helper status` is fine: it
-  reads, removes and starts nothing.
+  writes, removes and starts nothing.
 - Never delete. `fastsecrets rm`, `fastsecrets login rm`, `fastsecrets purge` and
   `fastsecrets edit --reencrypt` (which cuts a machine off) are for the user. In a recognized
   agent shell they refuse with exit 1 and one line, `refused in an AI agent's shell; ask the

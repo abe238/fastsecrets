@@ -354,11 +354,12 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 ## 9. The front door: one `fastsecrets` command
 - The `fastsecrets` binary answers `get` and `run` itself, with no added startup work: the first argument
   is compared, nothing more, before the paths of sections 1 to 8 start. `version`, `-V`, `--version`,
-  `help get`, `help run` and `setup-libexec` are native too. No arguments, `-h`, `--help` and `help`
+  `help get`, `help run` and `setup-libexec` are native too, and so are the whole commands `key`,
+  `recovery` and `chip-helper`, with their help. No arguments, `-h`, `--help` and `help`
   go to the bash `help`; when it is not installed, they print the native usage and exit 0. An option first (`fastsecrets --deadline-ms 5
   get NAME`) is the native `get`.
 - Handed to the bash side: every other command in a fixed list (`init set rm list edit purge login load
-  sync verify key recovery export log help`), `get` with `--copy`, and a `run` with a website login SPEC
+  sync verify export log update help`), `get` with `--copy`, and a `run` with a website login SPEC
   (`VAR=login:SITE[:FIELD]`). The program is `<dir of the canonicalized current executable>/../libexec/
   fastsecrets/fastsecrets-<command>`, started with `execve` and the arguments after the command, never
   looked up on PATH (the same rule as section 4). A name outside the list is a usage error (exit 2), so a
@@ -386,7 +387,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   off nothing in this section runs or listens; a read only looks for the marker. `fastsecrets
   chip-helper on|off|status` is answered by the binary (`src/chiphelper.rs`). `on` needs a chip key on
   this Mac: with a file key, and on Linux, it says there is no chip key here and changes nothing. `on`
-  and `off` refuse in a recognized agent shell (an environment check, a guardrail). `status` reads,
+  and `off` refuse in a recognized agent shell (an environment check, a guardrail). `status` writes,
   removes and starts nothing, and never makes the state folder.
 - What runs: the chip helper (`_fastsecrets-chip`, the same program as the per-read helper, in its
   version folder) started with `serve` by a chip read that finds none, fully detached (double fork, a
@@ -414,8 +415,8 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   lock is held, and a failure of the binary's own P-256 step. The socket is removed, so the next read
   starts a fresh helper: garbage, an answer that fails a check, another user's helper, and a stale
   socket (refused, lock free). The reason word and the time go to `run/last-fallback`, except for a
-  `run` folder that fails its check and a socket path that is too long (the file would live in the
-  folder in doubt; `status` works those two out itself). `status` shows the last reason (a word outside
+  `run` folder that fails its check, and a socket path that is too long while there is no `run` folder
+  (a read does not make one for it); `status` works those two out itself. `status` shows the last reason (a word outside
   the fixed list is not shown).
 - What `off` removes: the marker first. Then, when `run` passes its check, it asks this version's helper
   to exit (the helper removes its socket before it answers), waits up to 2 seconds for the lock to free,
@@ -424,7 +425,9 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   `run` that is a link or fails its check is left as it is, and `off` says so. A helper that does not
   answer (stopped as a whole process) keeps its lock: `off` removes the marker, the socket and
   `last-fallback`, leaves the lock file and `run`, and says a helper is still running. Once continued,
-  that helper exits within 10 seconds (its socket is gone), and `off` again removes the rest.
+  that helper exits within 10 seconds (its socket is gone), and `off` again removes the rest. Something
+  at the lock path that is not a regular file this user can read (a link, a folder) is no lock any
+  helper can take: `off` does not wait for it, leaves it and `run`, and says so; `status` says so too.
 - Limits, said plainly: a read process that checked the marker before `off` removed it can still, after
   `off` returns, write `last-fallback` or start a helper (which exits after 10 minutes without a read,
   or within 10 seconds once its socket is gone). Running `off` again clears what is left. The tests do
