@@ -1231,9 +1231,9 @@ fn scopes_a_late_pull_brings_are_named() {
 }
 
 /// The last reading also leaves out of "enrolled in" a scope counted as done that the list
-/// commit's pull took this machine off: it is named with the scopes this machine cannot
-/// read. That scope is out of this machine's reach, so the run exits 0, as with any scope
-/// it cannot read.
+/// commit's pull took this machine off: it is named, and the run exits 1, never saying
+/// "move it off". A second run then reports the store as it is: that scope among those
+/// this machine cannot read, the rest enrolled, exit 0.
 #[test]
 fn a_scope_a_late_pull_takes_this_machine_off_is_not_enrolled() {
     let t = T::new("late-off");
@@ -1246,17 +1246,25 @@ fn a_scope_a_late_pull_takes_this_machine_off_is_not_enrolled() {
     let file = t.s.root.join("rk.age");
     prefab(&file, &text, PREFAB);
     let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
-    assert_eq!(code, 0, "{}", last_lines(&out));
+    assert_eq!(code, 1, "{}", last_lines(&out));
     assert!(t.gate().join("moved").exists(), "the late push was never made: {}", last_lines(&out));
     for want in [
         "this machine reads these scopes, which get the recovery key: all old\n",
         "enrolled in: all\n",
-        "this machine cannot read these scopes, so they do not hold the recovery key yet: old\n",
+        "scope old: a pull took this machine off its list, or removed the scope; it is not counted as enrolled\n",
+        &format!("to finish, run this again with --out {}", file.display()),
     ] {
         assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
     }
+    assert!(!out.contains("move it off"), "{}", last_lines(&out));
     assert_eq!(t.git(&["status", "--porcelain"]), "");
     assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+
+    let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+    assert_eq!(code, 0, "second run: {}", last_lines(&out));
+    for want in ["enrolled in: all\n", "this machine cannot read these scopes, so they do not hold the recovery key yet: old\n", "move it off"] {
+        assert!(out.contains(want), "second run: wanted {want:?} in: {}", last_lines(&out));
+    }
 }
 
 /// The store lock is bash's flock on <store>/.edit.lock, both ways: while `recovery init`
