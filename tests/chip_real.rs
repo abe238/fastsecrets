@@ -298,7 +298,7 @@ fn product(b: &ChipBox, args: &[&str]) -> Command {
 
 const CHILD_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 const PROMPT_SHOWN: std::time::Duration = std::time::Duration::from_secs(2);
-const NEEDS_PROMPT: &str = "the chip key needs a prompt (Touch ID or a passcode), which is never shown";
+const NEEDS_PROMPT: &str = "the chip key cannot be used now: the Mac is locked, or the key needs a prompt (Touch ID or a passcode), which is never shown";
 
 /// A chip key that needs a prompt (Touch ID or a passcode) fails at once and the read fails
 /// closed (plan 5.2 item 4), even when its key file says "access control: none".

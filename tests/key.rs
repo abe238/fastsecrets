@@ -311,6 +311,23 @@ fn key_new_asks_git_without_the_callers_repository_variables() {
     }
 }
 
+/// A folder the user may write but not read (mode 300): the key is written and synced,
+/// and only the open of the folder for its sync fails, with "permission denied". That is
+/// not a failed write (PostgreSQL's fsync_fname_ext rule): the key is kept.
+#[test]
+fn key_new_in_a_folder_the_user_may_write_but_not_read() {
+    let s = Sandbox::new("key-300");
+    let d = s.root.join("write-only");
+    mkdir_mode(&d, 0o300);
+    let p = d.join("key.txt");
+    let o = out(&mut key(&s, &p, &["new", "--file"]));
+    // Readable again before any assertion, so the sandbox can be removed either way.
+    std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(mode(&p), 0o600);
+    assert_eq!(recipient_of(&p), stdout(&o).trim_end());
+}
+
 /// The W3 review's rule: the default `~/.fastsecrets` that is the user's and open to others
 /// is made 700, with one line; a link there, and any other folder, is left as it is.
 #[test]

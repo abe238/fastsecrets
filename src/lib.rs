@@ -66,6 +66,7 @@ pub mod keyfile;
 pub mod mask;
 pub mod p256tag;
 pub mod pq;
+mod recovery;
 pub mod runcmd;
 #[cfg(target_os = "macos")]
 pub mod se_macos;
@@ -613,8 +614,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
             return 0;
         }
         Some(b"setup-libexec") => return handoff::setup_libexec(&args[2..]),
-        // A whole command inside the binary (D13): no key passes through a shell.
+        // Whole commands inside the binary (D13): no key or passphrase passes through a shell.
         Some(b"key") => return key::main(&args[2..]),
+        Some(b"recovery") => return recovery::main(&args[2..]),
         Some(b"help") => match args.get(2).map(|a| a.as_bytes()) {
             Some(b"get") => {
                 out!("{USAGE}");
@@ -622,6 +624,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             }
             Some(b"run") => return runcmd::main(&[OsString::from("--help")]),
             Some(b"key") => return key::main(&[OsString::from("--help")]),
+            Some(b"recovery") => return recovery::main(&[OsString::from("--help")]),
             None => return top_help(),
             _ => return handoff::exec(b"help", &args[2..]),
         },

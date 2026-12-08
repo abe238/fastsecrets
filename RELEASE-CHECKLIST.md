@@ -37,9 +37,12 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] **Workflow actions** are pinned by full commit SHA (`actions/checkout`,
       `upload-artifact`, `download-artifact`, `dtolnay/rust-toolchain`) in both workflows,
       with the tag as a trailing comment. Recheck the SHAs against GitHub before the tag.
-- [ ] **Never run yet**: `init` and `key new` with a Secure Enclave key, the `keychain`
-      backend's write path (`set`, `load`, sync), any Linux runtime, and the Homebrew
-      formula. `rust-version = "1.88"` in `Cargo.toml` was never built with 1.88.
+- [ ] **Never run yet**: `init` and `key new` with a Secure Enclave key (only CI's `chip`
+      job is set up to make one, with `key new` in `tests/chip_keynew_ci.rs`),
+      `recovery init --out` onto a removable FAT or exFAT volume (the tests write to a temp
+      folder only), the `keychain` backend's write path (`set`, `load`, sync), any Linux
+      runtime, and the Homebrew formula. `rust-version = "1.88"` in `Cargo.toml` was never
+      built with 1.88.
 
 ## Distribution channels (once)
 
@@ -58,7 +61,12 @@ Nothing here is done yet. The repository is local and private until every box is
       `tests/harness/differential.sh target/debug/fastsecrets`,
       `tests/install-local.sh target/release/fastsecrets`. With the machine owner's say-so,
       also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` on a Mac (real keychain search
-      list, clipboard and Secure Enclave).
+      list, clipboard and Secure Enclave). The tests in `tests/recovery.rs` that re-encrypt
+      through bash `edit` or check against stock age need stock age at
+      `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin`: without it they print
+      `THIS TEST DID NOT RUN` and pass (in CI they fail). On a Mac, also set
+      `FASTSECRETS_TEST_STOCK_BIN=<folder holding the other age version>`, so one run covers
+      both 1.3.2 and 1.4.0 (CI's test job covers one version per leg).
 - [ ] The post-quantum chip key tests on a Mac on macOS 26 or later (CI's `chip` job runs
       them too; the commands and the variables they need are in
       `tests/chip_testkeys.rs` and `tests/chip_real.rs`): build both helpers,
@@ -74,6 +82,10 @@ Nothing here is done yet. The repository is local and private until every box is
       packs the Mac tarballs as the release does and checks them with
       `scripts/check-package.sh` (the same check `release.yml` runs), and `chip-old-macos`
       checks them on macOS 15 (`_chip` must answer `no: macOS older than 26`).
+      The `chip` job also runs `tests/chip_keynew_ci.rs` on Apple silicon: `key new` makes
+      one throwaway chip key there, its file in the job's temp folder, removed by the test.
+      Its gate, `FASTSECRETS_TEST_CI_CHIP_KEYFILE=1`, is set only by that job: never set it
+      on a Mac in use. The set C command above does not run it (it is not in `chip_real`).
 - [ ] `a_key_that_needs_a_prompt_fails_at_once` (a chip key that needs Touch ID or a
       passcode fails at once, with no prompt): green in CI's `chip` job on `macos-26`, or run
       alone, with `--exact`, only with the machine's owner at the Mac:

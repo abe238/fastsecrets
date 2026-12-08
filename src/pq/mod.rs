@@ -173,6 +173,13 @@ impl Recipients {
         FIXED_BYTES + MAX_FILLER_BYTES + self.0.iter().map(Recipient::entry_bytes).sum::<usize>()
     }
 
+    /// `header_bytes` with one more file key on the list: what `recovery init` checks
+    /// against `MAX_HEADER` (D14) before any key exists, for each list it will add the
+    /// recovery key to.
+    pub fn header_bytes_with_one_more_file_key(&self) -> usize {
+        self.header_bytes() + ENTRY_BYTES[0]
+    }
+
     /// Is `recipient` (in the form `parse_recovery_pub` returns) on this list. Compared in
     /// the re-encoded form, the one `parse_recipients` compares for repeats.
     pub fn contains(&self, recipient: &str) -> bool {
@@ -904,6 +911,22 @@ mod tests {
         let list = parse_recipients(format!("{other}\n# recovery\n{mine}\n").as_bytes()).unwrap();
         assert!(list.contains(&got));
         assert!(!parse_recipients(format!("{other}\n").as_bytes()).unwrap().contains(&got));
+    }
+
+    /// The count with one more file key is the count of the list that holds it, so the
+    /// check before the key exists gives the answer the write would give: 41 file keys fit
+    /// under the limit and 42 do not.
+    #[test]
+    fn one_more_file_key_counts_as_the_longer_list() {
+        let keys: Vec<String> = (0..42).map(|_| generate_key().1).collect();
+        let list = |n: usize| parse_recipients(keys[..n].join("\n").as_bytes()).unwrap();
+        for n in [1, 2, 40, 41] {
+            assert_eq!(list(n).header_bytes_with_one_more_file_key(), list(n + 1).header_bytes(), "{n}");
+        }
+        assert!(list(40).header_bytes_with_one_more_file_key() <= MAX_HEADER);
+        assert!(list(41).header_bytes_with_one_more_file_key() > MAX_HEADER);
+        assert!(encrypt(b"x", &list(41)).is_ok());
+        assert!(encrypt(b"x", &list(42)).is_err());
     }
 
     #[test]
