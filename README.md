@@ -34,8 +34,9 @@ One store, many machines. Each secret lives in a file encrypted with
 [age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool,
 in a git repository you own. Each machine holds its own key (inside the Secure Enclave
 on a Mac) and decrypts only the scopes it was encrypted to. Reads are a single native call
-with no daemon and no plaintext cache of their own, and `fastsecrets run` hands values to a
-program without ever printing them. No plaintext copy is kept anywhere by default. (On a
+with no daemon (unless you turn on [fast chip reads](#fast-chip-reads-chip-helper)) and no
+plaintext cache of their own, and `fastsecrets run` hands values to a program without ever
+printing them. No plaintext copy is kept anywhere by default. (On a
 Mac, `FASTSECRETS_BACKEND=keychain` opts in to a login-keychain copy for other programs; see
 the security model.)
 
@@ -121,9 +122,11 @@ and enroll each machine (below).
   native Rust binary that decrypts the store itself, X25519, post-quantum hybrid and Secure
   Enclave keys included. It runs no `age` process, no plugin, no shell. A read that asks for
   five names costs one decrypt per scope file, the same as one name.
-- **No daemon, no plaintext cache on the read path.** `get` and `run` keep nothing resident
-  between calls and write no decrypted value to disk. Every call decrypts from the
-  ciphertext again, and with a Secure Enclave key every call uses the chip. The only thing
+- **No daemon unless you ask for one, no plaintext cache on the read path.** `get` and `run`
+  keep nothing resident between calls, unless you turn on
+  [fast chip reads](#fast-chip-reads-chip-helper), and they write no decrypted value to
+  disk. Every call decrypts from the ciphertext again, and with a Secure Enclave key every
+  call uses the chip. The only thing
   they cache is a names-only index (which scope holds which name, macOS only), so a warm
   read decrypts one scope instead of all. (The macOS keychain cache below is a separate,
   bash-side feature that the native `get` and `run` never read. `get --copy` and a `run`
@@ -284,6 +287,38 @@ Only with the opt-in `keychain` backend does the login keychain hold copies of t
 makes one (`init` does this for you). The Secure Enclave protects against the key being
 copied, not against a process on this Mac using it.
 
+## Fast chip reads (`chip-helper`)
+
+With a Secure Enclave key, every chip read starts a small helper program that loads the key
+and asks the chip. Fast chip reads, off by default, let that helper stay running for your
+user instead, so a read skips starting it. Turn it on and off in your own terminal: in an
+agent's shell `on` and `off` refuse with one line and change nothing.
+
+```bash
+# turn it on (needs a chip key on this Mac); prints what it costs
+fastsecrets chip-helper on
+# on or off, whether a helper is running and answers, why a read last went without it
+fastsecrets chip-helper status
+# turn it off: asks the helper to exit and removes its files
+fastsecrets chip-helper off
+```
+
+- **What runs:** one background process for your user. It starts with your next chip read,
+  answers only your own user on a socket in `run/` in the state folder, and exits after 10
+  minutes without a read. No login item, no launchd job.
+- **What it costs:** while it runs it keeps this Mac's chip key loaded. The key still cannot
+  leave the chip.
+- **What it changes:** speed only. It adds no protection (anything running as you can
+  already ask the chip to decrypt), and a read gives the same result with it on or off. When
+  anything about the helper is in doubt (a folder that fails its checks, a slow or wrong
+  answer, another user's helper), that read starts its own helper as before; `status` shows
+  why.
+- **Turning it off:** `off` removes the marker, stops the helper, and removes the socket and
+  the `run/` folder. A helper that cannot answer (a stopped process) exits on its own once it
+  runs again; `off` says so, and running `off` again later removes what is left. Running
+  `off` again also clears a file or a helper left by a read that was already under way when
+  you ran it.
+
 ## Commands
 
 ```
@@ -304,6 +339,7 @@ fastsecrets sync install|remove|status|run     run load every hour (LaunchAgent 
 fastsecrets verify [--offline]                 is this machine's copy sound and current?
 fastsecrets key [new [--file]]                 this machine's key
 fastsecrets recovery init|test                 an offline, passphrase-locked recovery key
+fastsecrets chip-helper on|off|status          fast chip reads: a helper that stays running (Mac)
 fastsecrets export FILE.xlsx|.csv [--logins]   everything in plain text (people only)
 fastsecrets log [NAME]                         access log, names only
 fastsecrets log seal|verify                    seal the access log into the store; check it
@@ -316,8 +352,8 @@ url, note). `--env-file FILE` adds the SPECs written in FILE as `VAR=fastsecrets
 (no logins); with it, a SPEC on the command line is optional. Exit codes: 0 success, 1 failure (missing, expired, refused), 2 usage error; `run`
 exits with the program's status (126 / 127 when it cannot be executed / is not found).
 
-`get` and `run` are answered by the binary. Every other command, `get --copy`, and a `run`
-with a website login are handed to the bash scripts in
+`get`, `run`, `key`, `recovery` and `chip-helper` are answered by the binary. Every other
+command, `get --copy`, and a `run` with a website login are handed to the bash scripts in
 `<prefix>/libexec/fastsecrets/`, found next to the binary itself and never on PATH.
 
 ## Environment variables
@@ -326,9 +362,9 @@ with a website login are handed to the bash scripts in
 |---|---|---|
 | `FASTSECRETS_DIR` | `~/.fastsecrets/store` | the store (a git repository) |
 | `FASTSECRETS_KEY` | `~/.fastsecrets/key.txt` | this machine's key |
-| `FASTSECRETS_STATE_DIR` | `~/.fastsecrets/state` | access log, sync log, index |
+| `FASTSECRETS_STATE_DIR` | `~/.fastsecrets/state` | access log, sync log, index; for fast chip reads, the marker `chip-helper.on` and the folder `run/` |
 | `FASTSECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
-| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt` and `set --no-run-only` refused; run-only secrets never printed) |
+| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt`, `set --no-run-only`, `chip-helper on` and `chip-helper off` refused; run-only secrets never printed) |
 | `FASTSECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
 | `FASTSECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
 | `FASTSECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
@@ -409,7 +445,7 @@ file, the passphrase and a copy of the store: `age -d -i fastsecrets-recovery-ke
   <a href="https://fastsecrets.abediaz.ai/#security">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/architecture-dark.webp">
-      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/architecture-light.webp" width="880" alt="Architecture of fastsecrets. A coding agent and a voice agent call fastsecrets run --mask, the native Rust reader, which has no daemon and no plaintext cache. It reads ciphertext from the scope files in a git repo, decrypts in-process with this machine's key (a software key file, mode 600, or a Secure Enclave key that stays in the chip) and hands values to your command in its environment, nothing printed. The bash tools for set, edit and init encrypt with age and commit. Dashed lines: git push and pull to a private git remote, and load with an hourly sync to other machines, each with its own key. Each scope is encrypted only to the keys in recipients/&lt;scope&gt;.txt.">
+      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/architecture-light.webp" width="880" alt="Architecture of fastsecrets. A coding agent and a voice agent call fastsecrets run --mask, the native Rust reader, which has no daemon (unless fast chip reads are turned on) and no plaintext cache. It reads ciphertext from the scope files in a git repo, decrypts in-process with this machine's key (a software key file, mode 600, or a Secure Enclave key that stays in the chip) and hands values to your command in its environment, nothing printed. The bash tools for set, edit and init encrypt with age and commit. Dashed lines: git push and pull to a private git remote, and load with an hourly sync to other machines, each with its own key. Each scope is encrypted only to the keys in recipients/&lt;scope&gt;.txt.">
     </picture>
   </a>
 </p>

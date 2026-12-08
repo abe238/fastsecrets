@@ -73,10 +73,22 @@ Nothing here is done yet. The repository is local and private until every box is
       `scripts/build-chip-helper.sh <dir>/chip/_fastsecrets-chip` and
       `scripts/build-chip-helper.sh <dir>/test/_fastsecrets-chip --test-keys`; then
       `FASTSECRETS_TEST_KEYS_HELPER=<dir>/test/_fastsecrets-chip cargo test --locked --test chip_decoys -- --ignored`;
-      `CARGO_TARGET_DIR=target/test-keys FASTSECRETS_TEST_KEYS_HELPER=<dir>/test/_fastsecrets-chip cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys`;
+      set B, with `CARGO_TARGET_DIR=target/test-keys FASTSECRETS_TEST_KEYS_HELPER=<dir>/test/_fastsecrets-chip`
+      on both commands, as `.github/workflows/ci.yml` runs them (the served tests one at a
+      time): `cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys`,
+      then `cargo test --locked --features insecure-test-keys-never-ship --test chip_served -- --test-threads=1`;
       and on Apple silicon, with the machine owner's say-so (it makes throwaway chip keys,
       held in memory only),
       `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once`.
+      That set C command now also runs `the_helper_that_stays_running`: one more throwaway
+      chip key, the real helper in serve mode (killed by the test), its state folder under
+      `/tmp/fsc.*`.
+      After set B and set C, no served test helper and no `/tmp/fsc.*` folder may be left:
+      `pgrep -fl '_fastsecrets-chip serve /tmp/fsc\.'` prints nothing and
+      `find /tmp -maxdepth 1 -name 'fsc.*'` prints nothing (CI's step `no helper or served test folder is left`
+      checks the same).
+      Match only that pattern, never any `_fastsecrets-chip serve`, which would also match
+      the owner's own helper.
       The release's Mac tarballs hold the chip build of the helper, never the test one
       (`scripts/package.sh` refuses a test build of either program). CI's `chip` job also
       packs the Mac tarballs as the release does and checks them with
