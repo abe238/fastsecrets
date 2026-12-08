@@ -1676,6 +1676,38 @@ program, started with a different argument. The spike's `daemon` is a working re
 for the socket loop only: it has no user check, no folder check, no idle exit and no
 version in its socket name.
 
+**As built in W4c (2026-12-08): where the code differs from the text above.** Each was
+reviewed; DESIGN.md section 10 is the contract for the built code.
+
+- Left alone, socket kept: besides a slow answer, also a refused connection while the lock
+  is held (a helper that is starting or busy), and a failure of the binary's own P-256 step
+  (not the helper's fault). The socket is removed for garbage, a failed check, another
+  user's helper, and a stale socket (refused, lock free).
+- A served answer that does not open the entry is not blamed on the helper at once: the
+  read goes the per-read way, and only when that opens the entry is the helper's socket
+  removed (`check failed`). When the per-read path does not open it either, the file is bad
+  and the helper is left alone.
+- The helper has an exit request (kind 8): it removes its own socket, answers, and exits.
+  `off` uses it.
+- `run/last-fallback` holds the last fallback reason word and its time, written under a
+  lock so two reads never mix their lines. A read never writes `folder`, and writes
+  `path too long` only into a `run` folder that is already there.
+- The lock file holds the helper's start time, for `status`.
+- The socket path fits when it is at most 103 bytes (macOS's `sun_path` with its final
+  zero). The helper makes its socket under umask 0177.
+- The idle clock counts reads only (a kind 4 request): a connection that asks for no read,
+  such as `status`'s probe, does not keep a helper alive.
+- `off`: when a helper still holds the lock after 2 seconds (a stopped helper), `off`
+  removes the marker, the socket and `last-fallback` but leaves the lock file and `run`, so
+  no second helper starts beside it, and says so; `off` again later removes the rest.
+  `off` also removes another version's socket, and its lock file when no helper holds it. A
+  lock path that is not a regular file is left with `run`, and `off` and `status` say so.
+- Said plainly: a read that checked the marker before `off` removed it can still write
+  `last-fallback` or start a helper after `off` returns. Running `off` again clears it.
+- Until T16 has measured the product, the "Why" lines say the numbers are measured before
+  release. A compile-time check fails any build whose version is not 0.x while the numbers
+  are missing, so 1.0.0 cannot ship without them.
+
 ## 6. Work order, builder rules and tests
 
 ### 6.1 Work order
