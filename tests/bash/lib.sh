@@ -18,7 +18,8 @@
 #     unless every trap is byte for byte as it was made.
 # The bash scripts are tested directly through a stand-in dispatcher ($FS) that does
 # what the fastsecrets binary does for a non-native command: exec the sibling script.
-# The binary's own hand-off is tested by `cargo test` (tests/frontdoor.rs).
+# `key` goes to a copy of the built binary, which answers it. The binary's own hand-off
+# is tested by `cargo test` (tests/frontdoor.rs).
 set -uo pipefail
 
 TESTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -105,15 +106,28 @@ chmod +x "$T/nope"/*
 export PATH="$T/nope:$PATH"
 case "$HOME" in "$T"/*) ;; *) echo "lib.sh: HOME is not inside the sandbox; refusing to run" >&2; exit 1 ;; esac
 
+# The built binary, for the commands it answers itself (`key`) and for helpers that call it
+# back. A copy in a prefix of its own whose version folder is empty, so no chip helper is
+# ever next to it: `key new` without --file finds none. The helpers get its path the way
+# the hand-off gives it (_FASTSECRETS_BIN); the stand-in below starts them directly, so it
+# sets the variable itself.
+FSBIN_SRC="${FASTSECRETS_TEST_BIN:-$TESTS/../../target/debug/fastsecrets}"
+[ -x "$FSBIN_SRC" ] || { echo "lib.sh: no built binary at $FSBIN_SRC; run cargo build first (or set FASTSECRETS_TEST_BIN)" >&2; exit 1; }
+mkdir -p "$T/prefix/bin" "$T/prefix/libexec/fastsecrets/$(cat "$BIN/VERSION")"
+cp "$FSBIN_SRC" "$T/prefix/bin/fastsecrets" || { echo "lib.sh: cannot copy $FSBIN_SRC" >&2; exit 1; }
+export _FASTSECRETS_BIN="$T/prefix/bin/fastsecrets"
+
 # The stand-in for the binary's hand-off (bash side only; see the header).
 mkdir -p "$T/fsbin"
 cat >"$T/fsbin/fastsecrets" <<EOF
 #!/bin/bash
 L="$BIN"
+export _FASTSECRETS_BIN="$_FASTSECRETS_BIN"
 c="\${1:-help}"; [ \$# -gt 0 ] && shift
 case "\$c" in
   help|-h|--help) exec "\$L/fastsecrets-help" "\$@" ;;
   version|-V|--version) echo "fastsecrets \$(cat "\$L/VERSION")"; exit 0 ;;
+  key) exec "\$_FASTSECRETS_BIN" key "\$@" ;;
 esac
 case "\$c" in delete|remove) c=rm ;; esac  # as src/handoff.rs canonical()
 case "\$c" in *[!a-z]*|'') echo "fastsecrets: no such command: \$c" >&2; exit 2 ;; esac

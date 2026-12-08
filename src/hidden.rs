@@ -44,8 +44,9 @@ fn usage(line: &str) -> i32 {
     2
 }
 
-/// The key file at `path`, as the reader reads it (same limit, same rules).
-fn load_key(op: &str, path: &Path) -> Result<keyfile::Key, i32> {
+/// The key file at `path`, as the reader reads it (same limit, same rules). Also `key`'s
+/// show, which is the same operation as `_pubkey`.
+pub(crate) fn load_key(op: &str, path: &Path) -> Result<keyfile::Key, i32> {
     let read = std::fs::File::open(path).and_then(|mut f| util::read_zeroized(&mut f, keyfile::MAX_KEY_FILE));
     let (bytes, over) = read.map_err(|_| fail(op, &format!("cannot read the key file {}", path.display())))?;
     let parsed = if over { Err("the key file is over 16 MiB".to_string()) } else { keyfile::parse(&bytes) };

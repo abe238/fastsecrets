@@ -17,12 +17,20 @@ use std::sync::atomic::Ordering;
 
 use crate::{CF_ENCODING_AT_EXEC, CF_ENCODING_VAR, SIGPIPE_IGNORED_AT_EXEC};
 
-/// The commands the bash side answers (`help` is the full command list).
+/// The commands the bash side answers (`help` is the full command list). `key` is not one:
+/// the binary answers it (src/key.rs).
 pub const COMMANDS: &[&str] = &[
-    "init", "set", "rm", "list", "edit", "purge", "login", "load", "sync", "verify", "key", "recovery", "export", "log",
+    "init", "set", "rm", "list", "edit", "purge", "login", "load", "sync", "verify", "recovery", "export", "log",
     "update",
     "help", "get", "run",
 ];
+
+/// Set on every helper start to the full path of this binary, always replacing what the
+/// caller had: a helper that needs a command the binary answers (`key`) runs
+/// `"$_FASTSECRETS_BIN" <command>` (`_fastsecrets_bin` in `_fastsecrets-lib`) and never
+/// looks for a program on PATH. `run` removes every `_FASTSECRETS_*` name from a
+/// command's environment, so it never reaches a user's command.
+pub const BIN_VAR: &str = "_FASTSECRETS_BIN";
 
 /// `delete` and `remove` are other names for `rm`: the same script, the same refusals.
 pub fn canonical(cmd: &[u8]) -> &[u8] {
@@ -90,9 +98,20 @@ pub fn exec(cmd: &[u8], args: &[OsString]) -> i32 {
             }
         }
     }
-    let mut cenv = Vec::new();
+    // The binary the helper may call back: the real file, as `versions_root` resolves it,
+    // so it is the binary of this version even when it was started through a link.
+    let Some(bin) = std::env::current_exe().and_then(std::fs::canonicalize).ok().and_then(|p| {
+        CString::new([BIN_VAR.as_bytes(), b"=", p.as_os_str().as_bytes()].concat()).ok()
+    }) else {
+        errln!("fastsecrets {name}: cannot find this executable's path");
+        return 1;
+    };
+    let mut cenv = vec![bin];
     for (k, v) in std::env::vars_os() {
         let kb = k.as_bytes();
+        if kb == BIN_VAR.as_bytes() {
+            continue;
+        }
         // macOS: CoreFoundation adds or rewrites this one in this process. The script
         // gets the caller's own entry, or none (as `run` does for its command).
         if cfg!(target_os = "macos") && [kb, b"="].concat() == CF_ENCODING_VAR {
@@ -142,7 +161,6 @@ pub const EMBEDDED: &[(&str, &[u8])] = embed!(
     "fastsecrets-get",
     "fastsecrets-help",
     "fastsecrets-init",
-    "fastsecrets-key",
     "fastsecrets-list",
     "fastsecrets-load",
     "fastsecrets-log",

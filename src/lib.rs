@@ -61,6 +61,7 @@ pub mod decrypt;
 pub mod handoff;
 mod hidden;
 pub mod index;
+mod key;
 pub mod keyfile;
 pub mod mask;
 pub mod p256tag;
@@ -605,12 +606,15 @@ pub fn run(args: Vec<OsString>) -> i32 {
             return 0;
         }
         Some(b"setup-libexec") => return handoff::setup_libexec(&args[2..]),
+        // A whole command inside the binary (D13): no key passes through a shell.
+        Some(b"key") => return key::main(&args[2..]),
         Some(b"help") => match args.get(2).map(|a| a.as_bytes()) {
             Some(b"get") => {
                 out!("{USAGE}");
                 return 0;
             }
             Some(b"run") => return runcmd::main(&[OsString::from("--help")]),
+            Some(b"key") => return key::main(&[OsString::from("--help")]),
             None => return top_help(),
             _ => return handoff::exec(b"help", &args[2..]),
         },
