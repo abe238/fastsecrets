@@ -426,7 +426,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   answer (stopped as a whole process) keeps its lock: `off` removes the marker, the socket and
   `last-fallback`, leaves the lock file and `run`, and says a helper is still running. Once continued,
   that helper exits within 10 seconds (its socket is gone), and `off` again removes the rest. Something
-  at the lock path that is not a regular file this user can read (a link, a folder) is no lock any
+  at the lock path that is not a regular file this user can read (a link, a folder) is no lock a new
   helper can take: `off` does not wait for it, leaves it and `run`, and says so; `status` says so too.
 - Limits, said plainly: a read process that checked the marker before `off` removed it can still, after
   `off` returns, write `last-fallback` or start a helper (which exits after 10 minutes without a read,

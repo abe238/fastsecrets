@@ -81,7 +81,8 @@ Nothing here is done yet. The repository is local and private until every box is
       held in memory only),
       `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once`.
       That set C command now also runs `the_helper_that_stays_running`: one more throwaway
-      chip key, the real helper in serve mode (killed by the test), its state folder under
+      chip key, the real helper in serve mode (killed by the test, then ended by
+      `chip-helper off` after `chip-helper status` says it answers), its state folder under
       `/tmp/fsc.*`.
       After set B and set C, no served test helper and no `/tmp/fsc.*` folder may be left:
       `pgrep -fl '_fastsecrets-chip serve /tmp/fsc\.'` prints nothing and

@@ -791,3 +791,30 @@ impl FakeListener {
         }
     }
 }
+
+/// Set C (T24): `chip-helper status` and `off` against the chip build of the helper, with
+/// the key the test already made (no further chip key). A read starts a helper; `status`
+/// says it answers (5 tries: a busy machine can make it slow to close); `off` ends it with
+/// the exit request and removes the marker, the socket, the lock file and `run`.
+pub fn status_and_off(b: &ChipBox, key: &str) {
+    b.turn_on();
+    b.get_ok(key);
+    assert!(b.wait_serving(), "no helper serves after a read");
+    let pid = b.helper_pids()[0];
+    let mut last = String::new();
+    let answered = (0..5).any(|_| {
+        let (o, _) = b.run(&["chip-helper", "status"], "");
+        assert_eq!(o.status.code(), Some(0), "status: {}", s(&o.stderr));
+        last = s(&o.stdout);
+        last.lines().any(|l| l == "It answers.")
+    });
+    assert!(answered, "status never said the chip build answers: {last}");
+    let (o, took) = b.run(&["chip-helper", "off"], "");
+    assert_eq!(o.status.code(), Some(0), "off: {}", s(&o.stderr));
+    assert_eq!(s(&o.stdout), "Fast chip reads are off: each chip read starts its own helper again.\n", "off took {took:?}");
+    assert!(wait_gone(pid, Duration::from_secs(2)), "the chip build outlived off by 2 seconds");
+    for p in [b.marker(), b.sock(), b.lock_file(), b.run_dir()] {
+        assert!(std::fs::symlink_metadata(&p).is_err(), "off left {}", p.display());
+    }
+    println!("chip-helper status and off with the chip build: it answered, off took {took:?} and ended it");
+}

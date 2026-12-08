@@ -82,9 +82,9 @@ fn chip_round_trip_failures_and_halves() {
 /// helper, one chip key for all of it: same bytes on and off (warm and cold, get, run,
 /// _decrypt), 20 first reads start one helper, 50 reads on a warm helper, signal 9, a
 /// removed socket (the real 10-second check), SIGTERM, `v="$(get)"`, the helper's
-/// environment and parent after `run`; and the chip build takes no test-only serve
-/// argument. The cases that need one (idle, slow, garbage, hang, the handle count, the fifth
-/// key) are set B's only (chip_served.rs). The code is shared with set B
+/// environment and parent after `run`; `chip-helper status` and `off` against it; and the
+/// chip build takes no test-only serve argument. The cases that need one (idle, slow,
+/// garbage, hang, the handle count, the fifth key) are set B's only (chip_served.rs). The code is shared with set B
 /// (chip_common/served.rs). Its state folder is a fresh short folder under /tmp.
 #[test]
 #[ignore = "makes one throwaway chip key: Apple silicon, macOS 26+, FASTSECRETS_TEST_CHIP_HELPER"]
@@ -106,6 +106,7 @@ fn the_helper_that_stays_running() {
     served::sigterm_removes_the_socket(&b, &key);
     served::command_substitution_returns(&b, &key);
     served::started_from_run(&b, &key, &helper);
+    served::status_and_off(&b, &key);
     b.end();
     assert_eq!(KEYS_MADE.load(Ordering::SeqCst) - before, 1, "this test makes exactly one chip key");
     report(before);
