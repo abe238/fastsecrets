@@ -34,10 +34,26 @@ fn stock_age() -> Option<PathBuf> {
     ["/opt/homebrew/bin/age", "/usr/local/bin/age", "/usr/bin/age"].iter().map(PathBuf::from).find(|p| p.is_file())
 }
 
+/// Every stock age to run the stock steps with: the installed one, and the one in
+/// FASTSECRETS_TEST_STOCK_BIN when it is set (so one run on a Mac covers 1.3.2 and 1.4.0;
+/// CI's test job covers each version in a leg of its own).
+fn stock_ages() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = stock_age().into_iter().collect();
+    if let Some(d) = std::env::var_os("FASTSECRETS_TEST_STOCK_BIN") {
+        let p = PathBuf::from(d).join("age");
+        assert!(p.is_file(), "FASTSECRETS_TEST_STOCK_BIN has no age");
+        v.push(p);
+    }
+    v
+}
+
 fn no_stock_age(test: &str) -> bool {
     if stock_age().is_some() {
         return false;
     }
+    // CI's test job installs stock age on every leg, so there a missing one is a broken job,
+    // never a skip that passes.
+    assert!(std::env::var_os("CI").is_none(), "{test}: stock age not found at an explicit path, in CI");
     println!("!!! {test}: stock age not found at an explicit path: THIS TEST DID NOT RUN !!!");
     true
 }
@@ -346,8 +362,9 @@ fn init_on_an_empty_store_then_test() {
 
 /// T8: two scopes with logins and a scope this machine cannot read, with --own-passphrase.
 /// Each scope it reads is re-encrypted by `edit --reencrypt` and opens with the recovery
-/// key; the other is named and left alone. Then `recovery test`, which fails on the scope
-/// the key is not in and names it.
+/// key; the other is named and left alone. Then the one-step stock command (plan 5.5 item
+/// 8) on an env file and a logins file, with each stock age there is, and `recovery test`,
+/// which fails on the scope the key is not in and names it.
 #[test]
 fn init_enrolls_every_scope_it_reads_and_names_the_others() {
     if no_stock_age("init_enrolls_every_scope_it_reads_and_names_the_others") {
@@ -390,6 +407,27 @@ fn init_enrolls_every_scope_it_reads_and_names_the_others() {
     assert!(std::fs::read(t.list("far")).unwrap() == far_list && std::fs::read(t.file("far.env.age")).unwrap() == far_file);
     assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
     assert_eq!(t.git(&["status", "--porcelain"]), "");
+
+    // The drill: nothing but the file, the passphrase and a copy of the store, with the
+    // command as the help shows it (`age -d -i FILE store/<scope>.env.age`), at a terminal.
+    for age in stock_ages() {
+        let v = Command::new(&age).arg("--version").output().unwrap();
+        let v = String::from_utf8_lossy(&v.stdout).trim().to_string();
+        for (f, want) in [("mac.env.age", "GAMMA=gamma-value-3"), ("all.env.age", "ALPHA=alpha-value-1"), ("all.logins.age", "site.example\tu\t")] {
+            let mut c = Command::new(&age);
+            c.arg("-d").arg("-i").arg(&file).arg(format!("store/{f}")).current_dir(t.dir()).env_clear().env("PATH", "/usr/bin:/bin");
+            let mut typed = false;
+            let (code, out) = on_pty(&mut c, LIMIT, |_, prompt| {
+                (prompt && !typed).then(|| {
+                    typed = true;
+                    OWN.as_bytes().to_vec()
+                })
+            });
+            // The plain text is checked, never printed.
+            assert!(code == 0 && String::from_utf8_lossy(&out).contains(want), "stock age {v}: {f} did not open");
+        }
+        println!("the one-step stock command ran with age {v}");
+    }
 
     let (code, out) = t.typed(&["recovery", "test", file.to_str().unwrap()], &[OWN]);
     assert_eq!(code, 1, "{}", last_lines(&out));
@@ -692,6 +730,38 @@ fn the_store_lock_excludes_bash_both_ways() {
         assert!(!t.dir().join("recovery.pub").exists());
         assert!(!opens_with(&t.file("all.env.age"), &text));
         assert!(std::fs::read(&file).unwrap() == bytes);
+    }
+}
+
+/// T7: `recovery test` on a recovery file that stock `age -p` locked (its own work factor,
+/// 18 today), with each stock age there is: the file format is age's, not ours alone.
+#[test]
+fn recovery_test_opens_a_file_stock_age_locked() {
+    if no_stock_age("recovery_test_opens_a_file_stock_age_locked") {
+        return;
+    }
+    let t = T::new("stock-p");
+    let (text, rk) = new_key();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.list("all"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me, &rk], "ALPHA=alpha-value-1\n")).unwrap();
+    let key_file = t.s.root.join("key-for-age.txt");
+    std::fs::write(&key_file, &text).unwrap();
+    for (i, age) in stock_ages().iter().enumerate() {
+        let v = Command::new(age).arg("--version").output().unwrap();
+        let v = String::from_utf8_lossy(&v.stdout).trim().to_string();
+        let locked = t.s.root.join(format!("stock-{i}.age"));
+        let mut c = Command::new(age);
+        c.arg("-p").arg("-o").arg(&locked).arg(&key_file).env_clear().env("PATH", "/usr/bin:/bin");
+        // age -p asks twice (the passphrase, then again to confirm): the same answer each time.
+        let (code, _) = on_pty(&mut c, LIMIT, |_, prompt| prompt.then(|| OWN.as_bytes().to_vec()));
+        assert_eq!(code, 0, "stock age {v} -p");
+        let (code, out) = t.typed(&["recovery", "test", locked.to_str().unwrap()], &[OWN]);
+        assert_eq!(code, 0, "{}", last_lines(&out));
+        for want in ["recovery.pub: records this key", "recipients/all.txt: holds this key", "all 1 store file(s) open with this key and passphrase"] {
+            assert!(out.contains(want), "stock age {v}: wanted {want:?} in: {}", last_lines(&out));
+        }
+        println!("recovery test opened a file locked by stock age {v}");
     }
 }
 
