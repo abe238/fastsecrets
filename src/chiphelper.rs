@@ -326,8 +326,9 @@ enum Probe {
     /// Held by a helper; the file, for its start time (`status` on a Mac).
     Held(#[cfg_attr(not(target_os = "macos"), allow(dead_code))] File),
     /// Something at the path that is not a lock a helper can take or this probe can open
-    /// (a link, a folder, a FIFO, a file it cannot read): no helper starts with it, since a
-    /// read's lock fails there too, and nothing removes it.
+    /// (a link, a folder, a FIFO, a file it cannot read): no new helper starts with it, since
+    /// a read's lock fails there too, and nothing removes it. (A helper that took it before it
+    /// was made unreadable still holds it.)
     NotALock,
 }
 
@@ -693,7 +694,7 @@ mod mac {
         let lock = run.join(chipserve::lock_name());
         let f = match probe_lock(&lock) {
             Probe::Missing | Probe::Free(_) => return vec!["No helper is running.".to_string()],
-            Probe::NotALock => return vec![format!("{}, so fast chip reads behave as off.", not_a_lock(&lock))],
+            Probe::NotALock => return vec![format!("{}, so no new helper can start.", not_a_lock(&lock))],
             Probe::Held(f) => f,
         };
         let mut b = Vec::new();

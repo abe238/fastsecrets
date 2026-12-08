@@ -1077,7 +1077,7 @@ fn chip_helper_with_a_lock_path_that_is_not_a_lock() {
     let o = chip_helper(&s, &["status"], None, &[]);
     let out = text(&o.stdout);
     assert_eq!(code(&o), 0, "{}", text(&o.stderr));
-    assert!(out.lines().any(|l| l == format!("{why}, so fast chip reads behave as off.")), "{out}");
+    assert!(out.lines().any(|l| l == format!("{why}, so no new helper can start.")), "{out}");
     assert!(!out.contains("helper is running"), "{out}");
     println!("chip-helper status, a lock path that is a folder:\n{out}");
     let t = std::time::Instant::now();
