@@ -3,16 +3,20 @@
 # same check CI runs on every push), write SHA256SUMS, create the GitHub Release, and
 # publish the Homebrew formula with its sha256 values filled in (scripts/render-formula.sh).
 # The release needs no secret: fastsecrets.rb is always attached to the release, and the
-# owner pushes it to abe238/homebrew-tap. The tap step runs only if the optional
-# HOMEBREW_TAP_TOKEN secret is set, and is skipped otherwise. The crates-io job then
-# publishes the crate with crates.io trusted publishing (OIDC, no stored token; crates.io
-# lists abe238/fastsecrets and release.yml as the trusted publisher). It skips a version
-# that is already on crates.io, so a hand `cargo publish` never collides.
+# owner pushes it to abe238/homebrew-tap. The tap job pushes that attached file itself only
+# if the optional HOMEBREW_TAP_TOKEN secret is set, and skips the push otherwise. The
+# crates-io job publishes the crate with crates.io trusted publishing (OIDC, no stored
+# token; crates.io lists abe238/fastsecrets and release.yml as the trusted publisher). It
+# skips a version that is already on crates.io, so a hand `cargo publish` never collides.
+# Both wait for the release job and not for each other: a failed tap update does not stop
+# crates.io, and the tap job is re-run on its own.
 #
-# For a plain tag, the preflight job runs before the GitHub release is created: crates.io
-# must hand out a publish token, and the tap token (when set) must reach the tap. A run of
-# the release test (plan T1, run C) showed why: the release was public and "latest" before
-# the tap step ran and failed. The release job does not run when preflight fails.
+# For a plain tag, the preflight job runs after the build and before the GitHub release is
+# created: crates.io must hand out a publish token, and the tap token (when set) must reach
+# the tap. A run of the release test (plan T1, run C) showed why: the release was public
+# and "latest" before the tap step ran and failed. The release job does not run when
+# preflight fails, and its first step fails when preflight ran in an earlier attempt of the
+# run (a re-run of the release job alone keeps preflight's old result).
 #
 # A tag with a "-" in it (v1.0.0-rc.1) is a release candidate. It becomes a GitHub
 # pre-release, which releases/latest never points at, so `fastsecrets update` and install.sh
@@ -99,12 +103,17 @@ jobs:
           path: dist/fastsecrets-${{ matrix.target }}.tar.gz
           if-no-files-found: error
 
-  # Plain tags only, before the GitHub release exists: can this run publish to crates.io,
-  # and can the tap token reach the tap? Writes nothing anywhere. Runs next to the build
-  # (it needs nothing from it); the release job waits for both. A scratch repository with
-  # no crates.io publishing rights fails here for a version not on crates.io yet, which fails
-  # safe: nothing is published. (A version already on crates.io skips the token request.)
+  # Plain tags only, after the build and before the GitHub release exists: can this run
+  # publish to crates.io, and can the tap token reach the tap? It gets a crates.io publish
+  # token and revokes it, unused; it publishes nothing and writes nothing to GitHub or the
+  # tap. It needs nothing from the build but waits for it, so that "Re-run failed jobs"
+  # after a failed build leg runs it again (GitHub re-runs the jobs that depend on a re-run
+  # job). Its output `attempt` is the run attempt it ran in, so the release job can refuse
+  # a preflight result from an earlier attempt. A scratch repository with no crates.io
+  # publishing rights fails here for a version not on crates.io yet, which fails safe:
+  # nothing is published. (A version already on crates.io skips the token request.)
   preflight:
+    needs: build
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     permissions:
@@ -114,7 +123,13 @@ jobs:
     # tap step's own env, out of the crates.io action's environment.
     env:
       HAVE_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+    outputs:
+      attempt: ${{ steps.attempt.outputs.attempt }}
     steps:
+      # Read by the release job's first step.
+      - name: The run attempt this preflight runs in
+        id: attempt
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       # The same skip as the crates-io job: a version already there is not published again,
       # so a publish token is not needed for it and its absence is no failure.
       - name: Is this version already on crates.io (published by hand)?
@@ -145,7 +160,7 @@ jobs:
       # shows both faults.
       - name: No tap token
         if: ${{ !cancelled() && env.HAVE_TAP_TOKEN != 'true' }}
-        run: echo "HOMEBREW_TAP_TOKEN is not set; the tap step will skip and the owner pushes fastsecrets.rb by hand"
+        run: echo "HOMEBREW_TAP_TOKEN is not set; the tap job will skip the push and the owner pushes fastsecrets.rb by hand"
       # Reads only. What it shows: the token is accepted (run C's failure was a 401 here),
       # the tap is visible to it, the formula path answers 200 or 404 as the tap step's
       # first call needs, and the owner of the token has push rights on the tap
@@ -156,7 +171,7 @@ jobs:
       # reports a fine-grained token's grants was found in GitHub's documentation
       # (2026-12-07), and `permissions` in the repository answer may describe the user's
       # role rather than the token's grant. So a
-      # fine-grained token with read access only passes here and fails at the tap step,
+      # fine-grained token with read access only passes here and fails in the tap job,
       # after the release exists. Only a write could show that, and this check writes nothing.
       - name: The tap token reaches the tap (reads only)
         if: ${{ !cancelled() && env.HAVE_TAP_TOKEN == 'true' }}
@@ -201,16 +216,27 @@ jobs:
   # skipped because the tag is a candidate. Written out, because a job whose `needs` holds
   # a skipped job is skipped by default (the implicit success()). !cancelled() in place of
   # always(): a cancelled run creates no release. Any other preflight result (failure,
-  # cancelled, or skipped for a plain tag, which cannot happen) means no release.
+  # cancelled, or skipped for a plain tag, which happens only when the build did not
+  # succeed) means no release.
   release:
     needs: [build, preflight]
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.result == 'success' || (needs.preflight.result == 'skipped' && contains(github.ref_name, '-'))) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    env:
-      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
+      # A re-run of this job alone, or "Re-run failed jobs" when this job was the one that
+      # failed, does not run preflight again: `needs` keeps its result from the earlier
+      # attempt, up to 30 days old, and the tap token or the crates.io setup may have changed
+      # since. So a plain tag goes on only with a preflight from this attempt. It fails the job
+      # rather than adding to the job's `if:`, because a skipped release job leaves the run
+      # green with no release. A candidate has no preflight, so this step skips for it.
+      - name: Preflight ran in this attempt of the run
+        if: needs.preflight.result == 'success'
+        env:
+          PREFLIGHT_ATTEMPT: ${{ needs.preflight.outputs.attempt }}
+        run: |
+          [ "$PREFLIGHT_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "preflight ran in attempt ${PREFLIGHT_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT): use \"Re-run all jobs\" (or \"Re-run failed jobs\" after a build or preflight failure)"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -233,14 +259,38 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag $CANDIDATE_FLAGS --title "$GITHUB_REF_NAME" --generate-notes \
             dist/fastsecrets-*.tar.gz dist/SHA256SUMS dist/fastsecrets.rb install.sh
+
+  # Plain tags only, after the release job succeeded; crates-io does not wait for it. A job
+  # of its own, so a failed tap update fails only this job: crates-io still runs, and
+  # "Re-run failed jobs" runs this job again without `gh release create`, which fails on a
+  # release that exists. It pushes the fastsecrets.rb attached to the release, so a re-run
+  # pushes what was released. The tap token is only in the env of the step that writes the
+  # tap; the job level holds only whether it is set, as "true" or "false".
+  tap:
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      HAVE_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+    steps:
+      - name: No tap token
+        if: env.HAVE_TAP_TOKEN != 'true'
+        run: echo "HOMEBREW_TAP_TOKEN is not set; the tap is skipped and the owner pushes fastsecrets.rb by hand"
+      - name: The formula attached to the release
+        if: env.HAVE_TAP_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern fastsecrets.rb --dir "$RUNNER_TEMP/formula"
       - name: Update the Homebrew tap (through the contents API, no git identity needed)
-        if: env.TAP_TOKEN != '' && !contains(github.ref_name, '-')
+        if: env.HAVE_TAP_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           path=repos/abe238/homebrew-tap/contents/Formula/fastsecrets.rb
           sha="$(gh api "$path" --jq .sha 2>/dev/null || true)"
-          set -- -X PUT "$path" -f message="fastsecrets ${GITHUB_REF_NAME#v}" -f content="$(base64 -w0 dist/fastsecrets.rb)"
+          set -- -X PUT "$path" -f message="fastsecrets ${GITHUB_REF_NAME#v}" -f content="$(base64 -w0 "$RUNNER_TEMP/formula/fastsecrets.rb")"
           if [ -n "$sha" ]; then set -- "$@" -f sha="$sha"; fi
           gh api "$@" --jq .commit.sha
 

@@ -48,7 +48,7 @@ Nothing here is done yet. The repository is local and private until every box is
       `libexec/fastsecrets/*` (the binary embeds them for `setup-libexec`).
 - [ ] **Homebrew tap**: create `github.com/abe238/homebrew-tap` with a `Formula/` folder;
       after the release, the owner session pushes the attached `fastsecrets.rb` to it. No
-      token secret is needed (the optional `HOMEBREW_TAP_TOKEN` step is skipped when absent).
+      token secret is needed (without the optional `HOMEBREW_TAP_TOKEN`, the `tap` job skips the push).
 - [ ] First public release is 0.4.0 (decided); confirm `Cargo.toml` and `libexec/fastsecrets/VERSION` say so.
 
 ## Every release
@@ -81,6 +81,11 @@ Nothing here is done yet. The repository is local and private until every box is
       (the tool: `tests/chip-prompt-key/main.swift`, test only, never packaged). A line
       starting `CANNOT PROVE HERE:` is a failure, never a pass.
 - [ ] gitleaks on tree and history, as above.
+- [ ] **crates.io trusted publisher** in place for this repository and `release.yml` (it
+      published 0.6.0 on 2026-12-06, the run of tag `v0.6.0`). Since the `preflight` job
+      was added (W1b), if it is missing or changed, a plain tag for a version not on
+      crates.io yet makes no release: preflight fails (in the scratch repository: status
+      400, "No Trusted Publishing config found") and the release job does not run.
 - [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
       four targets (the Mac ones with the chip helper), checks each tarball with
       `scripts/check-package.sh` (`_chip` must answer `yes` on `macos-26` and
@@ -89,11 +94,18 @@ Nothing here is done yet. The repository is local and private until every box is
       crates.io must hand out a publish token (not used, revoked at the end of the job),
       and the tap token, when set, must reach the tap. The release job does not run when
       it fails. What the tap check does not show: for a fine-grained token, that it was
-      granted Contents write on the tap; such a token can pass the check and still fail at
-      the tap step, after the release exists. **Never run before 1.0.0**: a plain tag whose
+      granted Contents write on the tap; such a token can pass the check and still fail in
+      the `tap` job, after the release exists. **Never run before 1.0.0**: a plain tag whose
       preflight passes and whose release is then created. The scratch repository has no
       crates.io publishing rights, so there preflight fails for a version not on crates.io
       yet (which publishes nothing); a version already on crates.io skips the token request.
+- [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs", or
+      "Re-run failed jobs" after a failed build leg or a failed preflight (preflight waits
+      for the build, so it runs again too). Re-running the `release` job alone (or "Re-run
+      failed jobs" when `release` was the job that failed) stops at its first step on
+      purpose: preflight's result would be from an earlier attempt. After the release
+      exists, a failed `tap` job is re-run on its own (it pushes the `fastsecrets.rb`
+      attached to the release); `crates-io` does not wait for it.
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
       as a GitHub pre-release and skips the preflight job, the Homebrew tap and crates.io,
