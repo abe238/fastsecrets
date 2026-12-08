@@ -202,13 +202,16 @@ impl T {
     }
 
     fn origin_head(&self) -> String {
-        let o = Command::new(real_git())
-            .arg("-C")
-            .arg(self.s.root.join("origin.git"))
-            .args(["rev-parse", "main"])
-            .env_clear()
-            .output()
-            .unwrap();
+        self.origin_file_or_rev(&["rev-parse", "main"])
+    }
+
+    /// A file as the origin's main holds it ("" when it does not).
+    fn origin_file(&self, path: &str) -> String {
+        self.origin_file_or_rev(&["show", &format!("main:{path}")])
+    }
+
+    fn origin_file_or_rev(&self, args: &[&str]) -> String {
+        let o = Command::new(real_git()).arg("-C").arg(self.s.root.join("origin.git")).args(args).env_clear().output().unwrap();
         String::from_utf8_lossy(&o.stdout).trim().to_string()
     }
 
@@ -527,15 +530,16 @@ fn a_repeated_run_follows_the_table() {
         assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
     }
     // FILE there, recovery.pub the same key: `all` is listed but its file does not open,
-    // `mac` is done.
+    // `mac` is done. recovery.pub is written after the commit, so it is on this machine
+    // only (an earlier run killed after writing it): it is committed and pushed too.
     {
         let t = T::new("finish");
-        std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
         std::fs::write(t.list("all"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
         std::fs::write(t.list("mac"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
         std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me], "ALPHA=alpha-value-1\n")).unwrap();
         std::fs::write(t.file("mac.env.age"), encrypt_to(&[&t.me, &rk], "GAMMA=gamma-value-3\n")).unwrap();
         t.publish();
+        std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
         let mac = std::fs::read(t.file("mac.env.age")).unwrap();
         let file = t.s.root.join("rk.age");
         prefab(&file, &text, PREFAB);
@@ -543,6 +547,7 @@ fn a_repeated_run_follows_the_table() {
         assert_eq!(code, 0, "{}", last_lines(&out));
         for want in [
             "recovery.pub already records this key",
+            "committed recovery.pub (pushed)",
             "scope all: re-encrypting it",
             "scope mac: already opens with the recovery key",
             "enrolled in: all mac",
@@ -552,7 +557,9 @@ fn a_repeated_run_follows_the_table() {
         assert!(opens_with(&t.file("all.env.age"), &text));
         assert!(std::fs::read(t.file("mac.env.age")).unwrap() == mac, "a scope that was done was rewritten");
         assert_eq!(std::fs::read_to_string(t.list("all")).unwrap().matches(&rk).count(), 1);
+        assert_eq!(t.git(&["status", "--porcelain"]), "");
         assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+        assert!(t.origin_file("recovery.pub") == rk, "the origin does not hold recovery.pub");
     }
     // FILE there, recovery.pub another key; and a 0.x file.
     {
@@ -617,6 +624,67 @@ fn init_with_no_out_uses_its_own_default() {
     assert_eq!(std::fs::read_to_string(t.dir().join("recovery.pub")).unwrap(), format!("{rk}\n"));
     assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
     assert_eq!(t.git(&["status", "--porcelain"]), "");
+}
+
+/// A run that finishes an earlier one which committed recovery.pub and stopped before its
+/// push (every scope already holds the key): the commit reaches the origin and the run
+/// exits 0. When that push fails, the run says the work is committed on this machine and
+/// not pushed, exits 1, and keeps the commit: it holds finished work.
+#[test]
+fn a_resumed_run_pushes_what_an_earlier_run_committed() {
+    let (text, rk) = new_key();
+    let setup = |tag: &str| {
+        let t = T::new(tag);
+        std::fs::write(t.list("all"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
+        t.publish();
+        std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+        t.git(&["add", "recovery.pub"]);
+        t.git(&["commit", "-q", "-m", "fastsecrets recovery init: record the recovery key"]);
+        let file = t.s.root.join("rk.age");
+        prefab(&file, &text, PREFAB);
+        (t, file)
+    };
+    {
+        let (t, file) = setup("unpushed");
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+        assert_eq!(code, 0, "{}", last_lines(&out));
+        for want in ["recovery.pub already records this key", "enrolled in: all", "pushed the commits this machine had not pushed"] {
+            assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+        }
+        assert_eq!(t.git(&["status", "--porcelain"]), "");
+        assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+        assert!(t.origin_file("recovery.pub") == rk, "the origin does not hold recovery.pub");
+    }
+    {
+        let (t, file) = setup("unpushable");
+        exec_file(&t.s.root.join("origin.git/hooks/pre-receive"), "#!/bin/sh\necho 'test hook: refused' >&2\nexit 1\n");
+        let (head, origin) = (t.git(&["rev-parse", "HEAD"]), t.origin_head());
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+        assert_eq!(code, 1, "{}", last_lines(&out));
+        assert!(out.contains("the work is committed on this machine and not pushed"), "{}", last_lines(&out));
+        assert!(!out.contains("move it off these machines"), "{}", last_lines(&out));
+        assert_eq!(t.git(&["rev-parse", "HEAD"]), head, "the commit was undone");
+        assert_eq!(t.origin_head(), origin);
+        assert_eq!(t.git(&["status", "--porcelain"]), "");
+    }
+    // The list holds the key in the working tree only (an earlier run killed between its
+    // write and its commit): named, exit 1, nothing changed.
+    {
+        let t = T::new("uncommitted");
+        std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+        std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+        t.publish();
+        let list = format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me);
+        std::fs::write(t.list("all"), &list).unwrap();
+        let file = t.s.root.join("rk.age");
+        prefab(&file, &text, PREFAB);
+        let head = t.git(&["rev-parse", "HEAD"]);
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+        assert_eq!(code, 1, "{}", last_lines(&out));
+        assert!(out.contains("these hold work that is not committed: recipients/all.txt"), "{}", last_lines(&out));
+        assert_eq!(t.git(&["rev-parse", "HEAD"]), head);
+        assert!(std::fs::read_to_string(t.list("all")).unwrap() == list, "the list was changed");
+    }
 }
 
 /// A push that fails in step 4 (the remote's hook says no) undoes the commit and

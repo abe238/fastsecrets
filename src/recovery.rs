@@ -72,6 +72,9 @@ exit status:
 const INIT: &str = "fastsecrets recovery init";
 const TEST: &str = "fastsecrets recovery test";
 
+/// The subject of the commit that records the recovery key.
+const RECORD: &str = "fastsecrets recovery init: record the recovery key";
+
 /// The line above the recovery key in a recipients list. The bash side tells the recovery
 /// key from a machine by it (`login`, `verify`) until W5, so it stays exactly this.
 const COMMENT: &str = "# recovery (offline key in a passphrase-locked file; see README)";
@@ -340,6 +343,8 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
 
     // Step 5: every scope this machine reads.
     let (done, failed) = enroll(&plan, &git, &rkey, &lock);
+    // Before an exit 0, still under the lock: what counts as done is committed and pushed.
+    let unpublished = if failed.is_empty() { published(&plan, &git, &done).err() } else { None };
     drop(lock);
 
     // Step 6: the report.
@@ -347,6 +352,9 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
     audit::access(&cfg.state_dir, b"recovery-init", &[mine.join(" ").into_bytes()]);
     if !done.is_empty() {
         errln!("{INIT}: enrolled in: {}", done.join(" "));
+    }
+    for l in unpublished.iter().flatten() {
+        errln!("{INIT}: {l}");
     }
     if !failed.is_empty() {
         errln!("{INIT}: the recovery key was added but these scopes were NOT re-encrypted: {}", failed.join(" "));
@@ -362,7 +370,7 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
         );
     }
     errln!("{INIT}: the locked key is at {}", file.display());
-    if failed.is_empty() {
+    if failed.is_empty() && unpublished.is_none() {
         errln!("{INIT}: move it off these machines (a password manager, a USB stick).");
         errln!("{INIT}: then check it from where it lives: fastsecrets recovery test FILE");
         0
@@ -621,7 +629,26 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
         Recorded::None => {}
         Recorded::Key(k) if k == rkey.recipient() => {
             errln!("{INIT}: recovery.pub already records this key");
-            return Ok(());
+            // An earlier run may have stopped after writing it and before its commit: then
+            // it is on this machine only, and is committed by itself here, as a fresh
+            // record is. (A commit not pushed yet is pushed at the end of the run.)
+            if !plan.repo || git.output(&["status", "--porcelain", "--", "recovery.pub"]).is_some_and(|o| o.is_empty()) {
+                return Ok(());
+            }
+            if interrupted() {
+                return Err(stop(&["stopped by a signal; recovery.pub is not committed".into(), keep_line(file)]));
+            }
+            signals(Signals::Ignore);
+            // It was there before this run, so an undo leaves it as it is.
+            let res = publish(plan, git, RECORD, &["recovery.pub"], || Ok(()), || {});
+            signals(Signals::Note);
+            return match res {
+                Ok(how) => {
+                    errln!("{INIT}: committed recovery.pub ({how})");
+                    Ok(())
+                }
+                Err(why) => Err(stop(&[why, keep_line(file)])),
+            };
         }
         Recorded::Key(_) => {
             let file_line = if made_here {
@@ -647,7 +674,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
     // From here until the change is published or undone, signals wait, as in
     // fastsecrets-edit: git inherits the ignored signals and finishes.
     signals(Signals::Ignore);
-    let res = publish(plan, git, "fastsecrets recovery init: record the recovery key", &["recovery.pub"], || {
+    let res = publish(plan, git, RECORD, &["recovery.pub"], || {
         pq::write_file(&rp, format!("{}\n", rkey.recipient()).as_bytes())
             .map_err(|e| format!("cannot write {}: {}", rp.display(), e.kind()))
     }, || {
@@ -835,6 +862,61 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
         }
     }
     (done, failed)
+}
+
+/// Before an exit 0, on a store that is a git repository: recovery.pub and the list and
+/// store files of every scope counted as done are committed and, with a remote, pushed. A
+/// run that finishes an earlier one judges its scopes by the files here, and the earlier
+/// run may have stopped (killed, a crash, a power cut, an undo that stopped at COMMITTED
+/// LOCALLY) after a write or a commit and before its push: then that work is on this
+/// machine only. Commits are never undone here: they hold finished work. The lines of
+/// what is not published, if anything.
+fn published(plan: &Plan, git: &Git, done: &[String]) -> Result<(), Vec<String>> {
+    if !plan.repo {
+        return Ok(());
+    }
+    let store = git.0;
+    let mut paths = vec!["recovery.pub".to_string()];
+    for s in plan.scopes.iter().filter(|s| done.contains(&s.name)) {
+        paths.push(format!("recipients/{}.txt", s.name));
+        paths.extend(s.files.iter().filter_map(|f| f.strip_prefix(store).ok()).map(|f| f.display().to_string()));
+    }
+    let mut status = vec!["status", "--porcelain", "--"];
+    status.extend(paths.iter().map(String::as_str));
+    let changed = match git.output(&status) {
+        // Each line is "XY path"; the paths are scope names and fixed names, never quoted.
+        Some(o) => String::from_utf8_lossy(&o).lines().map(|l| l.get(3..).unwrap_or(l).to_string()).collect::<Vec<_>>(),
+        None => vec!["(git status failed)".to_string()],
+    };
+    if !changed.is_empty() {
+        return Err(vec![
+            format!("these hold work that is not committed: {}", changed.join(" ")),
+            format!("commit and push them (git -C {} status), then run this again with --out {}", store.display(), plan.file.display()),
+        ]);
+    }
+    if !plan.origin || git.output(&["rev-list", "--count", "@{upstream}..HEAD"]).is_some_and(|o| o.trim_ascii() == b"0") {
+        return Ok(());
+    }
+    // Ahead of the remote, or git cannot tell: pull and push, as `publish` does, with
+    // signals waiting, so git finishes.
+    signals(Signals::Ignore);
+    let pushed = git.loud(&["pull", "--rebase", "--autostash", "--quiet"])
+        && git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty())
+        && git.loud(&["push", "--quiet"]);
+    if !pushed {
+        // Back to where the branch was, its commits kept: never a checkout left mid-rebase.
+        git.quiet(&["rebase", "--abort"]);
+    }
+    signals(Signals::Note);
+    if !pushed {
+        return Err(vec![format!(
+            "the work is committed on this machine and not pushed (git -C {} status); to finish, run this again with --out {}",
+            store.display(),
+            plan.file.display()
+        )]);
+    }
+    errln!("{INIT}: pushed the commits this machine had not pushed");
+    Ok(())
 }
 
 /// Adds the comment line and the key to a recipients list (a newline first if its last
