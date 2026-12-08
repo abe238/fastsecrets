@@ -438,6 +438,12 @@ fn init_enrolls_every_scope_it_reads_and_names_the_others() {
     assert!(std::fs::read(t.list("far")).unwrap() == far_list && std::fs::read(t.file("far.env.age")).unwrap() == far_file);
     assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
     assert_eq!(t.git(&["status", "--porcelain"]), "");
+    // This machine still reads a value of each scope it reads (0.6.0's guard), through the
+    // sandbox: compared, never printed.
+    for (scope, name, want) in [("all", "ALPHA", "alpha-value-1"), ("mac", "GAMMA", "gamma-value-3")] {
+        let o = t.cmd(&["get", name]).output().unwrap();
+        assert!(o.status.success() && o.stdout == want.as_bytes(), "scope {scope}: this machine no longer reads {name} back");
+    }
 
     // The drill: nothing but the file, the passphrase and a copy of the store, with the
     // command as the help shows it (`age -d -i FILE store/<scope>.env.age`), at a terminal.
