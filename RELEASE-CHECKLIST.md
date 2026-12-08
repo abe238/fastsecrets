@@ -112,43 +112,59 @@ Nothing here is done yet. The repository is local and private until every box is
       four targets (the Mac ones with the chip helper), checks each tarball with
       `scripts/check-package.sh` (`_chip` must answer `yes` on `macos-26` and
       `no: no Secure Enclave` on `macos-26-intel`), writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
-- [ ] For a plain tag the `preflight` job runs before the GitHub release is created: the
-      crate must pass `cargo publish --dry-run --locked` (packs and builds it, uploads
-      nothing, asks for no token; skipped, like the token request, for a version already
-      on crates.io; not run yet in the workflow), then crates.io must hand out a publish
-      token (asked for after the dry run, so none exists while cargo builds; not used,
-      revoked at the end of the job), and the tap token, when set, must reach the tap. The
-      release job does not run when it fails. What the tap check does not show: for a
-      fine-grained token, that it was granted Contents write on the tap; such a token can
-      pass the check and still fail in the `tap` job, after the release exists.
+- [ ] **A plain tag on an older line** (a 0.5.x tag after 0.6.0 is out): do not use this
+      workflow for one until this is handled. `gh release create` runs here without
+      `--latest`, and such a release became the repository's latest release (the scratch
+      repository showed it on 2026-12-08 UTC: 0.5.0, made after 0.6.0, took "latest").
+      `releases/latest`, which `install.sh` and `fastsecrets update` read, then points at
+      the older version, and the `tap` job's check passes, so the tap gets the older
+      formula too.
+- [ ] For a plain tag, two jobs run before the GitHub release is created. First `dry-run`:
+      the crate must pass `cargo publish --dry-run --locked` (packs and builds it, uploads
+      nothing, asks for no token). It is a job of its own, with no secret and no crates.io
+      token permission (`id-token`), because the dry run runs the build code of every
+      dependency; it is skipped for a version already on crates.io (not run yet in its
+      successful form: the scratch repository's crate is marked `publish = false`, so
+      there it stops at once, which is a failure, not a pass). Then `preflight`: crates.io
+      must hand out a publish token (not used, revoked at the end of the job; not asked
+      for when the version is already on crates.io), and the tap token, when set, must
+      reach the tap. The release job does not run when either fails; a failed dry run
+      also skips preflight, so that run shows none of preflight's checks. What the tap
+      check does not show: for a fine-grained token, that it was granted Contents write on
+      the tap; such a token can pass the check and still fail in the `tap` job, after the
+      release exists.
       **Never run before 1.0.0**: a preflight that
       passes by getting a crates.io token and reading the tap with a real token, then the tap
       write and the crates.io publish. The scratch repository has no crates.io publishing
-      rights, so there preflight fails for a version not on crates.io yet (which publishes
-      nothing). A plain tag whose preflight passed and whose release was then made did run
-      there (2026-12-08 UTC), for a version already on crates.io (no token asked for) and
-      with no tap token.
+      rights and its crate is marked `publish = false`, so there, for a version not on
+      crates.io yet, the dry run fails and preflight is skipped (which publishes nothing).
+      A plain tag whose preflight passed and whose release was then made did run there
+      (2026-12-08 UTC, before the `dry-run` job existed), for a version already on
+      crates.io (no token asked for) and with no tap token.
 - [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs"
       (not run yet), or "Re-run failed jobs" after a failed build leg (run in the scratch
-      repository), a failed `dry-run` (not run yet) or a failed preflight (not run yet);
-      `dry-run` waits for the build and preflight for both, so they run again too.
-      Re-running the `release` job alone (or "Re-run failed jobs" when `release` was the
-      job that failed) stops at its first step on purpose: preflight's result would be
-      from an earlier attempt.
+      repository before the `dry-run` job existed; not run yet with it), a failed
+      `dry-run` (not run yet) or a failed preflight (not run yet); `dry-run` waits for the
+      build and preflight for both, so they run again too. Re-running the `release` job
+      alone (or "Re-run failed jobs" when `release` was the job that failed) stops at its
+      first step on purpose: preflight's result would be from an earlier attempt.
 - [ ] **Once the GitHub release exists**, never "Re-run all jobs" and never re-run the
-      build, `preflight` or `release` job: the release job then fails at
-      `gh release create` (the release exists), and that run's `tap` and `crates-io` jobs,
-      which need a release job that succeeded, are left behind, so recovery is by hand
-      (read from the workflow and GitHub's documentation, not run). Re-run only a failed
-      `tap` or `crates-io` job, on its own; neither waits for the other. The `tap` job
-      pushes the `fastsecrets.rb` attached to the release, and stops before it writes when
-      its tag is no longer the latest release. A re-run of the `tap` job on its own
-      (not run yet); a re-run of the `crates-io` job on its own (not run yet).
+      build, `dry-run`, `preflight` or `release` job. "Re-run all jobs", or a re-run of the
+      build, `dry-run` or `preflight` job (GitHub re-runs the jobs that depend on it too),
+      reaches the release job, which then fails at `gh release create` (the release
+      exists); a re-run of the `release` job alone fails at its first step (preflight ran
+      in an earlier attempt). Either way that run's `tap` and `crates-io` jobs, which need
+      a release job that succeeded, are left behind, so recovery is by hand (read from the
+      workflow and GitHub's documentation, not run). Re-run only a failed `tap` or
+      `crates-io` job, on its own; neither waits for the other. The `tap` job pushes the
+      `fastsecrets.rb` attached to the release, and stops before it writes when its tag is
+      no longer the latest release. A re-run of the `tap` job on its own (not run yet); a
+      re-run of the `crates-io` job on its own (not run yet).
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
-      as a GitHub pre-release and skips the preflight job, the Homebrew tap and crates.io,
-      so a candidate exercises neither the tap nor crates.io: their first real use is the
-      plain tag. `releases/latest`
+      as a GitHub pre-release and skips the `dry-run` and `preflight` jobs, the Homebrew
+      tap and crates.io, so a candidate exercises neither the tap nor crates.io: their
+      first real use is the plain tag. `releases/latest`
       never points at a pre-release, so `fastsecrets update` and `install.sh` on machines in
       use do not pick it up; install one on purpose with `install.sh --version vX.Y.Z-rc.N`.
       After a candidate's run, check: `gh release view vX.Y.Z-rc.N --json isPrerelease` says
@@ -165,6 +181,6 @@ Nothing here is done yet. The repository is local and private until every box is
       and `fastsecrets _chip` (`yes` on Apple silicon with macOS 26 or later). Whether
       Homebrew leaves the helper's ad hoc signature valid has never been checked.
 - [ ] crates.io: the release workflow's `crates-io` job publishes through trusted
-      publishing (no token) and skips a version that is already there (`preflight` skips
-      its dry run and its token check for such a version too). Check that the
+      publishing (no token) and skips a version that is already there (`dry-run` skips its
+      dry run, and `preflight` its token check, for such a version too). Check that the
       version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`.
