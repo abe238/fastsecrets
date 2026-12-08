@@ -161,6 +161,64 @@ fn key_new_writes_nothing_when_the_self_test_fails() {
     assert!(!b.root.join("keys").exists(), "a folder was made for a key that was not written");
 }
 
+/// Bare `init` with no key: `key new` makes a chip key (the test-keys helper stands in for
+/// the chip), and the recipients list gets that key's post-quantum recipient, never the
+/// classic `# public key:` line written above it. The bash `_pubkey` asks the binary.
+#[test]
+fn bare_init_records_the_post_quantum_recipient_of_a_chip_key() {
+    use std::os::unix::fs::PermissionsExt;
+    let helper = helper_from(VAR);
+    let b = ChipBox::new("init");
+    b.install(Helper::Good(&helper));
+    // The bash helpers next to the binary, as an install puts them.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
+    for e in std::fs::read_dir(&src).unwrap() {
+        let e = e.unwrap();
+        std::fs::copy(e.path(), b.libexec().join(e.file_name())).unwrap();
+    }
+    // init checks that age is on PATH and never runs it here: a stand-in that fails if run,
+    // so the test does not depend on an installed age. git needs an identity to commit.
+    let tools = b.root.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    std::fs::write(tools.join("age"), "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(tools.join("age"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        b.root.join("home/.gitconfig"),
+        "[user]\n\tname = fastsecrets test\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n",
+    )
+    .unwrap();
+    let store = b.root.join("home/.fastsecrets/store");
+    let key_path = b.root.join("home/.fastsecrets/key.txt");
+    let o = std::process::Command::new(b.root.join("bin/fastsecrets"))
+        .arg("init")
+        .env_clear()
+        .env("HOME", b.root.join("home"))
+        .env("FASTSECRETS_DIR", &store)
+        .env("FASTSECRETS_KEY", &key_path)
+        .env("FASTSECRETS_STATE_DIR", b.state())
+        .env("PATH", format!("{}:/usr/bin:/bin", tools.display()))
+        .current_dir(&b.root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let (out, err) = (s(&o.stdout), s(&o.stderr));
+    for t in [&out, &err] {
+        assert!(!t.contains("SECRET-KEY") && !t.contains("AGE-PLUGIN-"), "key text in the output of init");
+    }
+    assert_eq!(o.status.code(), Some(0), "init: {err}");
+    assert!(fastsecrets::chipkey::is_pq_chip_file(&zeroize::Zeroizing::new(std::fs::read(&key_path).unwrap())), "init made no chip key");
+    // A failure names only the kind of a recipient (the part before bech32's last '1').
+    let kind = |r: &str| r.rsplit_once('1').map_or(String::new(), |(hrp, _)| hrp.to_string());
+    let (shown, _) = b.run_at(&["key"], &key_path);
+    let recipient = s(&shown.stdout).trim_end().to_string();
+    assert!(recipient.starts_with("age1tagpq1"), "key: not a post-quantum chip recipient");
+    assert!(out == format!("{recipient}\n"), "init: stdout holds another recipient, kind {:?}", kind(out.trim_end()));
+    let listed = std::fs::read_to_string(store.join("recipients/all.txt")).unwrap();
+    let keys: Vec<&str> = listed.lines().filter(|l| l.starts_with("age1")).collect();
+    let kinds: Vec<String> = keys.iter().map(|k| kind(k)).collect();
+    assert!(keys == [recipient.as_str()], "recipients/all.txt lists other keys, kinds {kinds:?}");
+}
+
 /// A key file with access control other than "none": refused before any helper start.
 #[test]
 fn access_control_other_than_none_starts_no_helper() {
