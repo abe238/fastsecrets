@@ -251,6 +251,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
    - GATE Linux server: one name: p50 and p99 < 5 ms.
    - Reported, not gated: cold read (two SE requests), 20 concurrent reads (the SE is serialized),
      multi-name, under current load, a Linux box with a dummy store (`tests/harness/linux-fixture.sh`).
+   - GATE Mac, post-quantum chip read against the released 0.6.0 (plan T16): `tests/chip_speed.rs`, see RELEASE-CHECKLIST.md.
 5. Runs once under launchd and once over ssh on a Mac: no dialog, correct answer.
 6. `tests/bash/run-all.sh` (bash suite) still passes once at the end.
 

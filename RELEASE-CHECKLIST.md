@@ -54,6 +54,26 @@ Nothing here is done yet. The repository is local and private until every box is
       token secret is needed (without the optional `HOMEBREW_TAP_TOKEN`, the `tap` job skips the push).
 - [ ] First public release is 0.4.0 (decided); confirm `Cargo.toml` and `libexec/fastsecrets/VERSION` say so.
 
+## Chip-read timing against 0.6.0 (plan T16), before the post-quantum release candidate
+
+- [ ] On an Apple silicon Mac with macOS 26 or later, with the machine owner's say-so (the
+      run makes 2 Secure Enclave keys, held in memory only): download
+      `fastsecrets-aarch64-apple-darwin.tar.gz` and `SHA256SUMS` from the v0.6.0 GitHub
+      release, check the tarball's hash against `SHA256SUMS`, and unpack it. From the
+      candidate's commit, build the two chip prefixes,
+      `tests/harness/speed-prefix.sh <dir>/default` and
+      `tests/harness/speed-prefix.sh <dir>/ondemand --no-default-features`, then, on AC
+      power, run `tests/chip_speed.rs` in real mode as its header says (absolute paths,
+      `FASTSECRETS_SPEED_BASELINE` the tarball's `bin/fastsecrets`), the cargo command
+      prefixed with `/usr/bin/caffeinate -i` so the Mac does not sleep in the 45 minutes:
+      `/usr/bin/caffeinate -i cargo test --locked --test chip_speed -- --ignored --nocapture`.
+      The gate (row 3 against row 1): a post-quantum chip read at most 4 ms slower at p50
+      than 0.6.0's, back to back. A row that is busy, has more than 1% failed reads, has
+      too few reads or is not served gives no verdict, and so does a run whose results.txt
+      says "run: NOT VALID": run again (2 more Secure Enclave keys, so the
+      owner's say-so again). Keep `results.txt` and `raw.csv`. The harness ran
+      with test keys only so far; real mode has not run yet.
+
 ## Every release
 
 - [ ] Same version in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit test checks).
