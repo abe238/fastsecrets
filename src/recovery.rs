@@ -1416,6 +1416,11 @@ fn read_passphrase(prompt: &str) -> Result<Zeroizing<Vec<u8>>, Stop> {
         libc::tcsetattr(0, libc::TCSANOW, &old);
         // The Enter that ended it was not echoed.
         errln!();
+        // A signal during the read stops it even when the read returned a line: on Linux a
+        // line typed right after Ctrl-C can be returned before the signal's EINTR.
+        if interrupted() {
+            return Err(Stop::Interrupted);
+        }
         res.map(|()| buf)
     }
 }
