@@ -101,15 +101,55 @@ fn the_script_gets_the_callers_environment_and_sigpipe() {
 #[test]
 fn a_symlink_to_the_binary_uses_the_real_binarys_libexec() {
     let real = Prefix::new("real");
-    real.stub("key", "printf real");
+    real.stub("list", "printf real");
     let other = Prefix::new("link");
-    other.stub("key", "printf decoy");
+    other.stub("list", "printf decoy");
     let link = other.root.join("bin/fastsecrets-link");
     std::os::unix::fs::symlink(real.bin(), &link).unwrap();
     let mut c = other.cmd(&link);
-    c.arg("key");
+    c.arg("list");
     let o = retry_busy(|| c.output());
     assert_eq!(s(&o.stdout), "real", "{}", s(&o.stderr));
+}
+
+/// Every helper start gets `_FASTSECRETS_BIN`: the full path of the real binary file (a
+/// link to it resolved), replacing whatever the caller had, so a helper can call the
+/// binary back without looking on PATH.
+#[test]
+fn the_hand_off_tells_the_helper_where_the_binary_is() {
+    let real = Prefix::new("binvar");
+    real.stub("list", r#"printf '%s' "$_FASTSECRETS_BIN""#);
+    let other = Prefix::new("binvar-link");
+    let link = other.root.join("bin/fastsecrets-link");
+    std::os::unix::fs::symlink(real.bin(), &link).unwrap();
+    for (exe, caller) in [(real.bin(), None), (real.bin(), Some("/usr/bin/false")), (link, Some("fastsecrets"))] {
+        let mut c = real.cmd(&exe);
+        c.arg("list");
+        if let Some(v) = caller {
+            c.env("_FASTSECRETS_BIN", v);
+        }
+        let o = retry_busy(|| c.output());
+        assert_eq!(s(&o.stdout), real.bin().display().to_string(), "{} {caller:?}: {}", exe.display(), s(&o.stderr));
+    }
+}
+
+/// `key` is answered by the binary (D13): a `fastsecrets-key` script in the version
+/// folder never runs, for `key` or `help key`.
+#[test]
+fn key_is_answered_by_the_binary() {
+    let p = Prefix::new("keynative");
+    let marker = p.root.join("ran");
+    p.stub("key", &format!("printf ran >'{}'", marker.display()));
+    p.stub("help", ECHO);
+    let o = p.run(&["key"]);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("no key at") && s(&o.stderr).contains("fastsecrets key new"), "{}", s(&o.stderr));
+    for args in [&["key", "--help"][..], &["help", "key"]] {
+        let o = p.run(args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}");
+        assert!(s(&o.stdout).starts_with("usage: fastsecrets key"), "{args:?}: {}", s(&o.stdout));
+    }
+    assert!(!marker.exists(), "the key script ran");
 }
 
 #[test]

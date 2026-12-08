@@ -61,6 +61,7 @@ pub mod decrypt;
 pub mod handoff;
 mod hidden;
 pub mod index;
+mod key;
 pub mod keyfile;
 pub mod mask;
 pub mod p256tag;
@@ -495,7 +496,14 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     trace::mark("args, hygiene, config");
 
     // Any readable non-directory, as `age -i` takes it: a pipe (FASTSECRETS_KEY=/dev/stdin) is valid, not only a regular file.
-    if !std::fs::metadata(&cfg.age_key).is_ok_and(|m| !m.is_dir()) {
+    let meta = std::fs::metadata(&cfg.age_key);
+    if !meta.as_ref().is_ok_and(|m| !m.is_dir()) {
+        // A test once got this for /dev/stdin, cause unknown: the opt-in trace says how the
+        // look failed, so the next time carries its own evidence. The line stays as it is.
+        match &meta {
+            Err(e) => trace::mark_with("no identity: metadata of the key path failed", format_args!("{:?}: {e}", e.kind())),
+            Ok(_) => trace::mark("no identity: the key path is a folder"),
+        }
         return Err(fail_all(cmd, names, &format!("no age identity at {}", cfg.age_key.display())));
     }
     // Reading stops past the limit, so a huge file is refused without being read whole.
@@ -605,12 +613,15 @@ pub fn run(args: Vec<OsString>) -> i32 {
             return 0;
         }
         Some(b"setup-libexec") => return handoff::setup_libexec(&args[2..]),
+        // A whole command inside the binary (D13): no key passes through a shell.
+        Some(b"key") => return key::main(&args[2..]),
         Some(b"help") => match args.get(2).map(|a| a.as_bytes()) {
             Some(b"get") => {
                 out!("{USAGE}");
                 return 0;
             }
             Some(b"run") => return runcmd::main(&[OsString::from("--help")]),
+            Some(b"key") => return key::main(&[OsString::from("--help")]),
             None => return top_help(),
             _ => return handoff::exec(b"help", &args[2..]),
         },

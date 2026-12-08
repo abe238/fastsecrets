@@ -2,25 +2,38 @@
 //! ended (ms since the first mark) and which thread ran it. Phase names and times only:
 //! never a NAME's value, a key, or an ECDH result.
 
+use std::borrow::Cow;
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 static START: OnceLock<Option<Instant>> = OnceLock::new();
-static MARKS: Mutex<Vec<(String, &'static str, f64)>> = Mutex::new(Vec::new());
+static MARKS: Mutex<Vec<(String, Cow<'static, str>, f64)>> = Mutex::new(Vec::new());
 
 fn start() -> Option<Instant> {
     *START.get_or_init(|| (std::env::var_os("FASTSECRETS_TRACE").as_deref() == Some("1".as_ref())).then(Instant::now))
 }
 
+fn record(t0: Instant, phase: Cow<'static, str>) {
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let th = std::thread::current().name().unwrap_or("?").to_string();
+    if let Ok(mut m) = MARKS.lock() {
+        m.push((th, phase, ms));
+    }
+}
+
 /// Records that `phase` just ended. A no-op unless tracing is on.
 pub fn mark(phase: &'static str) {
     if let Some(t0) = start() {
-        let ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let th = std::thread::current().name().unwrap_or("?").to_string();
-        if let Ok(mut m) = MARKS.lock() {
-            m.push((th, phase, ms));
-        }
+        record(t0, Cow::Borrowed(phase));
+    }
+}
+
+/// `mark` with a detail after the phase name, formatted only when tracing is on. The detail
+/// is never a value or a key: an error's kind, say.
+pub fn mark_with(phase: &'static str, detail: std::fmt::Arguments) {
+    if let Some(t0) = start() {
+        record(t0, Cow::Owned(format!("{phase}: {detail}")));
     }
 }
 

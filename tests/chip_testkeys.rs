@@ -18,7 +18,10 @@ fn setup(tag: &str) -> (ChipBox, std::path::PathBuf, Made) {
     let helper = helper_from(VAR);
     let made = make_key(&helper, 2);
     assert_eq!(made.p256_blob.len(), 97, "a software P-256 key in its x9.63 private form");
-    (ChipBox::new(tag), helper, made)
+    let mut b = ChipBox::new(tag);
+    // Each read's trace in the output of a test that fails (see `ChipBox::trace`).
+    b.trace = true;
+    (b, helper, made)
 }
 
 fn scalar(made: &Made) -> [u8; 32] {
@@ -106,6 +109,119 @@ fn four_entries_and_the_fifth() {
     four_entries_one_start(&b, &helper, &made, Some(&scalar(&made)));
 }
 
+/// `key new` end to end with the test-keys helper (software keys stand in for the chip):
+/// the question says yes, the helper makes the key, the file W4b's parser reads is written
+/// after the self-test, then `key` shows it and `get` reads with it. The key file is in the
+/// box's temp folder; the helper sits in the box's version folder, the only place
+/// `key new` looks.
+#[test]
+fn key_new_makes_a_chip_key_end_to_end() {
+    let helper = helper_from(VAR);
+    let b = ChipBox::new("keynew");
+    b.install(Helper::Good(&helper));
+    let key_path = b.root.join("keys/key.txt");
+    key_new_chip_end_to_end(&b, &key_path);
+    // Never replaced in place: a second run stops at the path rule, before the helper.
+    b.clear_starts();
+    let (o, _) = b.run_at(&["key", "new"], &key_path);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(s(&o.stderr).contains("a key is never replaced in place"), "{}", s(&o.stderr));
+    assert_eq!(b.starts(), 0, "the second run asked the helper");
+}
+
+/// A chip key whose self-test fails (the helper fails from its third start on, the
+/// self-test's start and its one second try) is never written: exit 1, the reason and the
+/// helper's path in one line, no file, no folder made.
+#[test]
+fn key_new_writes_nothing_when_the_self_test_fails() {
+    let helper = helper_from(VAR);
+    let b = ChipBox::new("keynew-selftest");
+    let real = b.root.join("real-helper");
+    std::fs::copy(&helper, &real).unwrap();
+    // Builtins only: the helper's environment holds no PATH.
+    let script = format!(
+        "#!/bin/bash\necho start >> '{log}'\nn=0\nwhile IFS= read -r _; do n=$((n+1)); done < '{log}'\n\
+         if [ \"$n\" -ge 3 ]; then exit 1; fi\nexec '{real}'\n",
+        log = b.log().display(),
+        real = real.display()
+    );
+    std::fs::write(b.helper_path(), script).unwrap();
+    std::fs::set_permissions(b.helper_path(), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let key_path = b.root.join("keys/key.txt");
+    let (o, _) = b.run_at(&["key", "new"], &key_path);
+    let err = s(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(o.stdout.is_empty());
+    assert_eq!(
+        err,
+        format!(
+            "fastsecrets key new: the new key did not decrypt its own test message: the chip helper exited with an error \
+             (helper: {}); nothing was written\n",
+            b.helper_path().display()
+        )
+    );
+    assert_eq!(b.starts(), 4, "the question, the key, the self-test and its second try");
+    assert!(!b.root.join("keys").exists(), "a folder was made for a key that was not written");
+}
+
+/// Bare `init` with no key: `key new` makes a chip key (the test-keys helper stands in for
+/// the chip), and the recipients list gets that key's post-quantum recipient, never the
+/// classic `# public key:` line written above it. The bash `_pubkey` asks the binary.
+#[test]
+fn bare_init_records_the_post_quantum_recipient_of_a_chip_key() {
+    use std::os::unix::fs::PermissionsExt;
+    let helper = helper_from(VAR);
+    let b = ChipBox::new("init");
+    b.install(Helper::Good(&helper));
+    // The bash helpers next to the binary, as an install puts them.
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
+    for e in std::fs::read_dir(&src).unwrap() {
+        let e = e.unwrap();
+        std::fs::copy(e.path(), b.libexec().join(e.file_name())).unwrap();
+    }
+    // init checks that age is on PATH and never runs it here: a stand-in that fails if run,
+    // so the test does not depend on an installed age. git needs an identity to commit.
+    let tools = b.root.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    std::fs::write(tools.join("age"), "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(tools.join("age"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        b.root.join("home/.gitconfig"),
+        "[user]\n\tname = fastsecrets test\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n",
+    )
+    .unwrap();
+    let store = b.root.join("home/.fastsecrets/store");
+    let key_path = b.root.join("home/.fastsecrets/key.txt");
+    let o = std::process::Command::new(b.root.join("bin/fastsecrets"))
+        .arg("init")
+        .env_clear()
+        .env("HOME", b.root.join("home"))
+        .env("FASTSECRETS_DIR", &store)
+        .env("FASTSECRETS_KEY", &key_path)
+        .env("FASTSECRETS_STATE_DIR", b.state())
+        .env("PATH", format!("{}:/usr/bin:/bin", tools.display()))
+        .current_dir(&b.root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let (out, err) = (s(&o.stdout), s(&o.stderr));
+    for t in [&out, &err] {
+        assert!(!t.contains("SECRET-KEY") && !t.contains("AGE-PLUGIN-"), "key text in the output of init");
+    }
+    assert_eq!(o.status.code(), Some(0), "init: {err}");
+    assert!(fastsecrets::chipkey::is_pq_chip_file(&zeroize::Zeroizing::new(std::fs::read(&key_path).unwrap())), "init made no chip key");
+    // A failure names only the kind of a recipient (the part before bech32's last '1').
+    let kind = |r: &str| r.rsplit_once('1').map_or(String::new(), |(hrp, _)| hrp.to_string());
+    let (shown, _) = b.run_at(&["key"], &key_path);
+    let recipient = s(&shown.stdout).trim_end().to_string();
+    assert!(recipient.starts_with("age1tagpq1"), "key: not a post-quantum chip recipient");
+    assert!(out == format!("{recipient}\n"), "init: stdout holds another recipient, kind {:?}", kind(out.trim_end()));
+    let listed = std::fs::read_to_string(store.join("recipients/all.txt")).unwrap();
+    let keys: Vec<&str> = listed.lines().filter(|l| l.starts_with("age1")).collect();
+    let kinds: Vec<String> = keys.iter().map(|k| kind(k)).collect();
+    assert!(keys == [recipient.as_str()], "recipients/all.txt lists other keys, kinds {kinds:?}");
+}
+
 /// A key file with access control other than "none": refused before any helper start.
 #[test]
 fn access_control_other_than_none_starts_no_helper() {
@@ -113,10 +229,13 @@ fn access_control_other_than_none_starts_no_helper() {
     b.install(Helper::Good(&helper));
     b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
     let key = made.key_file().replace("# access control: none", "# access control: passcode");
+    // This test once got "no age identity at /dev/stdin" (cause unknown): standard error in
+    // each failure message, and the read's trace in the test's output (`setup`).
     let (o, _) = b.run(&["get", "CHIP_DUMMY"], &key);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(s(&o.stderr).contains("access control other than 'none'"), "{}", s(&o.stderr));
-    assert_eq!(b.starts(), 0);
+    let err = s(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(err.contains("access control other than 'none'"), "{err}");
+    assert_eq!(b.starts(), 0, "{err}");
 }
 
 /// The test-keys binary refuses a helper built for the chip (the build byte).

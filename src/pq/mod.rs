@@ -172,6 +172,25 @@ impl Recipients {
     pub fn header_bytes(&self) -> usize {
         FIXED_BYTES + MAX_FILLER_BYTES + self.0.iter().map(Recipient::entry_bytes).sum::<usize>()
     }
+
+    /// Is `recipient` (in the form `parse_recovery_pub` returns) on this list. Compared in
+    /// the re-encoded form, the one `parse_recipients` compares for repeats.
+    pub fn contains(&self, recipient: &str) -> bool {
+        self.0.iter().any(|r| r.to_string() == recipient)
+    }
+}
+
+/// Reads a store's `recovery.pub` (plan 5.5 item 5): exactly one post-quantum file-key
+/// recipient, comments allowed as in a recipients file. Returns it re-encoded, the form
+/// `Recipients::contains` compares. A chip key is refused: a recovery key has to open on
+/// any machine, and a chip key opens on one Mac only.
+pub fn parse_recovery_pub(text: &[u8]) -> Result<String, String> {
+    let r = parse_recipients(text)?;
+    match r.0.as_slice() {
+        [Recipient::File(f)] => Ok(f.to_string()),
+        [Recipient::Chip(_)] => Err("a chip key, and a recovery key is a file key".into()),
+        _ => Err(format!("{} recipients, and a recovery key is one", r.len())),
+    }
 }
 
 impl fmt::Debug for Recipients {
@@ -424,6 +443,170 @@ pub fn parse_key_file(text: &[u8]) -> Result<FileKey, String> {
     Ok(FileKey { identity, recipient })
 }
 
+/// The scrypt work factor of a recovery file (D15), fixed: what stock age writes by
+/// default, so a file locked here and one locked by `age -p` cost the same to open.
+pub const RECOVERY_WORK_FACTOR: u8 = 18;
+
+/// The largest work factor `unlock_recovery` accepts: stock Go age's own default ceiling.
+/// Each step doubles the time and the memory of one try (22 is about 4 GiB), and the
+/// number is read from the file, so a crafted file with a larger one would burn minutes
+/// or run out of memory before the passphrase is even checked.
+pub const RECOVERY_MAX_WORK_FACTOR: u8 = 22;
+
+/// The largest recovery file `unlock_recovery` reads. One passphrase entry and one key
+/// file (about 2 KB) fit many times over.
+pub const MAX_RECOVERY_FILE: usize = 64 * 1024;
+
+const SCRYPT_TYPE: &str = "scrypt";
+
+/// Locks a key file with a passphrase: one binary age file whose only entry is a
+/// passphrase entry at work factor 18 (D15), the kind of file `age -p` makes. The key text
+/// must read as one post-quantum file key, so a file `unlock_recovery` refuses is never
+/// made.
+pub fn lock_recovery(key_text: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
+    lock_at(key_text, passphrase, RECOVERY_WORK_FACTOR)
+}
+
+/// `lock_recovery` with the work factor as an argument, so the unit tests can lock at a
+/// small one: a debug build takes many seconds for one scrypt at 18. One test locks
+/// through `lock_recovery` and reads 18 back from the header.
+#[deny(let_underscore_drop)]
+fn lock_at(key_text: &[u8], passphrase: &str, log_n: u8) -> Result<Vec<u8>, String> {
+    let _timing = timing::Guard::enter();
+    if passphrase.is_empty() {
+        return Err("an empty passphrase".into());
+    }
+    parse_key_file(key_text).map_err(|why| format!("the key text is refused: {why}"))?;
+    // `to_owned` allocates exactly the length, so the conversion to the boxed secret moves
+    // the bytes without a copy left behind; the secret is zeroized on drop.
+    let mut r = age::scrypt::Recipient::new(age::secrecy::SecretString::from(passphrase.to_owned()));
+    r.set_work_factor(log_n);
+    let enc = age::Encryptor::with_recipients(std::iter::once(&r as &dyn age::Recipient))
+        .map_err(|e| format!("lock: {e}"))?;
+    let mut out = Vec::with_capacity(key_text.len() + 256);
+    let mut w = enc.wrap_output(&mut out).map_err(|e| format!("lock: {e}"))?;
+    w.write_all(key_text).map_err(|e| format!("lock: {e}"))?;
+    w.finish().map_err(|e| format!("lock: {e}"))?;
+    // What unlock will check, on what was actually written.
+    let h = inspect_binary(&out)?;
+    if h.types != [SCRYPT_TYPE] || out.len() > MAX_RECOVERY_FILE {
+        return Err("age wrote a file that is not one passphrase entry".into());
+    }
+    Ok(out)
+}
+
+/// What `unlock_recovery` found. `Debug` shows the recipient only, never the key.
+pub enum Unlocked {
+    /// The passphrase opened the file, and it holds one post-quantum file key.
+    Key { text: Zeroizing<Vec<u8>>, key: FileKey },
+    /// The passphrase does not open the file. A passphrase entry whose body was damaged
+    /// fails the same check (the format cannot tell the two apart), so it lands here too;
+    /// a damaged MAC or payload does not.
+    WrongPassphrase,
+    /// It opened and holds one classic key: a recovery file made by fastsecrets 0.x.
+    Classic,
+    /// A file this tool does not unlock (too large, armored, not exactly one passphrase
+    /// entry, a work factor over the bound, or content that is not one post-quantum file
+    /// key). Checked before any passphrase work, except the content. One line.
+    Refused(String),
+    /// Not a readable age file, or a header, MAC or payload that does not check out. One
+    /// fixed reason of our own, never the age crate's text.
+    Damaged(&'static str),
+}
+
+impl fmt::Debug for Unlocked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Unlocked::Key { key, .. } => write!(f, "Key({})", key.recipient()),
+            Unlocked::WrongPassphrase => f.write_str("WrongPassphrase"),
+            Unlocked::Classic => f.write_str("Classic"),
+            Unlocked::Refused(why) => write!(f, "Refused({why:?})"),
+            Unlocked::Damaged(why) => write!(f, "Damaged({why:?})"),
+        }
+    }
+}
+
+/// Unlocks a recovery file (binary, as `lock_recovery` and `age -p` write it) with a
+/// passphrase, and reads what it holds with the key file parser.
+#[deny(let_underscore_drop)]
+pub fn unlock_recovery(file: &[u8], passphrase: &str) -> Unlocked {
+    let _timing = timing::Guard::enter();
+    if file.len() > MAX_RECOVERY_FILE {
+        return Unlocked::Refused(format!("{} bytes, over the {MAX_RECOVERY_FILE}-byte limit of a recovery file", file.len()));
+    }
+    if armor::is_armored(file) {
+        return Unlocked::Refused("an armored age file, and a recovery file is binary".into());
+    }
+    let h = match inspect_binary(file) {
+        Ok(h) => h,
+        Err(e) => return Unlocked::Damaged(e),
+    };
+    if h.types != [SCRYPT_TYPE] {
+        return Unlocked::Refused(if h.types.iter().any(|t| t == SCRYPT_TYPE) {
+            format!("{} entries, and a recovery file has one passphrase entry", h.types.len())
+        } else {
+            "not a passphrase file".into()
+        });
+    }
+    // Read here, before age sees the file, so a crafted number never reaches scrypt. The
+    // age crate's own bound below is the second check.
+    match scrypt_work_factor(file) {
+        Some(n) if n <= RECOVERY_MAX_WORK_FACTOR => {}
+        Some(n) => {
+            return Unlocked::Refused(format!("work factor {n}, over the limit of {RECOVERY_MAX_WORK_FACTOR}"));
+        }
+        None => return Unlocked::Damaged("damaged passphrase entry"),
+    }
+    let mut id = age::scrypt::Identity::new(age::secrecy::SecretString::from(passphrase.to_owned()));
+    id.set_max_work_factor(RECOVERY_MAX_WORK_FACTOR);
+    let opened = age::Decryptor::new_buffered(file).and_then(|d| d.decrypt(std::iter::once(&id as &dyn age::Identity)));
+    let mut reader = match opened {
+        Ok(r) => r,
+        Err(age::DecryptError::DecryptionFailed) => return Unlocked::WrongPassphrase,
+        Err(age::DecryptError::ExcessiveWork { .. }) => {
+            return Unlocked::Refused(format!("a work factor over the limit of {RECOVERY_MAX_WORK_FACTOR}"));
+        }
+        Err(age::DecryptError::InvalidMac) => return Unlocked::Damaged("the header MAC does not check out"),
+        Err(age::DecryptError::InvalidHeader) => return Unlocked::Damaged("damaged age header"),
+        Err(_) => return Unlocked::Damaged("the age file does not open"),
+    };
+    // The plain text is shorter than the file, so the buffer never grows (no copy is left
+    // behind unzeroized).
+    let mut text = Zeroizing::new(Vec::with_capacity(file.len()));
+    if reader.read_to_end(&mut text).is_err() {
+        return Unlocked::Damaged("the payload does not check out");
+    }
+    match parse_key_file(&text) {
+        Ok(key) => Unlocked::Key { text, key },
+        Err(_) if is_classic_key_file(&text) => Unlocked::Classic,
+        Err(_) => Unlocked::Refused("it opened, and what it holds is not one post-quantum file key".into()),
+    }
+}
+
+/// The work factor of the passphrase entry, the first line after the version line
+/// (`-> scrypt SALT N`). None when that line has another shape; age then refuses it too.
+fn scrypt_work_factor(bin: &[u8]) -> Option<u8> {
+    let rest = bin.strip_prefix(VERSION_LINE)?;
+    let line = &rest[..rest.iter().position(|&b| b == b'\n')?];
+    let mut parts = line.strip_prefix(b"-> scrypt ")?.split(|&b| b == b' ');
+    let (_salt, n) = (parts.next()?, parts.next()?);
+    if parts.next().is_some() || n.is_empty() || n.len() > 3 || !n.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    // At most three digits, so this fits; anything over 255 is over the bound anyway.
+    let n: u16 = std::str::from_utf8(n).ok()?.parse().ok()?;
+    Some(n.min(255) as u8)
+}
+
+/// One classic key (`AGE-SECRET-KEY-1...`) and nothing else, read as `key_file_lines`
+/// reads: the content of a 0.x recovery file.
+fn is_classic_key_file(text: &[u8]) -> bool {
+    let mut lines = key_file_lines(text);
+    let first = lines.next();
+    lines.next().is_none()
+        && first.is_some_and(|(_, l)| l.starts_with(b"AGE-SECRET-KEY-1") && l.iter().all(u8::is_ascii_graphic))
+}
+
 /// `date -u +%Y-%m-%dT%H:%M:%SZ` for a Unix time (a copy of the reader's `util::utc_stamp`).
 fn utc_stamp(t: i64) -> String {
     let days = t.div_euclid(86_400);
@@ -503,6 +686,224 @@ mod tests {
         let n = timing::entered();
         assert!(matches!(decrypt(&ct, &[key.identity() as &dyn age::Identity]), Opened::Plain(_)));
         assert_eq!(timing::entered(), n + 1, "decrypt");
+    }
+
+    /// A passphrase file made with the age crate directly, at a small work factor, for
+    /// contents and shapes `lock_recovery` itself never makes.
+    fn lock_raw(plain: &[u8], passphrase: &str, log_n: u8) -> Vec<u8> {
+        let mut r = age::scrypt::Recipient::new(age::secrecy::SecretString::from(passphrase.to_owned()));
+        r.set_work_factor(log_n);
+        let enc = age::Encryptor::with_recipients(std::iter::once(&r as &dyn age::Recipient)).unwrap();
+        let mut out = Vec::new();
+        let mut w = enc.wrap_output(&mut out).unwrap();
+        w.write_all(plain).unwrap();
+        w.finish().unwrap();
+        out
+    }
+
+    /// The `-> scrypt SALT N` line of a file, as text (no secret: the salt is public).
+    fn scrypt_line(bin: &[u8]) -> String {
+        let rest = &bin[VERSION_LINE.len()..];
+        String::from_utf8(rest[..rest.iter().position(|&b| b == b'\n').unwrap()].to_vec()).unwrap()
+    }
+
+    /// The file with its work factor argument replaced. The MAC no longer matches, which
+    /// does not matter: the bound is checked before the MAC.
+    fn with_work_factor(bin: &[u8], n: &str) -> Vec<u8> {
+        let line = scrypt_line(bin);
+        let (head, _) = line.rsplit_once(' ').unwrap();
+        let mut out = VERSION_LINE.to_vec();
+        out.extend_from_slice(format!("{head} {n}").as_bytes());
+        out.extend_from_slice(&bin[VERSION_LINE.len() + line.len()..]);
+        out
+    }
+
+    /// Small work factor for every test but the one that checks the fixed one: a debug
+    /// build takes many seconds for one scrypt at 18.
+    const QUICK: u8 = 10;
+
+    /// D15: the public function writes work factor 18, and one passphrase entry only, and
+    /// the file opens with that passphrase to exactly the key text that went in.
+    #[test]
+    fn recovery_lock_writes_work_factor_18_and_unlocks() {
+        let (text, recipient) = generate_key();
+        let file = lock_recovery(text.as_bytes(), "AB2C-DEFG").unwrap();
+        let line = scrypt_line(&file);
+        assert!(line.starts_with("-> scrypt ") && line.ends_with(" 18"), "{line}");
+        assert_eq!(inspect(&file).unwrap().types, ["scrypt"]);
+        match unlock_recovery(&file, "AB2C-DEFG") {
+            Unlocked::Key { text: got, key } => {
+                assert!(got.as_slice() == text.as_bytes(), "the unlocked text is not the key text that was locked");
+                assert_eq!(key.recipient(), recipient);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The passphrase is used exactly as given: no case folding, no trimming (stock age
+    /// does none). A wrong one is its own result, not "damaged".
+    #[test]
+    fn recovery_wrong_passphrase_is_its_own_result() {
+        let (text, _) = generate_key();
+        let file = lock_at(text.as_bytes(), "ABCD-EFGH", QUICK).unwrap();
+        for wrong in ["abcd-efgh", "ABCD-EFGH ", " ABCD-EFGH", "ABCD-EFGH\n", "ABCDEFGH", ""] {
+            assert!(matches!(unlock_recovery(&file, wrong), Unlocked::WrongPassphrase), "{wrong:?}");
+        }
+        assert!(matches!(unlock_recovery(&file, "ABCD-EFGH"), Unlocked::Key { .. }));
+    }
+
+    /// A work factor above 22 is refused before scrypt runs (a crafted 23 would take
+    /// about twice the memory and time of 22). 22 itself is never run here: 4 GiB.
+    #[test]
+    fn recovery_work_factor_over_the_bound_is_refused() {
+        let (text, _) = generate_key();
+        let file = lock_at(text.as_bytes(), "pass", QUICK).unwrap();
+        for n in ["23", "40", "63", "255", "999"] {
+            let t0 = std::time::Instant::now();
+            match unlock_recovery(&with_work_factor(&file, n), "pass") {
+                Unlocked::Refused(why) => assert!(why.contains("over the limit of 22"), "{n}: {why}"),
+                other => panic!("{n}: {other:?}"),
+            }
+            assert!(t0.elapsed() < std::time::Duration::from_secs(1), "{n}: scrypt ran");
+        }
+        // Not a number, a leading sign, four digits: no work factor at all.
+        for n in ["x", "-1", "1000", ""] {
+            assert!(matches!(unlock_recovery(&with_work_factor(&file, n), "pass"), Unlocked::Damaged(_)), "{n:?}");
+        }
+        // Under the bound, another number derives another key from the right passphrase,
+        // so the entry fails as a wrong passphrase does (the format cannot tell them apart).
+        assert!(matches!(unlock_recovery(&with_work_factor(&file, "11"), "pass"), Unlocked::WrongPassphrase));
+    }
+
+    /// Exactly one entry, and a passphrase one: a second entry of any kind, or a file to a
+    /// key, is refused before the passphrase is tried.
+    #[test]
+    fn recovery_refuses_any_other_shape() {
+        let (text, recipient) = generate_key();
+        let file = lock_at(text.as_bytes(), "pass", QUICK).unwrap();
+        let mac = file.windows(4).position(|w| w == b"\n---").unwrap() + 1;
+        for extra in [&b"-> mlkem768x25519 AAAA\nAAAA\n"[..], b"-> scrypt AAAAAAAAAAAAAAAAAAAAAA 10\nAAAA\n", b"-> x-grease\n\n"] {
+            let mut two = file[..mac].to_vec();
+            two.extend_from_slice(extra);
+            two.extend_from_slice(&file[mac..]);
+            match unlock_recovery(&two, "pass") {
+                Unlocked::Refused(why) => assert!(why.contains("2 entries"), "{why}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        let to_key = encrypt(text.as_bytes(), &parse_recipients(recipient.as_bytes()).unwrap()).unwrap();
+        match unlock_recovery(&to_key, "pass") {
+            Unlocked::Refused(why) => assert_eq!(why, "not a passphrase file"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A 0.x recovery file (a classic key inside) is named as such; any other content
+    /// that is not one post-quantum file key is refused.
+    #[test]
+    fn recovery_content_must_be_one_post_quantum_file_key() {
+        let classic = include_bytes!("../../tests/fixtures/x25519-test.identity");
+        assert!(matches!(unlock_recovery(&lock_raw(classic, "pass", QUICK), "pass"), Unlocked::Classic));
+        let (a, _) = generate_key();
+        let (b, _) = generate_key();
+        let two = [a.as_bytes(), b.as_bytes()].concat();
+        let mixed = [a.as_bytes(), &classic[..]].concat();
+        for (what, plain) in
+            [("two keys", &two[..]), ("a key and a classic key", &mixed[..]), ("text", &b"hello\n"[..]), ("empty", &b""[..])]
+        {
+            match unlock_recovery(&lock_raw(plain, "pass", QUICK), "pass") {
+                Unlocked::Refused(why) => assert!(why.contains("not one post-quantum file key"), "{what}: {why}"),
+                other => panic!("{what}: {other:?}"),
+            }
+        }
+    }
+
+    /// Size, armor and damage: each a result of its own, none a wrong passphrase.
+    #[test]
+    fn recovery_refuses_large_armored_and_damaged_files() {
+        let (text, _) = generate_key();
+        let file = lock_at(text.as_bytes(), "pass", QUICK).unwrap();
+        let mut big = file.clone();
+        big.resize(MAX_RECOVERY_FILE + 1, b'A');
+        match unlock_recovery(&big, "pass") {
+            Unlocked::Refused(why) => assert!(why.contains("over the 65536-byte limit"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        let armored = format!(
+            "-----BEGIN AGE ENCRYPTED FILE-----\n{}\n-----END AGE ENCRYPTED FILE-----\n",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &file)
+        );
+        assert!(matches!(unlock_recovery(armored.as_bytes(), "pass"), Unlocked::Refused(_)));
+        // The fourth base64 character of the MAC, swapped for another valid one, so the
+        // header still parses and only the MAC is wrong.
+        let mac = file.windows(5).position(|w| w == b"\n--- ").unwrap() + 5 + 3;
+        let mut bad_mac = file.clone();
+        bad_mac[mac] = if bad_mac[mac] == b'A' { b'B' } else { b'A' };
+        let mut bad_payload = file.clone();
+        *bad_payload.last_mut().unwrap() ^= 1;
+        let cut = &file[..file.len() - 20];
+        for (what, f, want) in [
+            ("MAC", &bad_mac[..], "the header MAC does not check out"),
+            ("payload", &bad_payload[..], "the payload does not check out"),
+            ("cut", cut, "the payload does not check out"),
+            ("not age", &b"hello\n"[..], "not an age file"),
+            ("no header end", &file[..VERSION_LINE.len() + 20], "the age header has no end"),
+        ] {
+            match unlock_recovery(f, "pass") {
+                Unlocked::Damaged(why) => assert_eq!(why, want, "{what}"),
+                other => panic!("{what}: {other:?}"),
+            }
+        }
+    }
+
+    /// `lock_recovery` makes no file `unlock_recovery` would refuse.
+    #[test]
+    fn recovery_lock_refuses_what_unlock_would() {
+        let classic = include_bytes!("../../tests/fixtures/x25519-test.identity");
+        let (a, _) = generate_key();
+        let (b, _) = generate_key();
+        let two = [a.as_bytes(), b.as_bytes()].concat();
+        for (what, text, pass) in [
+            ("classic", &classic[..], "p"),
+            ("two keys", &two[..], "p"),
+            ("text", &b"hello"[..], "p"),
+            ("empty passphrase", a.as_bytes(), ""),
+        ] {
+            assert!(lock_at(text, pass, QUICK).is_err(), "{what}");
+        }
+    }
+
+    #[test]
+    fn recovery_functions_take_the_timing_guard() {
+        let (text, _) = generate_key();
+        let n = timing::entered();
+        let file = lock_at(text.as_bytes(), "pass", QUICK).unwrap();
+        assert!(timing::entered() > n, "lock");
+        let n = timing::entered();
+        assert!(matches!(unlock_recovery(&file, "pass"), Unlocked::Key { .. }));
+        assert!(timing::entered() > n, "unlock");
+    }
+
+    /// recovery.pub: exactly one post-quantum file-key recipient, comments and blank lines
+    /// allowed, as in a recipients file.
+    #[test]
+    fn recovery_pub_is_one_file_key_recipient() {
+        let (_, mine) = generate_key();
+        let (_, other) = generate_key();
+        let got = parse_recovery_pub(format!("# recovery\n\n  {mine}\r\n").as_bytes()).unwrap();
+        assert_eq!(got, mine);
+        let chip = CHIP_EXAMPLE.trim();
+        for (what, text) in [
+            ("two", format!("{mine}\n{other}\n")),
+            ("chip", format!("{chip}\n")),
+            ("none", "# nothing\n".to_string()),
+            ("classic", "age1zw72hzzehxq9\n".to_string()),
+        ] {
+            assert!(parse_recovery_pub(text.as_bytes()).is_err(), "{what}");
+        }
+        let list = parse_recipients(format!("{other}\n# recovery\n{mine}\n").as_bytes()).unwrap();
+        assert!(list.contains(&got));
+        assert!(!parse_recipients(format!("{other}\n").as_bytes()).unwrap().contains(&got));
     }
 
     #[test]
