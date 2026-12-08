@@ -384,8 +384,12 @@ Twelfth update, 2026-12-08 (UTC). Six things, the bad ones first:
    plugin's source, versions 0.2.1 and 0.3.0, not run with a 0.6.0 key). The owner chose
    "after first unlock" (3.5), and with it every read worked through a two-minute lock:
    25 from a shell, 5 from a launchd job, 5 over SSH. The change is on its own branch
-   (`claude/pqc-u19-b`, `5f08ed1`, CI 16 of 16 green), under an independent review before
-   it merges. Not run: sleep and wake, a read after a restart before login, and the
+   (`claude/pqc-u19-b`, `5f08ed1`, CI 16 of 16 green), was reviewed independently (no
+   blocker) and is merged (`243d79c`). The review corrected the cost I gave the owner: I
+   wrote "a program already running as you"; it is any program running as you, one started
+   while the Mac is locked included, such as a scheduled job or an SSH login (3.5). The
+   owner has been told and has not answered; B stands unless the owner says A (section
+   11). Not run: sleep and wake, a read after a restart before login, and the
    helper that stays running with the screen locked (T24).
 1. **The error for a locked Mac names the wrong cause.** It says the chip key "needs a
    prompt (Touch ID or a passcode)". The binary reads one set of codes as "needs a
@@ -398,8 +402,11 @@ Twelfth update, 2026-12-08 (UTC). Six things, the bad ones first:
    post-quantum chip key: the shared bash function that reads a key file's recipient takes
    the first `# public key:` line, and the key file of a post-quantum chip key starts with
    the classic one. It also found eight smaller points, and a test that failed once during
-   W4 ("no age identity at /dev/stdin") still has no known cause. A fix round is running; W4 is not
-   merged.
+   W4 ("no age identity at /dev/stdin") still has no known cause; it came back once in
+   the fix round, before the trace that now records its cause was in. The fix round is
+   built (`b582b4d`, `3bf1db3`, `7ed33cd`), re-reviewed with no blocker, and merged with
+   parts 1 to 3 (`bfc4e3f`). Three small points from the re-review open parts 4 to 6;
+   three rarer ones wait (6.1, row W4).
 3. **The owner's answers to questions 9 and 10.** 9, "ok": the prompt test ran once on the
    owner's Mac, with the owner at it, and passed. It made one chip key that needs a prompt,
    in memory only. The control blocked until it was killed after 3 seconds, and the
@@ -409,10 +416,10 @@ Twelfth update, 2026-12-08 (UTC). Six things, the bad ones first:
    ML-KEM-768 pair. Two were held in memory only: the prompt test and a check of the new
    class. Two were the two lock sessions, whose key files were removed by their scripts at
    07:25:17 and 07:42:01 UTC. On GitHub's machine: five, in the CI run of the change.
-5. **State.** The integration branch is unchanged at `109ab36`. Branches waiting: W4
-   (fix round running) and the class change (review running). Next: W4's fix round
-   reviewed and merged, then the error message, then W4 parts 4 and 5 (recovery) and the
-   W1b follow-up.
+5. **State.** The integration branch holds W0 to W3, W6a, W4b, W1b, the class change
+   (`243d79c`) and W4 parts 1 to 3 (`bfc4e3f`). Being built: W4 parts 4 and 5
+   (`recovery`), with the three small points above and the error message of item 1. Next:
+   the W1b follow-up.
 
 ## 0. Read this first
 
@@ -567,7 +574,7 @@ it" and it goes.
 | Situation | Key in a file (mode 600) | Key in the chip |
 |---|---|---|
 | Mac stolen while powered off | Safe if FileVault is on | Safe |
-| Mac stolen while logged in with the screen locked | The disk is unlocked. Safe only as long as the lock screen holds | The key cannot be copied. A process already running as you can still use it |
+| Mac stolen while logged in with the screen locked | The disk is unlocked. Safe only as long as the lock screen holds | The key cannot be copied. A process running as you can still use it, one started while the screen is locked included (a scheduled job, an SSH login; 3.5) |
 | A backup or disk copy leaves your hands | The key goes with it unless excluded | The key cannot be copied |
 | Malware, a bad package or an AI agent running as you | Can copy the key once and decrypt the store forever, from anywhere. A read-only file tool is enough | Can ask the chip to decrypt while it runs on your Mac. Cannot take the key away |
 | The Mac dies | Restore the key from your own backup, if it was in one | The key is gone. A recovery key is required |
@@ -1101,7 +1108,7 @@ job and SSH (`evidence/u19-at-mac/`). The change is one line of the helper
 | | Option | You get | You give up |
 |---|---|---|---|
 | A | "When unlocked", as the plugin and 0.6.0 | A program running as you cannot use the key while the Mac is locked | Every chip read fails while the Mac is locked: the hourly sync, background jobs, SSH sessions and agents run from another device (shown for a shell and a launchd job; the others by the same cause) |
-| **B** | **"After first unlock"** | **Reads work while the Mac is locked, once you have logged in since it started. Before that login nothing can use the key** | **A program already running as you can use the key while the Mac is locked, not only while it is in use** |
+| **B** | **"After first unlock"** | **Reads work while the Mac is locked, once you have unlocked it with your password since it started. Before that nothing can use the key (by the class's definition, not measured)** | **Any program running as you can use the key while the Mac is locked, not only while it is in use: one started while it is locked too, such as a scheduled job or an SSH login (for example with a stolen SSH key)** |
 
 Both are "this device only", and the flags stay those of access control "none". The class
 is fixed when a key is made: a key made before, or made by the plugin, keeps "when
@@ -1563,7 +1570,7 @@ version in its socket name.
 | W2d | Added after the T22 diagnosis: the data-independent-timing mode around every secret-key operation of the core, on Apple silicon, and on arm64 Linux if a primary source confirms that a user program may set it. The earlier state of the thread is put back when the operation returns. The timing harness measures with the mode on and says so, and has an option to measure without it. Then T22 again, by a rule committed before the first run. **Built, reviewed and merged** (`af64a7d`). The switch is our own code, with no new dependency. CI tests the real switch on Apple silicon; on Linux only on an emulated processor (eighth update, U21) |
 | W3 | Names and the home folder (5.1), Rust and bash together, by one builder. **Built, reviewed and merged** (`69876ad`), with the rules listed under 5.1 |
 | W6a | The per-version helper folder (D12), pulled forward from W6: W4b's packaging and W4c's socket name need it. **Built, reviewed and merged** (`9b4241c`). The helper scripts sit in `<prefix>/libexec/fastsecrets/<version>/`, and the binary runs only the folder of its own version, with no fallback. The installer writes the new folder first and switches the binary last, so a stopped install leaves the old version working; it still installs a 0.x release in the old layout, exactly as the installer of 0.6.0 did. Rules decided while building (mine): (1) After the switch the installer keeps the new folder and the folder of the version that was in use, so a command of that version that is still running, an open `edit` for example, finishes with its own helpers; every other version folder goes. Which version was in use is what the installed binary answers to `version` before the switch, not the newest file time: a folder left by an install that stopped before its switch can be the newest without ever having been in use. `setup-libexec` (after `cargo install`) cannot ask, because the old binary is gone by then; it keeps the folder written last and says so. (2) The binary must be the version of its helper folder. The installer checks it before any helper is written and before the switch (where the temporary folder allows no programs to run, it asks a copy placed next to the target and removes it), and the packaging script refuses a binary that runs and names another version. (3) Two installs in one prefix at the same time can remove each other's folder: the installer never removes the folder of the version the binary reports now, and ends with an error, not with success, when its own version is not what is in place at the end. (4) As root the installer does not run the file that is already at `bin/fastsecrets` (in a prefix another user can write to it is that user's file); it then keeps only the new folder. (5) `update` stops before any download when no binary sits three folders above its script, so it cannot install next to a source checkout. (6) The hourly job runs `<prefix>/bin/fastsecrets sync run`, a path that stays the same across versions; with Homebrew it is the `opt` path. Left for W6: a 0.6.0 hourly job made with Homebrew points at the old flat script and fails after `brew upgrade` until `sync install` is run again; the path in the cron line and in the job file is not escaped (as before); the call of the old binary's `version` has no time limit |
-| W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19). After W4b and W1b, because `key new` asks the helper |
+| W4 | Native `key` and `recovery` (5.2, 5.5), with the chip question and the file-key fallback (D19). After W4b and W1b, because `key new` asks the helper. **Parts 1 to 3 built, reviewed, fixed, re-reviewed and merged** (`bfc4e3f`; twelfth update, item 2). Rules decided in the fix round (mine): the bash `_pubkey` asks the binary first and keeps its old reading for classic keys until W5, and returns nothing for a file with a post-quantum line, so it can never record the classic half of a post-quantum chip key; anything at the helper's path that cannot be started, a path that cannot be looked at included, stops `key new` (D19); `key new` removes every repository variable `git rev-parse --local-env-vars` names, and the config ones, before it asks git. Left for later, rare or failing safe: a post-quantum chip key file whose post-quantum line is missing or misspelled, which the binary refuses, still gets its classic line from the bash fallback, as before W4; `_chip` still answers "no helper installed" where `key new` now stops (decide at W8); a home folder tracked by a bare dotfiles repository has no `.git` above the key, so `key new` asks no git (as before W4). Parts 4 and 5 (`recovery`) are being built |
 | W4b | The chip helper program, in Swift: make a key, give its public half, do the ML-KEM step for one entry. In the binary: the P-256 step at the same time (existing code), the joining step and the opening of the entry (new Rust code), with the failure rules of 5.4. What CI tests against (plan review, finding 6): the real helper and the real chip of GitHub's Apple silicon macOS 26 machine, which W0 showed can make a chip key. The job prints whether a chip is there and fails when it is not, so the chip tests can never be skipped without anyone seeing it. Where no chip exists (the Intel machine), the stand-in is the same Swift source built with a test-only compile flag that swaps the chip keys for software keys. That build exists only in CI, is never packaged, and a release smoke step shows the packaged helper refuses a software key. Added while writing the brief: the binary does the P-256 step itself against a chip blob, so on a machine with no chip the binary needs a stand-in too. It is a cargo feature of the main crate, off by default; a build without it refuses a helper that says "test keys" and refuses a software key, and the packaging script refuses to pack a binary built with the feature or a helper built with the flag. Packaging for the tarball and Homebrew. The binary hands the helper the variable `__CF_USER_TEXT_ENCODING` when its own environment lacks it (the helper started 1.9 ms faster with it in the spike: 3.7 ms against 5.5 ms). The spike is a working reference. Its code is not for merging. **Built, reviewed and merged** (`5acad10`), with these rules decided while building (mine): (1) The helper is started by its full path in the binary's own version folder and nowhere else, with no arguments, one environment variable and no descriptor beyond its own pipes; a path that is not absolute is never tested or started. (2) One helper start serves every entry of a file that carries this key's tag, four at most. (3) The helper has 5 seconds. A failure that could be different next time (it could not start, exited with an error, answered malformed bytes, the P-256 step failed, an entry did not open) is tried once more after 30 ms; a timeout, a missing helper, a helper of the other build, a key file the chip disagrees with, a software test key and a key that needs a prompt are not. (4) A chip failure is never "not for this key": the command stops with exit 1 and one line that names the cause and the helper's path, no index is written, and after one failure the chip is not asked again in that command. A helper that answers 32 wrong bytes counts as a failure too, because ML-KEM gives no error for a wrong answer. (5) With a chip key, every file of the store is checked against the refusal rules before the chip is asked for anything, so a refused file costs no chip call. (6) Both public halves are compared with the key file before any secret of the chip is used. (7) A chip key is never loaded in a way that could show a prompt, in the helper or in the binary; a key that needs the user fails at once (tenth update, item 5). (8) The chip key's protection class is the plugin's, "when unlocked, this device only", in one named constant in the helper. (9) The two test stand-ins (the cargo feature `insecure-test-keys-never-ship` and the helper's `--test-keys` build) each carry a marker in their bytes; the packaging script refuses either, and also an unsigned helper and a helper for a target that is not a Mac. CI proves the two refusals with the real test builds. Left open, from the review: the binary's P-256 step has no time limit of its own (a chip call that hangs there holds the read unless the caller passed `--deadline-ms`); the helper has no time limit of its own and is not ended when the reader is killed in the middle of a read (it ends when its chip call returns); the watchdog could signal a process number in the instant after the helper was collected (documented in the code with the way out); a link at the helper's path is followed (only someone who can already replace the helper can put one there). The stock round trip, open here before, runs in CI since W1b |
 | W4c | The helper that stays running (5.9): the socket loop in the same Swift program, the client and the fallback in the binary, the `chip-helper` command and its text. After W4b |
 | W5 | Move the bash helpers onto the core. Carry a refusal through every command (5.3) |
@@ -1850,6 +1857,11 @@ claims nothing that depends on either.
   reviewer, 15 findings, folded in (6.4).
 - **A Mac on macOS 14.** Answered on 2026-12-08, "ignore such old OS": no macOS 14 run
   (U20).
+- **B for chip keys while locked, with the corrected cost (3.5).** You picked B when I had
+  described its cost as "a program already running as you". The review corrected that: a
+  program started while the Mac is locked can use the key too, such as a scheduled job or
+  an SSH login. You were told on 2026-12-08 and have not answered. B stands unless you
+  say A. The final review before the release (W8b) asks once more.
 - **The unattended-read check (U19).** Done on 2026-12-08 for the locked screen, with you
   at the Mac (twelfth update, item 0). Sleep and wake still need you at the Mac for a
   minute, with the helper that stays running when W4c is built (T24).
