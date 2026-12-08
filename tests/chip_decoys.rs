@@ -217,6 +217,115 @@ fn chip_answers_and_failures() {
     assert!(gone(pid), "the helper was left running");
 }
 
+/// D19 for `key new`, with decoys in the box's version folder (no key is ever made: no
+/// decoy answers "make a key" with a key, so the chip is never asked). Each "no" is a key
+/// file and the line that says which; `--file` starts no helper; a failure at the question
+/// or at "make a key" is exit 1, one line with the helper's path and `--file`, no file and
+/// no folder.
+#[test]
+fn key_new_asks_the_helper_and_never_falls_back_silently() {
+    let b = ChipBox::new("keynew");
+    let hp = b.helper_path();
+    let me = expected_build();
+    let other = me ^ 3;
+    let req = b.root.join("request.bin");
+    let probe_req = b.root.join("probe-request.bin");
+    std::fs::write(&probe_req, b"FSC1\x01").unwrap();
+    // A file per answer, so a body can name two of them.
+    let answer = |name: &str, a: &[u8]| {
+        let p = b.root.join(format!("{name}.bin"));
+        std::fs::write(&p, [&b"FSC1"[..], a].concat()).unwrap();
+        format!("/bin/cat '{}'", p.display())
+    };
+    // Answers the question with `yes_or_no`; anything else (the "make a key" request) gets
+    // `then`. Absolute paths and builtins only: the helper's environment holds no PATH.
+    let two_step = |yes_or_no: &str, then: &str| {
+        format!(
+            "/bin/cat > '{r}'\nif /usr/bin/cmp -s '{r}' '{p}'; then {yes_or_no}; exit 0; fi\n{then}",
+            r = req.display(),
+            p = probe_req.display()
+        )
+    };
+    let hangs = format!("echo $$ > '{}'\nexec /bin/sleep 60", b.pidfile().display());
+    let yes = answer("yes", &[me, 1, 0]);
+
+    // The three "no" answers: a key file, and the line that says which.
+    for (what, body, no) in [
+        ("old macOS", Some(two_step(&answer("old", &[me, 1, 1]), "exit 1")), "no: macOS older than 26".to_string()),
+        ("no Secure Enclave", Some(two_step(&answer("noenclave", &[me, 1, 2]), "exit 1")), "no: no Secure Enclave".into()),
+        ("no helper installed", None, format!("no: no helper installed at {}", hp.display())),
+    ] {
+        let _ = std::fs::remove_file(&hp);
+        if let Some(body) = &body {
+            decoy(&hp, &b.log(), body);
+        }
+        b.clear_starts();
+        let key_path = b.root.join(format!("keys/{}.txt", what.replace(' ', "-")));
+        let (o, _) = b.run_at(&["key", "new"], &key_path);
+        let err = s(&o.stderr);
+        assert_eq!(o.status.code(), Some(0), "{what}: {err}");
+        let lines: Vec<&str> = err.lines().collect();
+        assert_eq!(lines[0], format!("fastsecrets key new: Secure Enclave key: {no}; making a key file instead"), "{what}");
+        assert_eq!(lines[1], format!("fastsecrets key new: created a file key at {}", key_path.display()), "{what}");
+        assert!(s(&o.stdout).starts_with("age1pq1"), "{what}: a file key recipient");
+        let k = fastsecrets::keyfile::parse(&std::fs::read(&key_path).unwrap()).unwrap();
+        assert!(k.file().is_some(), "{what}: not a key file");
+        assert_eq!(b.starts(), usize::from(body.is_some()), "{what}: helper starts");
+    }
+
+    // `--file` asks nothing, even with a helper that would say yes.
+    decoy(&hp, &b.log(), &two_step(&yes, "exit 1"));
+    b.clear_starts();
+    let key_path = b.root.join("keys/file.txt");
+    let (o, _) = b.run_at(&["key", "new", "--file"], &key_path);
+    assert_eq!(o.status.code(), Some(0), "--file: {}", s(&o.stderr));
+    assert!(!s(&o.stderr).contains("Secure Enclave"), "--file: {}", s(&o.stderr));
+    assert!(fastsecrets::keyfile::parse(&std::fs::read(&key_path).unwrap()).unwrap().file().is_some());
+    assert_eq!(b.starts(), 0, "--file started the helper");
+
+    // Failures, at the question and at "make a key": never a key file.
+    const ASK: &str = "cannot ask whether this Mac can hold a Secure Enclave key";
+    const MAKE: &str = "cannot make a Secure Enclave key";
+    const ERROR: &str = "the chip helper exited with an error";
+    const MALFORMED: &str = "the chip helper gave a malformed answer";
+    const BUILD: &str = "the chip helper and this binary are built for different keys (chip or test)";
+    const TIMEOUT: &str = "the chip helper did not answer within 5 seconds";
+    let rows: Vec<(&str, String, &str, &str, usize)> = vec![
+        ("exits with an error", "exit 1".into(), ASK, ERROR, 1),
+        ("answers something else", two_step(&answer("unknown", &[me, 1, 9]), "exit 1"), ASK, MALFORMED, 1),
+        ("the other build", two_step(&answer("otherbuild", &[other, 1, 0]), "exit 1"), ASK, BUILD, 1),
+        ("exits 3 after a yes", format!("/bin/cat > /dev/null\n{yes}\nexit 3"), ASK, ERROR, 1),
+        ("never answers", hangs.clone(), ASK, TIMEOUT, 1),
+        ("yes, then exits with an error", two_step(&yes, "exit 1"), MAKE, ERROR, 2),
+        ("yes, then a short answer", two_step(&yes, &answer("short", &[me, 2, 0, 40])), MAKE, MALFORMED, 2),
+        ("yes, then the other build", two_step(&yes, &answer("make-other", &[other, 2])), MAKE, BUILD, 2),
+        ("yes, then never answers", two_step(&yes, &hangs), MAKE, TIMEOUT, 2),
+    ];
+    for (what, body, at, reason, starts) in rows {
+        decoy(&hp, &b.log(), &body);
+        b.clear_starts();
+        let _ = std::fs::remove_file(b.pidfile());
+        let key_path = b.root.join("keys-not-made/key.txt");
+        let (o, took) = b.run_at(&["key", "new"], &key_path);
+        assert_eq!(o.status.code(), Some(1), "{what}: {}", s(&o.stderr));
+        assert!(o.stdout.is_empty(), "{what}: stdout");
+        assert_eq!(
+            s(&o.stderr),
+            format!(
+                "fastsecrets key new: {at}: {reason} (helper: {}); nothing was made; for a key file instead: fastsecrets key new --file\n",
+                hp.display()
+            ),
+            "{what}"
+        );
+        assert!(!b.root.join("keys-not-made").exists(), "{what}: a folder or a key was made");
+        assert_eq!(b.starts(), starts, "{what}: helper starts");
+        assert!(took < Duration::from_secs(7), "{what}: took {took:?}");
+        if let Ok(pid) = std::fs::read_to_string(b.pidfile()) {
+            assert!(gone(pid.trim().parse().unwrap()), "{what}: the helper was left running");
+        }
+    }
+}
+
 /// What the helper's environment and descriptors are: exactly one variable, and nothing
 /// but 0, 1 and 2 open (the decoy writes what it sees to files, then answers "yes").
 #[test]

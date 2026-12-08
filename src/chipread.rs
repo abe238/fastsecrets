@@ -18,7 +18,7 @@ use age_core::format::{FileKey, Stanza};
 use zeroize::Zeroizing;
 
 use crate::chip::{self, Entry, CT_PQ, MAX_ENTRIES_TRIED};
-use crate::chipkey::{ChipKey, MLKEM_PUBLIC};
+use crate::chipkey::{ChipKey, MAX_BLOB, MIN_BLOB, MLKEM_PUBLIC, P256_X963};
 use crate::p256tag::{Ecdh, EcdhError};
 
 /// The helper's file name in the binary's own version folder.
@@ -30,6 +30,7 @@ pub const RETRY_AFTER: Duration = Duration::from_millis(30);
 
 pub const MAGIC: &[u8; 4] = b"FSC1";
 pub const KIND_PROBE: u8 = 1;
+pub const KIND_MAKE_KEY: u8 = 2;
 pub const KIND_MLKEM: u8 = 4;
 /// The build byte of a helper built for the chip, and of one built with test keys.
 pub const BUILD_CHIP: u8 = 1;
@@ -194,6 +195,57 @@ pub fn parse_probe_answer(a: &[u8]) -> Result<Probe, Fault> {
         2 => Ok(Probe::NoEnclave),
         _ => Err(Fault::Malformed),
     }
+}
+
+/// A key the helper made (`key new`, W4): its two wrapped blobs and its two public halves.
+/// The blobs open nothing without this Mac's chip; they are zeroized on drop all the same,
+/// as every key blob is.
+pub struct MadeKey {
+    pub p256_blob: Zeroizing<Vec<u8>>,
+    pub mlkem_blob: Zeroizing<Vec<u8>>,
+    pub p256_x963: [u8; P256_X963],
+    pub mlkem_public: Vec<u8>,
+}
+
+pub fn make_key_request() -> Vec<u8> {
+    [&MAGIC[..], &[KIND_MAKE_KEY]].concat()
+}
+
+/// The longest answer to "make a key": both blobs at their largest.
+pub const MAKE_KEY_ANSWER_MAX: usize = 6 + 2 + MAX_BLOB + 2 + MAX_BLOB + P256_X963 + MLKEM_PUBLIC;
+
+/// Reads an answer to "make a key". Anything but the exact form of the expected build is a
+/// failure: each length is checked before it is used, and the whole answer must be used up.
+pub fn parse_make_key_answer(a: &[u8]) -> Result<MadeKey, Fault> {
+    if a.len() < 6 || &a[..4] != MAGIC || a[5] != KIND_MAKE_KEY {
+        return Err(Fault::Malformed);
+    }
+    if a[4] != expected_build() {
+        return Err(Fault::WrongBuild);
+    }
+    let body = &a[6..];
+    // A length-prefixed blob at `at`: its bytes and where the next field starts.
+    let blob = |at: usize| -> Option<(&[u8], usize)> {
+        let n = usize::from(u16::from_be_bytes([*body.get(at)?, *body.get(at + 1)?]));
+        if !(MIN_BLOB..=MAX_BLOB).contains(&n) {
+            return None;
+        }
+        Some((body.get(at + 2..at + 2 + n)?, at + 2 + n))
+    };
+    let (p256, at) = blob(0).ok_or(Fault::Malformed)?;
+    let (mlkem, at) = blob(at).ok_or(Fault::Malformed)?;
+    let rest = &body[at..];
+    if rest.len() != P256_X963 + MLKEM_PUBLIC {
+        return Err(Fault::Malformed);
+    }
+    let mut p256_x963 = [0u8; P256_X963];
+    p256_x963.copy_from_slice(&rest[..P256_X963]);
+    Ok(MadeKey {
+        p256_blob: Zeroizing::new(p256.to_vec()),
+        mlkem_blob: Zeroizing::new(mlkem.to_vec()),
+        p256_x963,
+        mlkem_public: rest[P256_X963..].to_vec(),
+    })
 }
 
 /// A started helper. Dropping one that has not finished kills it and collects it.
@@ -643,6 +695,45 @@ pub(crate) mod tests {
         assert_eq!(req.len(), 4 + 1 + 2 + 40 + 1 + 2 * CT_PQ);
         assert_eq!(&req[..7], &[b'F', b'S', b'C', b'1', KIND_MLKEM, 0, 40]);
         assert_eq!(req[47], 2);
+    }
+
+    /// "Make a key": the exact layout of the expected build, and nothing else. Every cut of
+    /// a good answer, and one byte more, is malformed (and none of it panics).
+    #[test]
+    fn the_make_key_answer_is_read_exactly() {
+        let answer = |build: u8, n: usize, m: usize| {
+            let mut a = [&MAGIC[..], &[build, KIND_MAKE_KEY]].concat();
+            for (len, fill) in [(n, 1u8), (m, 2u8)] {
+                a.extend_from_slice(&(len as u16).to_be_bytes());
+                a.extend(std::iter::repeat_n(fill, len));
+            }
+            a.extend_from_slice(&[4u8; P256_X963]);
+            a.extend_from_slice(&[5u8; MLKEM_PUBLIC]);
+            a
+        };
+        let me = expected_build();
+        assert_eq!(make_key_request(), b"FSC1\x02");
+        let a = answer(me, 97, 64);
+        let k = parse_make_key_answer(&a).unwrap();
+        assert!(k.p256_blob.len() == 97 && k.p256_blob.iter().all(|&b| b == 1), "the P-256 blob");
+        assert!(k.mlkem_blob.len() == 64 && k.mlkem_blob.iter().all(|&b| b == 2), "the ML-KEM blob");
+        assert!(k.p256_x963 == [4u8; P256_X963] && k.mlkem_public == vec![5u8; MLKEM_PUBLIC], "the public halves");
+        for cut in 0..a.len() {
+            assert_eq!(parse_make_key_answer(&a[..cut]).err(), Some(Fault::Malformed), "cut at {cut}");
+        }
+        assert_eq!(parse_make_key_answer(&[&a[..], &[0]].concat()).err(), Some(Fault::Malformed), "one byte more");
+        let other = me ^ BUILD_CHIP ^ BUILD_TEST_KEYS;
+        assert_eq!(parse_make_key_answer(&answer(other, 97, 64)).err(), Some(Fault::WrongBuild), "the other build");
+        for (n, m) in [(MIN_BLOB - 1, 64), (97, MAX_BLOB + 1), (0, 64)] {
+            assert_eq!(parse_make_key_answer(&answer(me, n, m)).err(), Some(Fault::Malformed), "blobs of {n} and {m} bytes");
+        }
+        for (n, m) in [(MIN_BLOB, MAX_BLOB), (MAX_BLOB, MIN_BLOB)] {
+            assert!(parse_make_key_answer(&answer(me, n, m)).is_ok(), "blobs of {n} and {m} bytes");
+        }
+        assert_eq!(answer(me, MAX_BLOB, MAX_BLOB).len(), MAKE_KEY_ANSWER_MAX);
+        let mut kind = a.clone();
+        kind[5] = KIND_PROBE;
+        assert_eq!(parse_make_key_answer(&kind).err(), Some(Fault::Malformed), "kind");
     }
 
     #[test]

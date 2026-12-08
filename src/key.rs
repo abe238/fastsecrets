@@ -16,6 +16,7 @@ use std::sync::atomic::Ordering;
 
 use zeroize::Zeroizing;
 
+use crate::chipread::{self, Failure};
 use crate::{audit, decrypt, harden_process, hidden, keyfile, pq, util, Config, STDOUT_CLOSED_AT_EXEC};
 
 const USAGE: &str = "usage: fastsecrets key
@@ -23,21 +24,24 @@ const USAGE: &str = "usage: fastsecrets key
 
   fastsecrets key        print this machine's public key (its line in recipients/) on
                          stdout, and what kind of key it is on stderr
-  fastsecrets key new    create this machine's key at $FASTSECRETS_KEY: a post-quantum
-                         key file that only you can read
-     --file              a key file (in this build, needed on a Mac)
+  fastsecrets key new    create this machine's key at $FASTSECRETS_KEY. On a Mac that
+                         can hold one, a post-quantum Secure Enclave key: the file is a
+                         handle that only this Mac's chip can use. Anywhere else, a
+                         post-quantum key file that only you can read.
+     --file              a key file, without asking the chip
 
 key new refuses, before any key is made: anything already at that path (a key is never
 replaced in place), a path inside the store, a folder that other users can write to, and
 a path inside a git work tree that git does not ignore. On a Mac a key file is kept out
-of Time Machine backups.
+of Time Machine backups. A Secure Enclave key cannot be copied or backed up: make the
+recovery key next (fastsecrets recovery init).
 
 A new key decrypts nothing until its public key is added to recipients/<scope>.txt on a
 machine that already has access, followed by: fastsecrets edit --reencrypt <scope>
 
 exit status:
   0  done
-  1  no key, or refused
+  1  no key, refused, or the chip helper failed (nothing is made)
   2  usage error
 
 environment:
@@ -127,12 +131,17 @@ fn make(cfg: &Config, force_file: bool) -> i32 {
         Ok(p) => p,
         Err(lines) => return stop(&lines),
     };
-    // 2. Which kind.
-    if let Err(lines) = which_kind(force_file) {
-        return stop(&lines);
-    }
+    // 2. Which kind (D19): a chip key only when the helper says yes.
+    let chip = match which_kind(force_file) {
+        Ok(chip) => chip,
+        Err(line) => return stop(&[line]),
+    };
     // 3. Make it in memory.
-    let (text, recipient) = pq::generate_key();
+    let made = if chip { make_chip() } else { Ok(pq::generate_key()) };
+    let (text, recipient) = match made {
+        Ok(m) => m,
+        Err(line) => return stop(&[line]),
+    };
     // 4. Read it back with the reader's own parser, from memory: what is written must be
     // exactly what a read accepts.
     let key = match read_back(text.as_bytes(), &recipient) {
@@ -140,11 +149,8 @@ fn make(cfg: &Config, force_file: bool) -> i32 {
         Err(why) => return stop(&[format!("{why}; nothing was written")]),
     };
     // 5. Prove it works before anyone adds it to a recipients list.
-    let Some(file_key) = key.file() else {
-        return stop(&["the new key does not read back as a file key; nothing was written".into()]);
-    };
-    if !self_test(&recipient, &decrypt::Decrypter::new(file_key)) {
-        return stop(&["the new key did not decrypt its own test message; nothing was written".into()]);
+    if let Err(why) = prove(&key, &recipient) {
+        return stop(&[format!("{why}; nothing was written")]);
     }
     // 6. Write it.
     let parent = path.parent().unwrap_or(Path::new("/"));
@@ -166,15 +172,45 @@ fn make(cfg: &Config, force_file: bool) -> i32 {
         Err(e) => return stop(&[format!("cannot write {}: {}; nothing was kept", path.display(), e.kind())]),
     }
     drop(text);
-    errln!("{NEW}: created a file key at {}", path.display());
-    // 7. Time Machine: a key file in a backup is a key anyone with the backup can use.
-    if let Some(line) = backup_line(&path) {
-        errln!("{NEW}: {line}");
+    if key.chip().is_some() {
+        errln!("{NEW}: created a Secure Enclave key at {}; the file is a handle only this Mac's chip can use", path.display());
+        // 7. A chip key's file is left in backups: it opens nothing on another Mac.
+        errln!("{NEW}: left in Time Machine backups: the file opens nothing on another Mac");
+    } else {
+        errln!("{NEW}: created a file key at {}", path.display());
+        // 7. Time Machine: a key file in a backup is a key anyone with the backup can use.
+        if let Some(line) = backup_line(&path) {
+            errln!("{NEW}: {line}");
+        }
     }
     // 8. What is next.
     errln!("{NEW}: on a machine that already has access, add this public key to");
     errln!("{NEW}: recipients/<scope>.txt and run: fastsecrets edit --reencrypt <scope>");
+    if key.chip().is_some() {
+        errln!("{NEW}: a Secure Enclave key cannot be copied or backed up, so if this Mac is lost, so is the key;");
+        errln!("{NEW}: make the recovery key next: fastsecrets recovery init");
+    }
     print_line(NEW, &recipient)
+}
+
+/// Step 5 for either kind: a random probe encrypted to the new recipient opens with the
+/// new key through the reader's own decrypt path. For a chip key that is one helper start
+/// and the P-256 step, with the reader's failure rules (W4b), and a failure names why.
+fn prove(key: &keyfile::Key, recipient: &str) -> Result<(), String> {
+    const FAILED: &str = "the new key did not decrypt its own test message";
+    match key {
+        keyfile::Key::File(k) => self_test(recipient, &decrypt::Decrypter::new(k)).then_some(()).ok_or_else(|| FAILED.into()),
+        keyfile::Key::Chip(k) => {
+            let id = chipread::ChipIdentity::new(k, chipread::SystemBackend::new());
+            if self_test(recipient, &decrypt::Decrypter::chip(&id)) {
+                return Ok(());
+            }
+            Err(match id.failure() {
+                Some(f) => format!("{FAILED}: {} (helper: {})", f.reason(), chipread::helper_shown().display()),
+                None => FAILED.into(),
+            })
+        }
+    }
 }
 
 /// Step 4: the key text read by the reader's own key file parser must give the key that
@@ -364,22 +400,67 @@ fn write_new(path: &Path, text: &[u8]) -> std::io::Result<()> {
     res
 }
 
-/// Step 2 (D19). This build makes key files only, so on a Mac that takes `--file`.
+/// Step 2 (D19): true for a chip key. `--file` asks nothing. Otherwise the helper in this
+/// binary's own version folder is asked: yes is a chip key; each of the three "no" answers
+/// is a key file and one line that says which; a failure is the one line of the refusal,
+/// never a silent key file.
 #[cfg(target_os = "macos")]
-fn which_kind(force_file: bool) -> Result<(), Vec<String>> {
+fn which_kind(force_file: bool) -> Result<bool, String> {
     if force_file {
-        return Ok(());
+        return Ok(false);
     }
-    Err(vec![
-        "on a Mac, key new without --file asks the chip helper, which this build does not do yet; nothing was made".into(),
-        "for a key file: fastsecrets key new --file".into(),
-    ])
+    let answer = match chipread::helper_path() {
+        Some(h) => crate::chip_macos::probe(&h),
+        None => Ok(chipread::Probe::NotInstalled),
+    };
+    match answer {
+        Ok(chipread::Probe::Yes) => Ok(true),
+        Ok(no) => {
+            errln!("{NEW}: Secure Enclave key: {}; making a key file instead", no.line(&chipread::helper_shown()));
+            Ok(false)
+        }
+        Err(f) => Err(helper_failed("cannot ask whether this Mac can hold a Secure Enclave key", f)),
+    }
 }
 
 /// Step 2 (D19): off a Mac there is no chip, so always a key file.
 #[cfg(not(target_os = "macos"))]
-fn which_kind(_force_file: bool) -> Result<(), Vec<String>> {
-    Ok(())
+fn which_kind(_force_file: bool) -> Result<bool, String> {
+    Ok(false)
+}
+
+/// The one line of a helper failure in steps 2 and 3: why, the helper's path, and the way
+/// to a key file.
+#[cfg(target_os = "macos")]
+fn helper_failed(what: &str, f: chipread::Fault) -> String {
+    format!(
+        "{what}: {} (helper: {}); nothing was made; for a key file instead: fastsecrets key new --file",
+        f.reason(),
+        chipread::helper_shown().display()
+    )
+}
+
+/// Step 3 for a chip key: the helper makes it in the chip (access control "none"), and
+/// W4b's render function writes its key file text, in memory.
+#[cfg(target_os = "macos")]
+fn make_chip() -> Result<(Zeroizing<String>, String), String> {
+    const WHAT: &str = "cannot make a Secure Enclave key";
+    // The probe said yes, so the path resolved; an empty one is "not installed".
+    let helper = chipread::helper_path().unwrap_or_default();
+    let made = crate::chip_macos::make_key(&helper).map_err(|f| helper_failed(WHAT, f))?;
+    // The render errors are fixed text: nothing of the blobs is in them.
+    crate::chipkey::render(&made.p256_blob, &made.mlkem_blob, &made.mlkem_public, &made.p256_x963, util::now_secs()).map_err(|why| {
+        format!(
+            "{WHAT}: the chip helper's new key is refused ({why}) (helper: {}); nothing was made; for a key file instead: fastsecrets key new --file",
+            chipread::helper_shown().display()
+        )
+    })
+}
+
+/// Off a Mac `which_kind` never says chip.
+#[cfg(not(target_os = "macos"))]
+fn make_chip() -> Result<(Zeroizing<String>, String), String> {
+    Err("there is no Secure Enclave off a Mac; nothing was made".into())
 }
 
 /// Step 7 on a Mac: the line that says whether the new key file is out of Time Machine

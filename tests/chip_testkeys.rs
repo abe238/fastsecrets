@@ -106,6 +106,61 @@ fn four_entries_and_the_fifth() {
     four_entries_one_start(&b, &helper, &made, Some(&scalar(&made)));
 }
 
+/// `key new` end to end with the test-keys helper (software keys stand in for the chip):
+/// the question says yes, the helper makes the key, the file W4b's parser reads is written
+/// after the self-test, then `key` shows it and `get` reads with it. The key file is in the
+/// box's temp folder; the helper sits in the box's version folder, the only place
+/// `key new` looks.
+#[test]
+fn key_new_makes_a_chip_key_end_to_end() {
+    let helper = helper_from(VAR);
+    let b = ChipBox::new("keynew");
+    b.install(Helper::Good(&helper));
+    let key_path = b.root.join("keys/key.txt");
+    key_new_chip_end_to_end(&b, &key_path);
+    // Never replaced in place: a second run stops at the path rule, before the helper.
+    b.clear_starts();
+    let (o, _) = b.run_at(&["key", "new"], &key_path);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(s(&o.stderr).contains("a key is never replaced in place"), "{}", s(&o.stderr));
+    assert_eq!(b.starts(), 0, "the second run asked the helper");
+}
+
+/// A chip key whose self-test fails (the helper fails from its third start on, the
+/// self-test's start and its one second try) is never written: exit 1, the reason and the
+/// helper's path in one line, no file, no folder made.
+#[test]
+fn key_new_writes_nothing_when_the_self_test_fails() {
+    let helper = helper_from(VAR);
+    let b = ChipBox::new("keynew-selftest");
+    let real = b.root.join("real-helper");
+    std::fs::copy(&helper, &real).unwrap();
+    // Builtins only: the helper's environment holds no PATH.
+    let script = format!(
+        "#!/bin/bash\necho start >> '{log}'\nn=0\nwhile IFS= read -r _; do n=$((n+1)); done < '{log}'\n\
+         if [ \"$n\" -ge 3 ]; then exit 1; fi\nexec '{real}'\n",
+        log = b.log().display(),
+        real = real.display()
+    );
+    std::fs::write(b.helper_path(), script).unwrap();
+    std::fs::set_permissions(b.helper_path(), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let key_path = b.root.join("keys/key.txt");
+    let (o, _) = b.run_at(&["key", "new"], &key_path);
+    let err = s(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(o.stdout.is_empty());
+    assert_eq!(
+        err,
+        format!(
+            "fastsecrets key new: the new key did not decrypt its own test message: the chip helper exited with an error \
+             (helper: {}); nothing was written\n",
+            b.helper_path().display()
+        )
+    );
+    assert_eq!(b.starts(), 4, "the question, the key, the self-test and its second try");
+    assert!(!b.root.join("keys").exists(), "a folder was made for a key that was not written");
+}
+
 /// A key file with access control other than "none": refused before any helper start.
 #[test]
 fn access_control_other_than_none_starts_no_helper() {

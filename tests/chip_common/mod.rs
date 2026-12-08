@@ -239,6 +239,78 @@ impl ChipBox {
         feeder.join().unwrap();
         (o, t0.elapsed())
     }
+
+    /// `fastsecrets ARGS...` with the key file at `key` (a path: `key new` writes it), a
+    /// cleared environment, and a time it took. Nothing of a key file is ever in the output
+    /// (checked here).
+    pub fn run_at(&self, args: &[&str], key: &Path) -> (Output, Duration) {
+        let t0 = Instant::now();
+        let o = Command::new(self.root.join("bin/fastsecrets"))
+            .args(args)
+            .env_clear()
+            .env("HOME", self.root.join("home"))
+            .env("FASTSECRETS_DIR", self.root.join("home/.fastsecrets/store"))
+            .env("FASTSECRETS_KEY", key)
+            .env("FASTSECRETS_STATE_DIR", self.state())
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(&self.root)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        for b in [&o.stdout, &o.stderr] {
+            let t = s(b);
+            assert!(!t.contains("SECRET-KEY") && !t.contains("AGE-PLUGIN-"), "key text in the output of {args:?}");
+        }
+        (o, t0.elapsed())
+    }
+}
+
+/// `key new` with a helper that makes keys at the helper's path (the test-keys helper in
+/// set B; the chip's own, on GitHub's machine only, in chip_keynew_ci.rs), end to end: a
+/// chip key at `key_path` that W4b's parser reads, made after the self-test, then `key`
+/// shows it and `get` reads a store file with it. Counts the keys it asked the helper to
+/// make in `KEYS_MADE`. The key file is left for the caller to remove.
+pub fn key_new_chip_end_to_end(b: &ChipBox, key_path: &Path) {
+    b.reset();
+    let (o, _) = b.run_at(&["key", "new"], key_path);
+    // The second start is the "make a key" request (the first is the question).
+    KEYS_MADE.fetch_add(usize::from(b.starts() >= 2), Ordering::SeqCst);
+    let err = s(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "key new: {err}");
+    assert!(!err.contains("making a key file instead"), "the helper said no: {err}");
+    assert_eq!(b.starts(), 3, "key new: the question, the key, the self-test: {err}");
+    let recipient = s(&o.stdout).trim_end().to_string();
+    assert!(recipient.starts_with("age1tagpq1") && s(&o.stdout) == format!("{recipient}\n"), "key new: a chip recipient on stdout");
+    for want in [
+        format!("fastsecrets key new: created a Secure Enclave key at {}; the file is a handle only this Mac's chip can use", key_path.display()),
+        "fastsecrets key new: left in Time Machine backups: the file opens nothing on another Mac".into(),
+        "fastsecrets key new: recipients/<scope>.txt and run: fastsecrets edit --reencrypt <scope>".into(),
+        "fastsecrets key new: make the recovery key next: fastsecrets recovery init".into(),
+    ] {
+        assert!(err.lines().any(|l| l == want), "key new: wanted {want:?} in: {err}");
+    }
+    // What was written is what W4b's parser reads: a chip key, mode 600, the same recipient.
+    let mode = std::fs::metadata(key_path).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o600, "the key file's mode");
+    let text = Zeroizing::new(std::fs::read(key_path).unwrap());
+    assert!(fastsecrets::chipkey::is_pq_chip_file(&text), "the written file is not a post-quantum chip key");
+    match fastsecrets::keyfile::parse(&text) {
+        Ok(k) => assert!(k.chip().is_some() && k.recipient() == recipient, "the written file reads as another key"),
+        Err(why) => panic!("the written file is refused: {why}"),
+    }
+    // `key` shows it with no helper start.
+    b.clear_starts();
+    let (o, _) = b.run_at(&["key"], key_path);
+    assert_eq!(o.status.code(), Some(0), "key: {}", s(&o.stderr));
+    assert_eq!(s(&o.stdout), format!("{recipient}\n"), "key: the recipient");
+    assert!(s(&o.stderr).contains("Secure Enclave key"), "key: {}", s(&o.stderr));
+    assert_eq!(b.starts(), 0, "key: no helper start");
+    // One read with it.
+    b.scope("a.env.age", &encrypt_to(&[&recipient], PLAIN, false));
+    let (o, _) = b.run_at(&["get", "CHIP_DUMMY"], key_path);
+    assert_eq!(o.status.code(), Some(0), "get: {}", s(&o.stderr));
+    assert!(o.stdout == b"made-up-value-1", "get: other bytes");
+    assert_eq!(b.starts(), 1, "get: one helper start");
 }
 
 impl Drop for ChipBox {

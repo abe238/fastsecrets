@@ -282,6 +282,21 @@ jobs:
             -o "$FASTSECRETS_TEST_PROMPT_KEYMAKER" tests/chip-prompt-key/main.swift
           codesign -s - -f "$FASTSECRETS_TEST_PROMPT_KEYMAKER"
           cargo test --locked --test chip_real -- --exact a_key_that_needs_a_prompt_fails_at_once --ignored --nocapture
+      # `key new` with the real chip: one throwaway chip key, its file in RUNNER_TEMP, removed
+      # by the test. Its own gate and helper variables, never set C's (set C also runs on the
+      # owner's Mac, where no chip key is made). The test fails on anything short of a full
+      # run; the count line proves it ran at all.
+      - name: key new makes a chip key (Apple silicon)
+        if: matrix.os == 'macos-26'
+        env:
+          FASTSECRETS_TEST_CI_CHIP_KEYFILE: "1"
+          FASTSECRETS_TEST_CI_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
+        run: |
+          rc=0
+          cargo test --locked --test chip_keynew_ci -- --nocapture > "$RUNNER_TEMP/keynew-ci.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/keynew-ci.txt"
+          [ "$rc" -eq 0 ] || exit "$rc"
+          if ! grep -q "chip keys made in this test: 1" "$RUNNER_TEMP/keynew-ci.txt"; then echo "the key new test made no chip key"; exit 1; fi
       - name: the helper answers no (Intel, no Secure Enclave)
         if: matrix.os == 'macos-26-intel'
         env:

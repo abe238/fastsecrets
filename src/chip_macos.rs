@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Instant;
 
 use crate::chip::CT_PQ;
-use crate::chipread::{self, Backend, Fault, MlkemAnswer, Pending, Probe, TIME_LIMIT};
+use crate::chipread::{self, Backend, Fault, MadeKey, MlkemAnswer, Pending, Probe, TIME_LIMIT};
 use crate::p256tag::Ecdh;
 use crate::CF_ENCODING_AT_EXEC;
 use zeroize::Zeroizing;
@@ -335,6 +335,13 @@ pub fn probe(helper: &Path) -> Result<Probe, Fault> {
     chipread::parse_probe_answer(&out)
 }
 
+/// Makes a key in this Mac's chip, access control "none" (`key new`, W4). No second try: an
+/// answer lost after the chip made a key would make a second key, not repeat the first.
+pub fn make_key(helper: &Path) -> Result<MadeKey, Fault> {
+    let out = Running::start(helper, chipread::make_key_request())?.run(chipread::MAKE_KEY_ANSWER_MAX)?;
+    chipread::parse_make_key_answer(&out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,6 +356,8 @@ mod tests {
         let sys = System { helper: rel.to_path_buf() };
         assert_eq!(sys.start(&[0u8; 40], &[&[0u8; CT_PQ]]).err(), Some(Fault::NotInstalled));
         assert_eq!(probe(rel), Ok(Probe::NotInstalled));
+        assert_eq!(make_key(rel).err(), Some(Fault::NotInstalled));
+        assert_eq!(make_key(Path::new("")).err(), Some(Fault::NotInstalled));
         let none = System { helper: PathBuf::new() };
         assert_eq!(none.start(&[0u8; 40], &[&[0u8; CT_PQ]]).err(), Some(Fault::NotInstalled));
     }
