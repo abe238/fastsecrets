@@ -69,10 +69,10 @@ Nothing here is done yet. The repository is local and private until every box is
       `/usr/bin/caffeinate -i cargo test --locked --test chip_speed -- --ignored --nocapture`.
       The gate (row 3 against row 1): a post-quantum chip read at most 4 ms slower at p50
       than 0.6.0's, back to back. A row that is busy, has more than 1% failed reads, has
-      too few reads or is not served gives no verdict, and so does a run whose results.txt
-      says "run: NOT VALID": run again (2 more Secure Enclave keys, so the
-      owner's say-so again). Keep `results.txt` and `raw.csv`. The harness ran
-      with test keys only so far; real mode has not run yet.
+      too few successful reads or is not served gives no verdict, and so does a run whose
+      results.txt says "run: NOT VALID": run again (2 more Secure Enclave keys, so the
+      owner's say-so again). Keep `results.txt` and `raw.csv`. The harness ran with test
+      keys only so far; real mode has not run yet.
 
 ## Every release
 
