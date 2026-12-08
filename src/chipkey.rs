@@ -258,7 +258,9 @@ pub fn render(
     payload.extend_from_slice(p256_blob);
     payload.extend_from_slice(&(mlkem_blob.len() as u16).to_be_bytes());
     payload.extend_from_slice(mlkem_blob);
-    let line = Zeroizing::new(bech32::encode(KEY_HRP, &payload).to_ascii_uppercase());
+    // Both texts of the payload are zeroized: the lowercase one too, not only the line.
+    let lower = Zeroizing::new(bech32::encode(KEY_HRP, &payload));
+    let line = Zeroizing::new(lower.to_ascii_uppercase());
     let head = format!(
         "# created: {}\n# access control: none\n# public key: {classic}\n# public key (post-quantum): {recipient}\n",
         crate::util::utc_stamp(created_unix)

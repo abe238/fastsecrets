@@ -215,6 +215,11 @@ impl ChipBox {
     /// `fastsecrets ARGS...` with the key file text on standard input (FASTSECRETS_KEY is
     /// /dev/stdin), a cleared environment, and a time it took.
     pub fn run(&self, args: &[&str], key: &str) -> (Output, Duration) {
+        self.run_env(args, key, &[])
+    }
+
+    /// `run`, with `extra` variables added to the cleared environment.
+    pub fn run_env(&self, args: &[&str], key: &str, extra: &[(&str, &str)]) -> (Output, Duration) {
         let mut c = Command::new(self.root.join("bin/fastsecrets"))
             .args(args)
             .env_clear()
@@ -223,6 +228,7 @@ impl ChipBox {
             .env("FASTSECRETS_KEY", "/dev/stdin")
             .env("FASTSECRETS_STATE_DIR", self.state())
             .env("PATH", "/usr/bin:/bin")
+            .envs(extra.iter().copied())
             .current_dir(&self.root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

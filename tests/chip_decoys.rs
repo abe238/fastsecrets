@@ -293,8 +293,17 @@ fn key_new_asks_the_helper_and_never_falls_back_silently() {
     const CANNOT_START: &str = "the chip helper could not be started";
     // Installed, and will not start: a helper file that is not executable.
     const NOT_EXECUTABLE: &str = "is there and will not start";
+    // Something at the helper's path that nothing can start, which `probe` calls "not
+    // installed": a link that leads nowhere, a folder, a version folder that cannot be
+    // looked into. A stop as well, never a key file.
+    const DANGLING: &str = "a link that leads nowhere";
+    const FOLDER: &str = "a folder";
+    const UNSEARCHABLE: &str = "a version folder it cannot look into";
     let rows: Vec<(&str, String, &str, &str, usize)> = vec![
         (NOT_EXECUTABLE, "exit 0".into(), ASK, CANNOT_START, 0),
+        (DANGLING, String::new(), ASK, CANNOT_START, 0),
+        (FOLDER, String::new(), ASK, CANNOT_START, 0),
+        (UNSEARCHABLE, String::new(), ASK, CANNOT_START, 0),
         ("exits with an error", "exit 1".into(), ASK, ERROR, 1),
         ("answers something else", two_step(&answer("unknown", &[me, 1, 9]), "exit 1"), ASK, MALFORMED, 1),
         ("the other build", two_step(&answer("otherbuild", &[other, 1, 0]), "exit 1"), ASK, BUILD, 1),
@@ -306,7 +315,15 @@ fn key_new_asks_the_helper_and_never_falls_back_silently() {
         ("yes, then never answers", two_step(&yes, &hangs), MAKE, TIMEOUT, 2),
     ];
     for (what, body, at, reason, starts) in rows {
-        decoy(&hp, &b.log(), &body);
+        // Whatever the row before left at the path (a write would follow a dangling link).
+        let _ = std::fs::remove_file(&hp);
+        let _ = std::fs::remove_dir(&hp);
+        match what {
+            DANGLING => std::os::unix::fs::symlink(b.root.join("nowhere"), &hp).unwrap(),
+            FOLDER => std::fs::create_dir(&hp).unwrap(),
+            UNSEARCHABLE => std::fs::set_permissions(b.libexec(), std::fs::Permissions::from_mode(0o600)).unwrap(),
+            _ => decoy(&hp, &b.log(), &body),
+        }
         if what == NOT_EXECUTABLE {
             std::fs::set_permissions(&hp, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
@@ -314,6 +331,9 @@ fn key_new_asks_the_helper_and_never_falls_back_silently() {
         let _ = std::fs::remove_file(b.pidfile());
         let key_path = b.root.join("keys-not-made/key.txt");
         let (o, took) = b.run_at(&["key", "new"], &key_path);
+        if what == UNSEARCHABLE {
+            std::fs::set_permissions(b.libexec(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         assert_eq!(o.status.code(), Some(1), "{what}: {}", s(&o.stderr));
         assert!(o.stdout.is_empty(), "{what}: stdout");
         assert_eq!(

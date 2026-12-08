@@ -226,10 +226,14 @@ fn access_control_other_than_none_starts_no_helper() {
     b.install(Helper::Good(&helper));
     b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
     let key = made.key_file().replace("# access control: none", "# access control: passcode");
-    let (o, _) = b.run(&["get", "CHIP_DUMMY"], &key);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(s(&o.stderr).contains("access control other than 'none'"), "{}", s(&o.stderr));
-    assert_eq!(b.starts(), 0);
+    // This test once got "no age identity at /dev/stdin" (cause unknown). With the trace on,
+    // standard error in every failure message says how the key path's look failed (phase
+    // names, times and an error kind only; the key goes in on standard input).
+    let (o, _) = b.run_env(&["get", "CHIP_DUMMY"], &key, &[("FASTSECRETS_TRACE", "1")]);
+    let err = s(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(err.contains("access control other than 'none'"), "{err}");
+    assert_eq!(b.starts(), 0, "{err}");
 }
 
 /// The test-keys binary refuses a helper built for the chip (the build byte).

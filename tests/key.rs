@@ -282,6 +282,35 @@ fn key_new_inside_a_git_work_tree() {
     assert!(!marker.exists(), "git ran outside a work tree");
 }
 
+/// The caller's git variables that point git at another repository, index or settings do
+/// not reach the git that is asked: with `GIT_INDEX_FILE` at a file git cannot read as an
+/// index (git stops on it), the answer is the same as without it, ignored or not.
+#[test]
+fn key_new_asks_git_without_the_callers_repository_variables() {
+    let s = Sandbox::new("key-gitenv");
+    let dot = s.root.join("dot");
+    mkdir_mode(&dot, 0o700);
+    git(&dot, &["init", "-q"]);
+    std::fs::write(dot.join(".gitignore"), "keys/\n").unwrap();
+    let not_an_index = s.root.join("not-an-index");
+    std::fs::write(&not_an_index, "not an index\n").unwrap();
+    for (name, index) in [("a", None), ("b", Some(&not_an_index))] {
+        let p = dot.join(format!("keys/{name}.txt"));
+        let mut c = key(&s, &p, &["new", "--file"]);
+        if let Some(i) = index {
+            c.env("GIT_INDEX_FILE", i);
+        }
+        let o = out(&mut c);
+        assert_eq!(code(&o), 0, "ignored, GIT_INDEX_FILE {}: {}", index.is_some(), err(&o));
+        let p = dot.join(format!("other-{name}/key.txt"));
+        let mut c = key(&s, &p, &["new", "--file"]);
+        if let Some(i) = index {
+            c.env("GIT_INDEX_FILE", i);
+        }
+        refused(&out(&mut c), "and git does not ignore it", &p);
+    }
+}
+
 /// The W3 review's rule: the default `~/.fastsecrets` that is the user's and open to others
 /// is made 700, with one line; a link there, and any other folder, is left as it is.
 #[test]

@@ -268,6 +268,10 @@ fn check_path(key: &Path, store: &Path) -> Result<PathBuf, Vec<String>> {
     }
     // The folder the key goes into, or the nearest one above it that exists: another user
     // who can write there could swap the file, or a folder above it, for their own.
+    // Ceiling: only that one folder is checked. A folder further up that others can write,
+    // or a link in the path as given that sits in such a folder, is not. The upgrade: walk
+    // each component of the path as given and refuse a folder others can write unless it
+    // is sticky and owned by the user or root.
     let mode = std::fs::metadata(&folder).map(|m| m.mode()).unwrap_or(0o777);
     if mode & 0o022 != 0 {
         return Err(vec![
@@ -334,14 +338,37 @@ fn git_ignores(folder: &Path, real: &Path, shown: &str) -> Result<(), Vec<String
     let Some(top) = folder.ancestors().find(|a| std::fs::symlink_metadata(a.join(".git")).is_ok()) else {
         return Ok(());
     };
-    let status = Command::new("git")
+    // The caller's variables that would point git at another repository, index or object
+    // store than the one found here, or add settings: the list `git rev-parse
+    // --local-env-vars` prints (git 2.54.0), and the config ones it leaves out.
+    const CALLER_GIT_VARS: [&str; 17] = [
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CONFIG",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_GRAFT_FILE",
+        "GIT_INDEX_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_PREFIX",
+        "GIT_SHALLOW_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+    ];
+    let mut git = Command::new("git");
+    for v in CALLER_GIT_VARS {
+        git.env_remove(v);
+    }
+    let status = git
         .arg("-C")
         .arg(folder)
         .args(["check-ignore", "-q", "--"])
         .arg(real)
-        // These would point git at another repository than the one found here.
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -382,7 +409,8 @@ fn tighten_default_folder(parent: &Path) -> Option<String> {
     Some(format!("{} was open to other users (mode {:o}); made it private (700)", parent.display(), m.mode() & 0o7777))
 }
 
-/// Exclusive create, no link followed, mode 600, written whole and synced (B4). A failure
+/// Exclusive create, no link followed, mode 600, written whole and synced, and then its
+/// folder synced too, so the new name survives a crash as well as the bytes (B4). A failure
 /// after the create removes the file this run made, and only that one: a file that was
 /// there first is never touched (the create fails with AlreadyExists).
 fn write_new(path: &Path, text: &[u8]) -> std::io::Result<()> {
@@ -392,7 +420,8 @@ fn write_new(path: &Path, text: &[u8]) -> std::io::Result<()> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)?;
-    let res = f.write_all(text).and_then(|()| f.sync_all());
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let res = f.write_all(text).and_then(|()| f.sync_all()).and_then(|()| std::fs::File::open(folder)?.sync_all());
     if res.is_err() {
         drop(f);
         let _ = std::fs::remove_file(path);
@@ -409,9 +438,18 @@ fn which_kind(force_file: bool) -> Result<bool, String> {
     if force_file {
         return Ok(false);
     }
-    let answer = match chipread::helper_path() {
-        Some(h) => crate::chip_macos::probe(&h),
+    let helper = chipread::helper_path();
+    let answer = match &helper {
+        Some(h) => crate::chip_macos::probe(h),
         None => Ok(chipread::Probe::NotInstalled),
+    };
+    // `probe` says "not installed" whenever no file can be started at the path. Something
+    // there all the same (a link that leads nowhere, a folder), or a path that cannot be
+    // looked at, is a helper that will not start: a stop, never a silent key file.
+    let there = |h: &Path| !std::fs::symlink_metadata(h).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    let answer = match answer {
+        Ok(chipread::Probe::NotInstalled) if helper.as_deref().is_some_and(there) => Err(chipread::Fault::CannotStart),
+        a => a,
     };
     match answer {
         Ok(chipread::Probe::Yes) => Ok(true),
