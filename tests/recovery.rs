@@ -835,6 +835,61 @@ fn recovery_test_names_each_result() {
     assert!(log.lines().any(|l| l.contains("\trecovery-test\t")), "no access log line");
 }
 
+/// A folder of the store that is there and cannot be listed is never taken for an empty
+/// one: `recovery test` names it and exits 1 (store/ and recipients/ in turn), and `init`
+/// stops in step 1, before any prompt, and makes nothing. Each folder's mode is put back
+/// before any assertion (by the guard, on a panic too), so the sandbox can be removed.
+/// Root lists a folder at mode 000 anyway: then there is nothing to check.
+#[test]
+fn a_folder_that_cannot_be_listed_is_a_miss() {
+    struct Locked(PathBuf);
+    impl Drop for Locked {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    let lock = |p: PathBuf| {
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let guard = Locked(p);
+        if std::fs::read_dir(&guard.0).is_ok() {
+            println!("!!! a_folder_that_cannot_be_listed_is_a_miss: {} lists at mode 000 (root?): not checked", guard.0.display());
+            return None;
+        }
+        Some(guard)
+    };
+
+    let t = T::new("unlisted");
+    let (text, rk) = new_key();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.list("all"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me, &rk], "ALPHA=alpha-value-1\n")).unwrap();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    for (dir, want) in [("store", "  store/: cannot be listed (permission denied)"), ("recipients", "  recipients/: cannot be listed (permission denied)")] {
+        let Some(guard) = lock(t.dir().join(dir)) else { continue };
+        let (code, out) = t.typed(&["recovery", "test", file.to_str().unwrap()], &[PREFAB]);
+        drop(guard);
+        assert_eq!(code, 1, "{dir}: {}", last_lines(&out));
+        assert!(out.contains(want), "{dir}: wanted {want:?} in: {}", last_lines(&out));
+        assert!(!out.contains("no store files yet") && !out.contains("open with this key and passphrase"), "{dir}: {}", last_lines(&out));
+    }
+
+    let t = T::new("unlisted-init");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    let file = t.s.root.join("rk.age");
+    let Some(guard) = lock(t.dir().join("store")) else { return };
+    // Ctrl-C at any prompt, so a run that wrongly gets that far ends at once; with
+    // --own-passphrase no passphrase is ever shown.
+    let mut c = t.cmd(&["recovery", "init", "--own-passphrase", "--out", file.to_str().unwrap()]);
+    let (code, out) = on_pty(&mut c, LIMIT, |_, prompt| prompt.then(|| vec![3]));
+    drop(guard);
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("cannot look at") && out.contains("permission denied; nothing was made"), "{out}");
+    assert!(!out.contains("passphrase"), "{out}");
+    assert!(!file.exists() && !t.dir().join("recovery.pub").exists());
+}
+
 /// Stops before anything is enrolled: an empty or mismatched own passphrase; an `--out`
 /// inside the store or at a link; Ctrl-C at the prompt, which on a fresh run removes the
 /// file the run made and on a repeated run leaves it as it was.

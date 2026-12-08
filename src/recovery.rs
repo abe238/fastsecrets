@@ -258,7 +258,12 @@ fn init_run(cfg: &Config, file: &Path, own: bool) -> i32 {
     }
     let scopes = match read_scopes(store, &me) {
         Ok(s) => s,
-        Err(lines) => return stop(&lines),
+        Err(mut lines) => {
+            if let Some(l) = lines.last_mut() {
+                l.push_str("; nothing was made");
+            }
+            return stop(&lines);
+        }
     };
     if !scopes.iter().any(|s| s.mine) {
         return stop(&["this machine is in no recipients list".into()]);
@@ -377,35 +382,36 @@ fn keep_line(file: &Path) -> String {
 
 /// Every `recipients/<scope>.txt`, byte-sorted (bash's glob order in the C locale). Each
 /// must be a scope name and parse as a recipients list (D4): a list that does not is a
-/// stop, because then nobody can say whether this machine is on it.
+/// stop, because then nobody can say whether this machine is on it. So is a folder or a
+/// store file that cannot be looked at: only "not there" means not there, or a scope with
+/// a file would be taken for an empty one, listed and never re-encrypted. The lines say
+/// what failed; the caller says what that leaves.
 fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
     let dir = store.join("recipients");
-    let mut names: Vec<OsString> = match std::fs::read_dir(&dir) {
-        Ok(rd) => rd.filter_map(|e| e.ok().map(|e| e.file_name())).collect(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(vec![format!("cannot read {}: {}", dir.display(), e.kind())]),
-    };
-    names.retain(|n| n.as_bytes().ends_with(b".txt") && !n.as_bytes().starts_with(b"."));
-    names.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    let names = sorted_names(&dir, b".txt").map_err(|e| vec![format!("cannot read {}: {}", dir.display(), e.kind())])?;
     let mut out = Vec::new();
     for n in names {
         let b = n.as_bytes();
         let name = &b[..b.len() - 4];
         if name.is_empty() || !name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-') {
             return Err(vec![format!(
-                "recipients/{}: not a scope name (letters, digits, _ and - only); nothing was made",
+                "recipients/{}: not a scope name (letters, digits, _ and - only)",
                 String::from_utf8_lossy(&util::sanitize(b))
             )]);
         }
         let name = String::from_utf8_lossy(name).into_owned();
         let list = dir.join(&n);
         let text = std::fs::read(&list).map_err(|e| vec![format!("cannot read {}: {}", list.display(), e.kind())])?;
-        let r = pq::parse_recipients(&text).map_err(|why| vec![format!("recipients/{name}.txt: {why}; nothing was made")])?;
-        let files = ["env", "logins"]
-            .iter()
-            .map(|k| store.join("store").join(format!("{name}.{k}.age")))
-            .filter(|p| std::fs::symlink_metadata(p).is_ok())
-            .collect();
+        let r = pq::parse_recipients(&text).map_err(|why| vec![format!("recipients/{name}.txt: {why}")])?;
+        let mut files = Vec::new();
+        for k in ["env", "logins"] {
+            let p = store.join("store").join(format!("{name}.{k}.age"));
+            match std::fs::symlink_metadata(&p) {
+                Ok(_) => files.push(p),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(vec![format!("cannot look at {}: {}", p.display(), e.kind())]),
+            }
+        }
         out.push(Scope { mine: r.contains(me), name, list, files });
     }
     Ok(out)
@@ -900,7 +906,18 @@ fn test(cfg: &Config, file: &Path) -> i32 {
             }
         }
     }
-    let lists = sorted_names(&store.join("recipients"), b".txt");
+    // A folder that is there and cannot be listed proves nothing: it is named, and fails
+    // the test, as 0.6.0 failed a store it found no files in.
+    let mut unlisted = 0;
+    let lists = sorted_names(&store.join("recipients"), b".txt").unwrap_or_else(|e| {
+        unlisted += 1;
+        errln!("  recipients/: cannot be listed ({})", e.kind());
+        Vec::new()
+    });
+    if lists.is_empty() && unlisted == 0 {
+        misses += 1;
+        errln!("  recipients/: no recipients list holds this key");
+    }
     for n in &lists {
         let shown = String::from_utf8_lossy(&util::sanitize(n.as_bytes())).into_owned();
         match std::fs::read(store.join("recipients").join(n)).map_err(|e| e.kind().to_string()).and_then(|t| pq::parse_recipients(&t)) {
@@ -915,7 +932,11 @@ fn test(cfg: &Config, file: &Path) -> i32 {
             }
         }
     }
-    let files = sorted_names(&store.join("store"), b".age");
+    let files = sorted_names(&store.join("store"), b".age").unwrap_or_else(|e| {
+        unlisted += 1;
+        errln!("  store/: cannot be listed ({})", e.kind());
+        Vec::new()
+    });
     let mut bad = 0;
     for n in &files {
         let shown = String::from_utf8_lossy(&util::sanitize(n.as_bytes())).into_owned();
@@ -945,6 +966,10 @@ fn test(cfg: &Config, file: &Path) -> i32 {
         errln!("{TEST}: add its public key to that scope's recipients file and run: fastsecrets edit --reencrypt <scope>");
         return 1;
     }
+    if unlisted > 0 {
+        errln!("{TEST}: part of the store cannot be listed (see above), so this key is not proven to open all of it");
+        return 1;
+    }
     if misses > 0 {
         errln!(
             "{TEST}: {} store file(s) open, but the store does not hold this key everywhere (see above)",
@@ -961,14 +986,18 @@ fn test(cfg: &Config, file: &Path) -> i32 {
 }
 
 /// The entries of `dir` that end in `suffix` and do not start with `.`, byte-sorted (bash's
-/// glob order in the C locale). A folder that is not there has none.
-fn sorted_names(dir: &Path, suffix: &[u8]) -> Vec<OsString> {
-    let mut v: Vec<OsString> = std::fs::read_dir(dir)
-        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name())).collect())
-        .unwrap_or_default();
+/// glob order in the C locale). A folder that is not there has none; any other error (a
+/// folder that cannot be listed, an entry that cannot be read) is returned, never taken
+/// for an empty folder.
+fn sorted_names(dir: &Path, suffix: &[u8]) -> std::io::Result<Vec<OsString>> {
+    let mut v: Vec<OsString> = match std::fs::read_dir(dir) {
+        Ok(rd) => rd.map(|e| e.map(|e| e.file_name())).collect::<std::io::Result<_>>()?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
     v.retain(|n| n.as_bytes().ends_with(suffix) && !n.as_bytes().starts_with(b"."));
     v.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    v
+    Ok(v)
 }
 
 // ---- the store lock, git, signals and the terminal ----------------------------------------
