@@ -44,8 +44,7 @@ env:
 
 jobs:
   build:
-    # A hang fails the leg here, not after GitHub's 6 hours. The legs took 0 to 5 minutes in
-    # the scratch repository's runs.
+    # A hang fails the leg here, not after GitHub's 6 hours.
     timeout-minutes: 20
     strategy:
       fail-fast: true
