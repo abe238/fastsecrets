@@ -65,6 +65,34 @@ const TABLE: &[(&[u8], bool)] = &[
     (b"\xff", false),
 ];
 
+/// The binary's own reader (`get`, `run`): a scope file whose name breaks the rule stops it
+/// before any file is read, one line for each name asked, nothing answered and no child
+/// started. Lowercase scopes answer as before.
+#[test]
+fn the_native_reader_refuses_a_file_named_against_the_rule() {
+    let s = Sandbox::new("scope-names-get");
+    s.scope("all.env.age", b"ALPHA=alpha-1\nBETA=beta-2\n");
+    let o = s.get(&["ALPHA"]);
+    assert_eq!(common::code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(o.stdout.starts_with(b"alpha-1"), "a lowercase store answers");
+    let marker = s.root.join("ran");
+    for bad in ["Prod.env.age", "CON.env.age", "prn.env.age", "Z.env.age"] {
+        std::fs::copy(s.store().join("all.env.age"), s.store().join(bad)).unwrap();
+        let o = s.get(&["ALPHA", "BETA"]);
+        let tail = format!(
+            "not read: store/{bad}: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name). Nothing is answered from a store that holds a file this tool refuses"
+        );
+        let want = format!("fastsecrets get: 'ALPHA': {tail}\nfastsecrets get: 'BETA': {tail}\n");
+        assert_eq!((common::code(&o), o.stdout.as_slice(), String::from_utf8_lossy(&o.stderr).into_owned()), (1, &b""[..], want), "{bad}");
+        let o = s.cmd().args(["run", "ALPHA", "--", "/bin/sh", "-c", ": >\"$0\""]).arg(&marker).output().unwrap();
+        assert_eq!(common::code(&o), 1, "run, {bad}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(String::from_utf8_lossy(&o.stderr).contains(&tail), "run, {bad}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(!marker.exists(), "run, {bad}: the command was started");
+        std::fs::remove_file(s.store().join(bad)).unwrap();
+    }
+    assert_eq!(common::code(&s.get(&["ALPHA"])), 0, "the store answers again");
+}
+
 #[test]
 fn rust_follows_the_table() {
     for (name, want) in TABLE {

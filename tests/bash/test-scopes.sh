@@ -7,7 +7,7 @@
 #   - A store file whose scope part breaks it, added by hand, stops every command that
 #     reads the store: exit 1, the line that names it, nothing changed.
 #   - Lowercase scopes work as before.
-# `init --scope` and the binary's own reader (get, run) are tested with their own code.
+# The binary's own reader (get, run) is tested in tests/scope_names.rs.
 . "$(dirname "$0")/lib.sh"
 mk_store
 printf 'pw-for-site-9' | S login set example.com --user alice >/dev/null 2>&1 || fail "setup: login set"
@@ -57,6 +57,14 @@ for s in Prod CON Con con prn aux nul com1 lpt9 A 'a.b' 'a b' 'é'; do
   row "export-write --scope $s" 2 "fastsecrets export: $n" "" "$W" "$T/x.csv" --scope "$s"
   [ ! -e "$T/x.csv" ] && pass || fail "export --scope $s wrote a file"
 done
+# init: the first scope's name, before anything is made.
+for s in Prod CON lpt1 'a.b'; do
+  n="bad scope name '$s': a scope name is a-z, 0-9, _ and - only, and not a Windows device name such as con"
+  row "init --scope $s" 2 "fastsecrets init: $n" "" env FASTSECRETS_DIR="$T/i/store" FASTSECRETS_KEY="$T/i/key.txt" FASTSECRETS_STATE_DIR="$T/i/state" "$FS" init --file --scope "$s"
+  [ ! -e "$T/i" ] && pass || fail "init --scope $s made $(find "$T/i" | head -3 | tr '\n' ' ')"
+done
+yes "init --scope prod-2 (lowercase, as before)" env FASTSECRETS_DIR="$T/i/store" FASTSECRETS_KEY="$T/i/key.txt" FASTSECRETS_STATE_DIR="$T/i/state" "$FS" init --file --scope prod-2
+[ -f "$T/i/store/recipients/prod-2.txt" ] && pass || fail "init --scope prod-2 made no list"
 # A control character in the name is shown as ?, never sent to the terminal.
 row "edit, a name with an escape" 2 "bad scope name 'a?[31m'" "" S edit --reencrypt "$(printf 'a\033[31m')"
 

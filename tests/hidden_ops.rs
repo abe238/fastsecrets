@@ -632,6 +632,47 @@ fn recipients_failures_are_one_line() {
     no_logs(&s);
 }
 
+/// W7: `_recipients --chip FILE` prints the list's chip-key recipients only, one per line
+/// in the form `_recipients` prints them, and nothing for a list with none (the binary
+/// decides chip or file, never bash). `recovery.pub` is not read, so a damaged one does not
+/// stop it. The plain output stays as it was. A list that does not parse: exit 1, one line.
+#[test]
+fn recipients_chip_prints_the_chip_keys_only() {
+    let s = Sandbox::new("hop-rcptc");
+    let pubf = s.home().join(".fastsecrets/store/recovery.pub");
+    let list = s.root.join("all.txt");
+    let me = s.recipient.to_string();
+    let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chip-vectors/go-age-1.4.0.txt");
+    let v = std::fs::read_to_string(vectors).unwrap();
+    let chip = v.lines().find_map(|l| l.strip_prefix("recipient=")).unwrap().to_string();
+    let run = |args: &[&std::ffi::OsStr]| {
+        let o = op(&s, args, b"");
+        (code(&o), String::from_utf8(o.stdout).unwrap(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let chips = || run(&[os(Path::new("_recipients")), os(Path::new("--chip")), os(&list)]);
+    let plain = || run(&[os(Path::new("_recipients")), os(&list)]);
+    std::fs::write(&list, format!("# me\n{me}\n")).unwrap();
+    assert_eq!(chips(), (0, String::new(), String::new()), "a list with no chip key");
+    std::fs::write(&list, format!("# me\n{me}\n# a Mac\n{chip}\n")).unwrap();
+    assert_eq!(chips(), (0, format!("{chip}\n"), String::new()));
+    assert_eq!(plain(), (0, format!("key {me}\nkey {chip}\n"), String::new()), "the plain output");
+    std::fs::write(&list, format!("{chip}\n{me}\n")).unwrap();
+    assert_eq!(chips(), (0, format!("{chip}\n"), String::new()), "first in the list");
+    // A damaged recovery.pub stops the plain form, not this one.
+    std::fs::write(&pubf, "hello\n").unwrap();
+    assert_eq!(chips(), (0, format!("{chip}\n"), String::new()));
+    assert_eq!(plain().0, 1);
+    std::fs::remove_file(&pubf).unwrap();
+    std::fs::write(&list, "hello\n").unwrap();
+    let (c, out, err) = chips();
+    assert_eq!((c, out.as_str(), err.lines().count()), (1, "", 1), "{err}");
+    assert!(err.contains("not a post-quantum recipient"), "{err}");
+    for args in [&["_recipients", "--chip"][..], &["_recipients", "--chip", "a", "b"], &["_recipients", "--other", "a"]] {
+        assert_eq!(code(&s.cmd().args(args).output().unwrap()), 2, "{args:?}");
+    }
+    no_logs(&s);
+}
+
 /// W5 D1: `_add_recovery` adds the recorded key once, under the comment line `recovery
 /// init` writes, and says `added`; with nothing recorded, or the key already listed, it
 /// prints and changes nothing. Any failure (a damaged `recovery.pub`, a list that does not

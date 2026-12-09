@@ -160,6 +160,26 @@ git -C "$FASTSECRETS_DIR" reset -q -- format
 # writes no store file to a list without it. Put in the store further down.
 mkdir -p "$T/srv"; printf '# server\n%s\n' "$SERVER" >"$T/srv/srv.txt"
 printf 'S=1\n' | "$_FASTSECRETS_BIN" _encrypt "$T/srv/srv.txt" "$T/srv/srv.env.age"
+# With no recovery key recorded each list is still read (for its chip keys): a list with
+# no store file that does not read is a problem, as it is once a key is recorded.
+printf 'hello\n' >"$FASTSECRETS_DIR/recipients/junk.txt"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a list that does not read"
+out="$(V --offline)"; r=$?
+eq "no recovery key, a list that does not read: verify fails" "$r" "1"
+has "it is named" "$out" "problem: recipients/junk.txt does not read: "
+has "and the store-level warning stays" "$out" "warning: the store has no recovery key"
+git -C "$FASTSECRETS_DIR" rm -q recipients/junk.txt && git -C "$FASTSECRETS_DIR" commit -qm "no junk list"
+# A chip key on a list (here one with no store file yet), and no recovery key recorded:
+# a problem, in place of the store-level warning. The recipient is the test vectors'.
+CHIP="$(sed -n 's/^recipient=//p' "$TESTS/../fixtures/chip-vectors/go-age-1.4.0.txt")"
+case "$CHIP" in age1tagpq1*) pass ;; *) fail "setup: no chip recipient in the test vectors" ;; esac
+printf '# me\n%s\n# a Mac\n%s\n' "$ME" "$CHIP" >"$FASTSECRETS_DIR/recipients/chip.txt"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a list with a chip key"
+out="$(V --offline)"; r=$?
+eq "a chip key with no recovery key: verify fails" "$r" "1"
+has "it is named" "$out" "problem: a chip key has no recovery key: if this Mac is lost, so is every scope it alone reads (fastsecrets recovery init)"
+hasnt "in place of the store-level warning" "$out" "the store has no recovery key"
+eq "and nothing else is a problem" "$(printf '%s\n' "$out" | grep -c '^problem:')" "1"
 # A recovery key recorded in recovery.pub, committed and pushed; `edit --reencrypt` then
 # puts it on each list it rebuilds (rekey's way; rekey itself needs an installed prefix).
 RK="$(mk_key "$T/rk.key")"
@@ -173,12 +193,18 @@ eq "lists without the recorded key: verify fails" "$r" "1"
 has "each list without it is named (all)" "$out" "problem: recipients/all.txt lacks the recovery key recovery.pub records: run 'fastsecrets rekey' on a machine that reads scope all"
 has "each list without it is named (mac)" "$out" "problem: recipients/mac.txt lacks the recovery key recovery.pub records"
 hasnt "a recorded key: no store-level warning" "$out" "the store has no recovery key"
+has "the chip key's list without it is named too" "$out" "problem: recipients/chip.txt lacks the recovery key"
+hasnt "a recorded key: the chip key is no problem" "$out" "a chip key has no recovery key"
+# The chip key's list has no store file: the key goes on by hand, as rekey would add it.
+printf '# recovery\n%s\n' "$RK" >>"$FASTSECRETS_DIR/recipients/chip.txt"
+git -C "$FASTSECRETS_DIR" commit -qam "the recovery key on the chip key's list" && git -C "$FASTSECRETS_DIR" push -q 2>/dev/null
 yes "edit --reencrypt puts it on all's list" S edit --reencrypt all
 yes "and on mac's" S edit --reencrypt mac
 yes "and mac's logins file moves too" S edit --reencrypt --logins mac
 out="$(V --offline)"; r=$?
 eq "every list holds it: verify passes ($(printf '%s\n' "$out" | grep '^problem' | head -3 | tr '\n' ';'))" "$r" "0"
 hasnt "and nothing says a list lacks it" "$out" "lacks the recovery key"
+hasnt "a chip key with a recovery key: no problem" "$out" "a chip key"
 if is_mac; then
   answers "[Excluded]    $FASTSECRETS_KEY" "FileVault is On."
   hasnt "the key file outside Time Machine, with a recovery key: no warning" "$(VA)" "Time Machine"

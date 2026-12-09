@@ -558,6 +558,16 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     if files.is_empty() {
         return Err(fail_all(cmd, names, &format!("no scopes in {}", store_dir.display())));
     }
+    // The scope-name rule (B8), before any file is read: a scope file whose name breaks it
+    // is refused, as `_check_store` refuses it for the bash commands.
+    if let Some(f) = files.iter().find(|f| !f.as_bytes().strip_suffix(b".env.age").is_some_and(store::scope_name_ok)) {
+        let why = format!(
+            "store/{}: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)",
+            String::from_utf8_lossy(&util::sanitize(f.as_bytes()))
+        );
+        audit::fast(&cfg.state_dir, &format!("refused {why}"), 0.0, names);
+        return Err(refuse(cmd, names, &why));
+    }
     trace::mark("scopes listed");
     // A label goes into messages on the terminal, so the control bytes of a file name become
     // `?` in it (as they do in fast.log): a file name cannot put an escape sequence there.

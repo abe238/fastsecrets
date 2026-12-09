@@ -190,6 +190,12 @@ impl Recipients {
     pub fn canonical(&self) -> impl Iterator<Item = String> + '_ {
         self.0.iter().map(|r| r.to_string())
     }
+
+    /// The chip-key recipients only, in list order, in the same form. `_recipients --chip`
+    /// prints them, so `verify` can tell a chip key without reading the recipient itself.
+    pub fn chip_keys(&self) -> impl Iterator<Item = String> + '_ {
+        self.0.iter().filter(|r| matches!(r, Recipient::Chip(_))).map(|r| r.to_string())
+    }
 }
 
 /// Reads a store's `recovery.pub` (plan 5.5 item 5): exactly one post-quantum file-key
