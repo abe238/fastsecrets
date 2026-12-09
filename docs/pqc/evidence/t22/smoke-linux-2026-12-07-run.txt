@@ -1,0 +1,10 @@
+build profile: release
+measurements kept per comparison: 100000 (warm-up discarded: 10000, batch: 10000, crops: 100)
+threshold: max |t| < 4.5 (dudect reading, needs at least 1000000 measurements)
+SHORT RUN: below 1000000 measurements, not a dudect reading
+timing mode (DIT): not available on this machine, measured without it
+mode: ml-kem 0.3.4 ML-KEM-768 decapsulation
+(a) fixed valid vs random valid: class0 49947 class1 50053 | raw t = -0.437 | max |t| = 2.485 (crop 6) | below threshold
+(b) valid vs mutated (implicit rejection): class0 49906 class1 50094 | raw t = 0.541 | max |t| = 1.506 (crop 18) | below threshold
+elapsed: 43.1 s
+verdict: PASS
