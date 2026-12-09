@@ -884,7 +884,10 @@ fn init_finishes_what_a_stopped_init_left() {
     assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
     let err = s(&o.stderr);
     assert!(
-        err.contains("could not create this machine's key; so far only the store folder and its format file exist: run fastsecrets init again to finish"),
+        err.contains(&format!(
+            "could not create this machine's key; so far only the store folder and its format file exist: run fastsecrets init again to finish, or remove {} to start over",
+            d.display()
+        )),
         "{err}"
     );
     assert!(!err.contains("nothing changed"), "{err}");
@@ -905,7 +908,10 @@ fn init_finishes_what_a_stopped_init_left() {
     let o = b.init(&d, &badkey, None);
     assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
     assert!(
-        s(&o.stderr).contains("so far only the store folder and its format file exist: run fastsecrets init again once the key is fixed"),
+        s(&o.stderr).contains(&format!(
+            "so far only the store folder and its format file exist: run fastsecrets init again once the key is fixed, or remove {} to start over",
+            d.display()
+        )),
         "{}",
         s(&o.stderr)
     );
