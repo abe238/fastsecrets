@@ -1,13 +1,16 @@
 # Release checklist
 
-Nothing here is done yet. The repository is local and private until every box is checked.
+The repository is public, with releases 0.4.0 to 0.6.0 (tags `v0.4.0`, `v0.4.1`, `v0.5.0`
+and `v0.6.0`). The next release is 1.0.0, after its candidate `1.0.0-rc.1`. A box is
+checked only when it is done for the release at hand.
 
 ## Decisions made (owner)
 
 - The repository is public, at `github.com/abe238/fastsecrets`, with a fresh history.
 - License: Apache-2.0 only (`LICENSE-APACHE`; `NOTICE` keeps the third-party credits).
 - Default backend is `age`; the macOS keychain copy is opt-in with `FASTSECRETS_BACKEND=keychain`.
-- First public version: 0.4.0.
+- 1.0.0, the first post-quantum version, is a fresh start: no migration from 0.x, whose
+  users move forward on their own. Its candidate is named `1.0.0-rc.1`.
 - The Homebrew formula is pushed to the tap by the owner session, not by a token in this
   repository. The release workflow needs no secret and attaches `fastsecrets.rb` to the release.
 
@@ -37,12 +40,6 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] **Workflow actions** are pinned by full commit SHA (`actions/checkout`,
       `upload-artifact`, `download-artifact`, `dtolnay/rust-toolchain`) in both workflows,
       with the tag as a trailing comment. Recheck the SHAs against GitHub before the tag.
-- [ ] **Never run yet**: `init` and `key new` with a Secure Enclave key (only CI's `chip`
-      job is set up to make one, with `key new` in `tests/chip_keynew_ci.rs`),
-      `recovery init --out` onto a removable FAT or exFAT volume (the tests write to a temp
-      folder only), the `keychain` backend's write path (`set`, `load`, sync), any Linux
-      runtime, and the Homebrew formula. `rust-version = "1.88"` in `Cargo.toml` was never
-      built with 1.88.
 
 ## Distribution channels (once)
 
@@ -52,7 +49,26 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] **Homebrew tap**: create `github.com/abe238/homebrew-tap` with a `Formula/` folder;
       after the release, the owner session pushes the attached `fastsecrets.rb` to it. No
       token secret is needed (without the optional `HOMEBREW_TAP_TOKEN`, the `tap` job skips the push).
-- [ ] First public release is 0.4.0 (decided); confirm `Cargo.toml` and `libexec/fastsecrets/VERSION` say so.
+
+## Before 1.0.0 (once)
+
+- [ ] The version is bumped last, after the T16 rerun (next section): `1.0.0-rc.1` for the
+      candidate, then `1.0.0`, in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit
+      test checks that they agree).
+- [ ] **Not run yet**, as far as this file records (update each item when it runs): `init`
+      and `key new` with a Secure Enclave key outside CI (CI's `chip` job makes one, with
+      `key new` in `tests/chip_keynew_ci.rs`), `recovery init --out` onto a removable FAT or
+      exFAT volume (the tests write to a temp folder only), the `keychain` backend's write
+      path (`set`, `load`, sync), Linux use beyond the automated tests, and an install of
+      the formula from the tap with the chip helper (the Homebrew box under "Every
+      release"). `rust-version = "1.88"` in `Cargo.toml` was never built with 1.88.
+- [ ] **A real `brew upgrade` from 0.6.0 with its hourly job** (not run yet; it cannot run
+      before 1.0.0's formula is in the tap): on a Mac with 0.6.0 installed from the tap and
+      the hourly job that 0.6.0's `fastsecrets sync install` made, run
+      `brew upgrade abe238/tap/fastsecrets`. Then the job's next hourly run must work (the
+      stand-in at the old script's path hands over to the binary; without it the job fails
+      with exit 127 every hour), `fastsecrets sync status` names a 0.x job, and
+      `fastsecrets sync install` replaces it with the 1.0.0 job.
 
 ## Chip-read timing against 0.6.0 (plan T16), before the post-quantum release candidate
 
@@ -71,8 +87,9 @@ Nothing here is done yet. The repository is local and private until every box is
       than 0.6.0's, back to back. A row that is busy, has more than 1% failed reads, has
       too few successful reads or is not served gives no verdict, and so does a run whose
       results.txt says "run: NOT VALID": run again (2 more Secure Enclave keys, so the
-      owner's say-so again). Keep `results.txt` and `raw.csv`. The harness ran with test
-      keys only so far; real mode has not run yet.
+      owner's say-so again). Keep `results.txt` and `raw.csv`. Real mode ran on 2026-12-08,
+      and the gate failed there. The rerun after W6, which the version bump waits for, has
+      not run yet.
 
 ## Every release
 
@@ -134,7 +151,7 @@ Nothing here is done yet. The repository is local and private until every box is
       only with a remote on the same disk. On a throwaway store, run it once with a remote
       over SSH and once over HTTPS (not run yet).
 - [ ] `recovery init --out` onto a removable FAT or exFAT volume (not run yet; also in the
-      "Never run yet" box above).
+      "Not run yet" box under "Before 1.0.0").
 - [ ] gitleaks on tree and history, as above.
 - [ ] **crates.io trusted publisher** in place for this repository and `release.yml` (it
       published 0.6.0 on 2026-12-06, the run of tag `v0.6.0`). Since the `preflight` job
@@ -145,13 +162,37 @@ Nothing here is done yet. The repository is local and private until every box is
       four targets (the Mac ones with the chip helper), checks each tarball with
       `scripts/check-package.sh` (`_chip` must answer `yes` on `macos-26` and
       `no: no Secure Enclave` on `macos-26-intel`), writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
-- [ ] **A plain tag on an older line** (a 0.5.x tag after 0.6.0 is out): do not use this
-      workflow for one until this is handled. `gh release create` runs here without
-      `--latest`, and such a release became the repository's latest release (the scratch
-      repository showed it on 2026-12-08 UTC: 0.5.0, made after 0.6.0, took "latest").
-      `releases/latest`, which `install.sh` and `fastsecrets update` read, then points at
-      the older version, and the `tap` job's check passes, so the tap gets the older
-      formula too.
+      With no tap token, push it by hand only when the `tap` job's warning says the owner
+      pushes it; for a tag that is not the latest release the warning says not to.
+- [ ] **One plain tag at a time.** Push a plain tag, wait for its `release` job to finish,
+      then push the next. Two plain tags pushed at once can each find no higher release
+      (below) and each be made the latest, and the one made last wins, whichever version
+      it is. The `release` job is in a concurrency group (`release-latest`), so two of them
+      run one after the other, but GitHub's documentation says a group keeps one waiting
+      job and a newer one cancels it: a third tag pushed meanwhile cancels the second
+      tag's waiting `release` job (not run).
+- [ ] **A release made by hand in the web UI** becomes the latest release by default:
+      for a release on an older line, untick "Set as the latest release".
+- [ ] **A plain tag on an older line** (a 0.5.x tag after 0.6.0 is out). The release job
+      lists every full release (drafts and pre-releases left out) and passes `--latest` to
+      `gh release create` only when none has a higher version than the tag, `--latest=false`
+      otherwise, so `releases/latest`, which `install.sh` and `fastsecrets update` read,
+      stays on the newer release. A list that fails stops the release job before the
+      release is made. After the release is made, the job reads `releases/latest` back:
+      after `--latest=false` it must not name the tag, after `--latest` it must (read up
+      to 3 times, 5 seconds apart). Otherwise, or when the read fails, the release job
+      fails and the `tap` and `crates-io` jobs do not run (recovery below). The `tap` job
+      then writes nothing to the tap: with the tap token it ends with a warning and exit
+      0, and with none its warning says not to push this formula to the tap. Both only
+      when the latest release has a higher version: when the tag is not the latest and
+      the latest is not a higher version (or the two cannot be compared), the newest
+      release lacks its latest mark, and the `tap` job fails, with or without the tap
+      token. The `crates-io` job publishes the version as before. Why: without
+      `--latest`, such a release became the latest release (the scratch repository showed
+      it on 2026-12-08 UTC: 0.5.0, made after 0.6.0, took "latest"), and the `tap` job's
+      check would then have passed, so the tap would have gone back too. The fix, the
+      read-back and the `tap` job's version compare have run only with stand-ins for `gh`
+      so far (not run yet in a repository).
 - [ ] For a plain tag, two jobs run before the GitHub release is created. First `dry-run`:
       the crate must pass `cargo publish --dry-run --locked`, which packs and builds it,
       uploads nothing and asks for no token (not run yet: a dry run that passes, in the
@@ -195,9 +236,20 @@ Nothing here is done yet. The repository is local and private until every box is
       which need a release job that succeeded, are left behind, so recovery is by hand
       (read from the workflow and GitHub's documentation, not run). Re-run only a failed
       `tap` or `crates-io` job, on its own; neither waits for the other. The `tap` job
-      pushes the `fastsecrets.rb` attached to the release, and stops before it writes when
-      its tag is no longer the latest release. A re-run of the `tap` job on its own
+      pushes the `fastsecrets.rb` attached to the release, and writes nothing, with a
+      warning and exit 0, when a release with a higher version is the latest; when its
+      tag is not the latest and no higher version is, it fails: fix the latest mark first.
+      A re-run of the `tap` job on its own
       (not run yet); a re-run of the `crates-io` job on its own (not run yet).
+- [ ] **The release job failed after the release was made** (its read-back of
+      `releases/latest` found the wrong release, or could not read it; not run yet). The
+      `tap` and `crates-io` jobs did not run, and a re-run reaches `gh release create`
+      again, which fails. Recover by hand: `gh release edit vX.Y.Z --latest` on the
+      highest full release, whichever release the job made, then check
+      `gh api repos/abe238/fastsecrets/releases/latest --jq .tag_name`. Push the tag's
+      `fastsecrets.rb` to the tap only when the tag is that highest release. Publish the
+      version to crates.io by hand (`cargo publish --locked` from the tag), the one case
+      of a hand publish.
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
       as a GitHub pre-release and skips the `dry-run` and `preflight` jobs, the Homebrew
@@ -214,11 +266,30 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
       machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
       fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.
-- [ ] After `brew install abe238/tap/fastsecrets` on a Mac: `codesign -v` on the installed
-      helper (`$(brew --prefix)/opt/fastsecrets/libexec/fastsecrets/X.Y.Z/_fastsecrets-chip`)
-      and `fastsecrets _chip` (`yes` on Apple silicon with macOS 26 or later). Whether
-      Homebrew leaves the helper's ad hoc signature valid has never been checked.
+- [ ] **Homebrew keeps the helper's signature**, once the release's formula is in the tap
+      (it cannot be checked before): on a Mac, `brew install abe238/tap/fastsecrets` (or
+      `brew upgrade` over an earlier version), then
+      `codesign --verify "$(brew --prefix)/opt/fastsecrets/libexec/fastsecrets/X.Y.Z/_fastsecrets-chip"`
+      must exit 0 and print nothing, and `fastsecrets _chip` must answer (`yes` on Apple
+      silicon with macOS 26 or later). Whether Homebrew leaves the helper's ad hoc signature
+      valid has never been checked.
 - [ ] crates.io: the release workflow's `crates-io` job publishes through trusted
       publishing (no token) and skips a version that is already there (`dry-run` skips its
       dry run, and `preflight` its token check, for such a version too). Check that the
-      version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`.
+      version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`
+      (except after a release job that failed after the release was made, above).
+
+## Known, not fixed in 1.0.0
+
+None of these lets a release be made when it should not be.
+
+- Every checkout except the `dry-run` job's keeps the job's token in the repository's git
+  settings for the later steps of its job (`actions/checkout`'s default,
+  `persist-credentials`), in both workflows.
+- `tests/bash/test-release-tap.sh` checks that the `dry-run` job and the workflow's top
+  level name no secret, and misses some spellings (`secrets['X']`, `toJSON(secrets)`,
+  `write-all`) and a commented line inside a script.
+- `tests/bash/test-release-tap.sh` reads the `tap` job by its indentation, and fails, loudly,
+  on some unusual layouts of the job.
+- CI's test job downloads stock age with no hash check (`.github/workflows/ci.yml`; the
+  `chip` job's downloads are checked against SHA-256 values).

@@ -76,5 +76,8 @@ if [ -n "$helper" ]; then
   chmod 755 "$lib/_fastsecrets-chip"
 fi
 cp "$here/LICENSE-APACHE" "$here/NOTICE" "$here/README.md" "$d/"
-(cd "$work" && tar -czf "$out/fastsecrets-$target.tar.gz" "fastsecrets-$target")
+# COPYFILE_DISABLE: macOS tar would add a ._NAME member for each file with extended
+# attributes; scripts/check-package.sh allows no member package.sh does not name. GNU tar
+# ignores it.
+(cd "$work" && COPYFILE_DISABLE=1 tar -czf "$out/fastsecrets-$target.tar.gz" "fastsecrets-$target")
 echo "$out/fastsecrets-$target.tar.gz"
