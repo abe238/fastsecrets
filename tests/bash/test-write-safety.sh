@@ -144,6 +144,58 @@ eq "a rename that fails fails apply" "$r" "1"
 yes "and the plain text is as it was" cmp -s "$AP/plain" "$AP/plain.was"
 rm -rf "$FW" "$AP"
 
+# ---- nothing ends the run between the rename and the commit ----
+# git add refused (another git holds the index lock), in a store with no remote: the set
+# fails, says why and that it was undone, and the store file is as it was. It used to stop
+# with git's status and the store file rewritten, not committed.
+D remote rename origin away
+mac="$(sum "$FASTSECRETS_DIR/store/mac.env.age")"
+: >"$FASTSECRETS_DIR/.git/index.lock"
+out="$(printf 'v' | S set LOCKED --scope mac 2>&1)"; r=$?
+rm -f "$FASTSECRETS_DIR/.git/index.lock"
+D remote rename away origin
+eq "a git add that fails fails the set" "$r" "1"
+has "and says so" "$out" "fastsecrets edit: git add failed (see above)"
+has "and that it was undone" "$out" "nothing changed anywhere"
+eq "the store file is as it was" "$(sum "$FASTSECRETS_DIR/store/mac.env.age")" "$mac"
+yes "and nothing is left to commit" test -z "$(D status --porcelain)"
+# Standard error a pipe whose reader has gone (a harness that stopped reading, `| head`):
+# the set finishes and pushes, or undoes; it never stops with the store file rewritten. It
+# used to die of SIGPIPE (141) at its first line after the rename.
+# dead_stderr_set NAME SCOPE: that set; its exit code in $r. Standard output goes to
+# $T/ep.out: bash 3.2 keeps a message it could not write in its buffer and writes it with
+# the next thing it writes anywhere (a file, a $(...) the run compares, standard output).
+dead_stderr_set() {
+  rm -f "$T/ep"; mkfifo "$T/ep"
+  ( exec 9<"$T/ep" ) &
+  ( printf 'v' | S set "$1" --scope "$2" 2>"$T/ep" >"$T/ep.out"; echo "$?" >"$T/ep.rc" )
+  wait
+  r="$(cat "$T/ep.rc")"
+}
+# Every line of this machine's access log is a record of six tab-separated fields.
+log_ok() { awk -F'\t' 'NF != 6 { bad = 1 } END { exit bad }' "$FASTSECRETS_STATE_DIR/access.log"; }
+dead_stderr_set EPIPE1 mac
+case "$r" in 0|1) ended=ok ;; *) ended="$r" ;; esac
+eq "with standard error a closed pipe, the set ends with 0 or 1, not a signal" "$ended" "ok"
+yes "nothing is left uncommitted" test -z "$(D status --porcelain)"
+eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
+if [ "$r" = 0 ]; then eq "and the value it pushed is served" "$(S get EPIPE1)" "v"; else no "and the value it undid is not served" S get EPIPE1; fi
+eq "nothing it could not write turns up on standard output" "$(cat "$T/ep.out")" ""
+yes "or in the access log" log_ok
+# The same with the push refused: the undo runs with standard error gone, and takes the
+# commit back. A message it could not write used to land in the $(...) that finds this
+# run's commit, and the commit stayed, unpushed.
+head="$(D rev-parse HEAD)"; all="$(sum "$FASTSECRETS_DIR/store/all.env.age")"
+printf '#!/bin/sh\nexit 1\n' >"$T/origin.git/hooks/pre-receive"; chmod +x "$T/origin.git/hooks/pre-receive"
+dead_stderr_set EPIPE2 all
+rm -f "$T/origin.git/hooks/pre-receive"
+eq "with standard error gone, a refused push fails the set" "$r" "1"
+eq "and its commit is undone" "$(D rev-parse HEAD)" "$head"
+eq "the store file is as it was" "$(sum "$FASTSECRETS_DIR/store/all.env.age")" "$all"
+yes "nothing is left to commit" test -z "$(D status --porcelain)"
+eq "nothing turns up on standard output" "$(cat "$T/ep.out")" ""
+yes "or in the access log" log_ok
+
 # ---- a list change that arrives after the commit stops the push ----
 # Another machine takes the server off a list between this run's commit and its pull (a
 # post-commit hook stands in for it, once, at a commit of SCOPE). The file this run wrote
