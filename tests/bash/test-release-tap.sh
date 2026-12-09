@@ -277,9 +277,22 @@ has "$c: the latest release was read, with the job's token" "$(calls)" "$LATEST_
 eq "$c: base64 read the downloaded formula" "$(cat "$W/rec/base64.calls" 2>/dev/null)" "-w0 $W/temp/formula/fastsecrets.rb"
 no_unexpected "$c"
 
+# Not the latest release (a plain tag on an older line, made with --latest=false, or a
+# re-run of an old run's tap job after a newer release): the job writes nothing and ends
+# with a warning and exit 0. Before W8 it failed in the check step.
 c="another-tag-is-latest"
 run_job "$c" true v1.0.1 present good ok
-stopped "$c" "This tag is still the latest release" "the latest release is 'v1.0.1', not $TAG"
+eq "$c: the job passes" "$RC:$FAILED" "0:"
+has "$c: the check says which tag is the latest" "$OUT" "the latest release is 'v1.0.1', not $TAG"
+case "$(printf '%s\n' "$OUT" | tail -1)" in
+  "::warning::$TAG is not the latest release (that is 'v1.0.1'): the tap is not written"*) pass ;;
+  *) fail "$c: wanted the job to end with a ::warning:: line; got: $(printf '%s\n' "$OUT" | tail -1)" ;;
+esac
+has "$c: the latest release was read, with the job's token" "$(calls)" "$LATEST_CALL"
+eq "$c: no PUT" "$(put_record)" ""
+hasnt "$c: no call with the tap token" "$(calls)" "stand-in-tap-token"
+eq "$c: base64 never ran" "$(cat "$W/rec/base64.calls" 2>/dev/null)" ""
+no_unexpected "$c"
 
 c="latest-lookup-fails"
 run_job "$c" true FAIL present good ok
@@ -304,12 +317,87 @@ c="formula-missing"
 run_job "$c" true "$TAG" present none ok
 stopped "$c" "Update the Homebrew tap (through the contents API, no git identity needed)" "no formula at"
 
+# No tap token: the latest release is read with the job's token (before W8 there was no gh
+# call at all), and the warning says whether a hand push is right.
 c="no-tap-token"
 run_job "$c" false "$TAG" present good ok
 eq "$c: the job passes" "$RC:$FAILED" "0:"
 case "$(printf '%s\n' "$OUT" | head -1)" in
-  "::warning::HOMEBREW_TAP_TOKEN is not set"*) pass ;;
+  "::warning::HOMEBREW_TAP_TOKEN is not set; the tap is skipped and the owner pushes fastsecrets.rb by hand") pass ;;
   *) fail "$c: wanted a ::warning:: line, which shows in the run summary; got: $(printf '%s\n' "$OUT" | head -1)" ;;
 esac
-eq "$c: no gh call" "$(calls)" ""
+eq "$c: one gh call, the latest release, with the job's token" "$(calls)" "$LATEST_CALL"
+no_unexpected "$c"
+
+c="no-tap-token-older-line"
+run_job "$c" false v1.0.1 present good ok
+eq "$c: the job passes" "$RC:$FAILED" "0:"
+case "$(printf '%s\n' "$OUT" | head -1)" in
+  "::warning::HOMEBREW_TAP_TOKEN is not set, and $TAG is not the latest release (that is 'v1.0.1'): do not push this release's fastsecrets.rb to the tap"*) pass ;;
+  *) fail "$c: wanted a ::warning:: line that says not to push; got: $(printf '%s\n' "$OUT" | head -1)" ;;
+esac
+hasnt "$c: never says to push by hand" "$OUT" "by hand"
+eq "$c: one gh call, the latest release, with the job's token" "$(calls)" "$LATEST_CALL"
+eq "$c: no PUT" "$(put_record)" ""
+no_unexpected "$c"
+
+c="no-tap-token-lookup-fails"
+run_job "$c" false FAIL present good ok
+if [ "$RC" != 0 ]; then pass; else fail "$c: the job should fail, it passed"; fi
+eq "$c: the step that stops it" "$FAILED" "No tap token"
+has "$c: says not to push" "$OUT" "do not push this release's fastsecrets.rb to the tap until releases/latest names $TAG"
+hasnt "$c: never says to push by hand" "$OUT" "by hand"
+eq "$c: no PUT" "$(put_record)" ""
+no_unexpected "$c"
+
+# This tag is not the latest release, and the latest is NOT a higher version: the newest
+# release lacks its latest mark (W8 fix round, finding 1). The job fails red, with or
+# without the token, and writes nothing.
+for latest in v0.9.0 v1.0.0-rc.1 not-a-version; do
+  c="latest-not-higher-$latest"
+  run_job "$c" true "$latest" present good ok
+  if [ "$RC" != 0 ]; then pass; else fail "$c: the job should fail, it passed"; fi
+  eq "$c: the step that stops it" "$FAILED" "This tag is still the latest release"
+  has "$c: says why" "$OUT" "::error::$TAG is not the latest release, but the latest ('$latest') is not a higher version"
+  eq "$c: no PUT" "$(put_record)" ""
+  hasnt "$c: no call with the tap token" "$(calls)" "stand-in-tap-token"
+  eq "$c: base64 never ran" "$(cat "$W/rec/base64.calls" 2>/dev/null)" ""
+  no_unexpected "$c"
+  c="no-tap-token-latest-not-higher-$latest"
+  run_job "$c" false "$latest" present good ok
+  if [ "$RC" != 0 ]; then pass; else fail "$c: the job should fail, it passed"; fi
+  eq "$c: the step that stops it" "$FAILED" "No tap token"
+  has "$c: says why" "$OUT" "::error::HOMEBREW_TAP_TOKEN is not set, and $TAG is not the latest release, but the latest ('$latest') is not a higher version"
+  hasnt "$c: never says to push by hand" "$OUT" "by hand"
+  eq "$c: one gh call, the latest release, with the job's token" "$(calls)" "$LATEST_CALL"
+  no_unexpected "$c"
+done
+# Numbers compare as numbers: with TAG v1.0.0, a latest of v1.0.10 is higher (a warning,
+# the job passes) and v0.10.0 is lower (the job fails).
+c="numbers-not-text-higher"
+run_job "$c" true v1.0.10 present good ok
+eq "$c: the job passes" "$RC:$FAILED" "0:"
+eq "$c: no PUT" "$(put_record)" ""
+c="numbers-not-text-lower"
+run_job "$c" true v0.10.0 present good ok
+eq "$c: the step that stops it" "$FAILED" "This tag is still the latest release"
+
+# The write step alone, as if the check before it were gone or moved after it: it must not
+# write without the check's record of the latest release.
+c="write-without-the-check"
+W="$T/case/$c"; mkdir -p "$W/temp/formula" "$W/rec" "$W/gh-config"
+printf 'class Fastsecrets < Formula\nend\n' >"$W/temp/formula/fastsecrets.rb"
+WSTEP=""
+i=0
+while [ "$i" -lt "$NSTEPS" ]; do i=$((i+1)); [ "$(cat "$SD/$i.name" 2>/dev/null)" = "Update the Homebrew tap (through the contents API, no git identity needed)" ] && WSTEP="$i"; done
+if [ -z "$WSTEP" ]; then fail "$c: no write step found"; else
+  RC=0
+  (cd "$W" && env -i PATH="$STUBS:/usr/bin:/bin" HOME="$HOME" LANG=C GITHUB_REF_NAME="$TAG" GITHUB_REPOSITORY="$REPO_NAME" \
+      RUNNER_TEMP="$W/temp" HAVE_TAP_TOKEN=true GH_CONFIG_DIR="$W/gh-config" HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 \
+      STUB_REC="$W/rec" STUB_REPO="$REPO_NAME" STUB_NOT_FOUND="$NOT_FOUND" STUB_LATEST="$TAG" STUB_TAP_FILE=present \
+      STUB_FORMULA=good STUB_BASE64=ok GH_TOKEN=stand-in-tap-token /bin/bash -e "$SD/$WSTEP.run") >"$W/out" 2>&1 || RC=$?
+  if [ "$RC" != 0 ]; then pass; else fail "$c: the write step passed with no record of the latest release"; fi
+  has "$c: says why" "$(cat "$W/out")" "the latest release was not read before this step"
+  eq "$c: no gh call" "$(calls)" ""
+fi
 finish
