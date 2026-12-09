@@ -32,6 +32,12 @@ expect_problem "recipients edited, never re-encrypted" "is encrypted to 2"
 restore
 
 chmod 644 "$FASTSECRETS_KEY"; expect_problem "a readable key file" "must be readable only by you"; chmod 600 "$FASTSECRETS_KEY"
+# A key file this tool cannot read: named once, and each store file still gets its line.
+cp "$FASTSECRETS_KEY" "$T/key.keep"; printf 'not a key\n' >"$FASTSECRETS_KEY"
+out="$(V --offline)"
+has "an unusable key is named" "$out" "cannot derive a public key"
+eq "each store file still gets its line" "$(printf '%s\n' "$out" | grep -c '^ok: store/.*: not for this machine$')" "3"
+cp "$T/key.keep" "$FASTSECRETS_KEY"; chmod 600 "$FASTSECRETS_KEY"
 printf 'LEAK=1\n' >"$FASTSECRETS_DIR/store/all.env"; expect_problem "a plaintext file in the store" "unexpected file in the store"; restore
 cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/oops.txt"; expect_problem "a private key inside the store folder" "private age key is inside"; restore
 # The post-quantum key age-keygen 1.4.0 makes by default, whatever age this machine has (built at
