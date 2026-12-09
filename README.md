@@ -341,9 +341,12 @@ fastsecrets chip-helper on
   leave the chip.
 - **What it changes:** speed only (see [Speed](#speed)). It adds no protection (anything
   running as you can already ask the chip to decrypt), and a read gives the same result with
-  it on or off. When anything about the helper is in doubt (a folder that fails its checks, a
-  slow or wrong answer, another user's helper), that read starts its own helper as before;
-  `status` shows why.
+  it on or off. The one exception is a deadline: with `--deadline-ms`, a helper that does not
+  answer in time can use up to a quarter of the time left (at most 250 ms) before the read
+  starts its own helper, so a read whose own helper needs more than about three quarters of
+  the time left can miss a deadline it would meet with the helper off. When anything about the
+  helper is in doubt (a folder that fails its checks, a slow or wrong answer, another user's
+  helper), that read starts its own helper as before; `status` shows why.
 - **Turning it off:** `off` writes the marker `chip-helper.off` in the state folder, stops
   the helper, and removes the socket and the `run/` folder. A helper that cannot answer (a
   stopped process) exits on its own once it runs again; `off` says so, and running `off`

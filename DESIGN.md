@@ -409,7 +409,11 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   is written in the file), so two reads at once start one helper, and the system drops the lock however
   the helper dies.
 - The fallback rule: any doubt sends that read the per-read way, unchanged, and a read never fails or
-  returns a different value because of the helper. Left alone: a slow answer (over 250 ms, or a quarter
+  returns a different value because of the helper. The one exception is a deadline: with
+  `--deadline-ms`, the served attempt can use up to a quarter of what is left (at most 250 ms) before
+  the per-read path, so a read whose per-read path needs more than about three quarters of what is left
+  can miss a deadline it would meet with the helper off (`budget` in `src/chipserve.rs`).
+  Left alone: a slow answer (over 250 ms, or a quarter
   of what `--deadline-ms` leaves), a connection closed with no answer, a refused connection while the
   lock is held, and a failure of the binary's own P-256 step. The socket is removed (by a read that may
   start a helper), so the next read starts a fresh helper: garbage, an answer that fails a check,
