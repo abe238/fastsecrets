@@ -48,10 +48,10 @@ ls ~/.config/fastsecrets/recipients/
 ```
 
 Each `NAME.txt` there is a scope. Give each one a 1.0.0 name: lowercase letters, digits, `_`
-and `-`. A scope with capitals, such as `Prod`, gets a new name, such as `prod`. Keep a scope
+and `-` only, not starting with `-`, and not a Windows device name (`con`, `nul` and the
+like). A scope with capitals, such as `Prod`, gets a new name, such as `prod`. Keep a scope
 named `mac` as `mac`: website logins go to `mac` by default when the store has one, else to
 `all` while only this machine reads `all`, as in 0.6.0.
-[[MEASURE: the lowercase rule and the device-name refusal, plan 5.7 item 3 and B8, not in the code at 9f10d06 ; W7 phase 2]]
 
 ## 2. Install 0.6.0 into a side folder
 
@@ -195,7 +195,6 @@ fastsecrets sync install
 
 This replaces the 0.6.0 hourly job. Until you run it, the old job depends on how 0.x was
 installed:
-[[MEASURE: the old job by install kind, the Homebrew stand-in, and the line in sync status and verify ; W6 brief section 4]]
 
 - **Install script or `cargo install`:** installing 1.0.0 leaves the 0.6.0 scripts in place.
   The 0.6.0 job keeps running them against the 0.x store every hour, and never syncs the

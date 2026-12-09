@@ -27,9 +27,9 @@
 - The helper scripts install into `<prefix>/libexec/fastsecrets/<version>/`. 0.x installed
   them flat in `libexec/fastsecrets/`. Installing 1.0.0 with the install script or
   `setup-libexec` leaves those files in place; a Homebrew upgrade removes them.
-- With no store, a usage error in a command that the bash side answers now exits 1 with the
-  one line that says there is no store. It used to exit 2 with the usage text.
-  [[MEASURE: the no-store exit for a usage error ; W6 review]]
+- With no store, a usage error in a command that reads or changes the store (`set`, `rm`,
+  `list`, `load`, `verify` and the like) now exits 1 with the one line that says there is no
+  store. It used to exit 2 with the usage text.
 - Chip keys are made by fastsecrets' own helper and need macOS 26 or newer and a Secure
   Enclave. Elsewhere `key new` makes a key file and says why. macOS 15 is the oldest system
   tested.
@@ -37,28 +37,36 @@
   unless given `--out FILE`, and makes the passphrase for you (`--own-passphrase` to type your
   own). It checks that this machine can push to the store's remote before it changes
   anything.
+- Scope names: lowercase letters, digits, `_` and `-` only, not starting with `-`, and not a
+  Windows device name (`con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9`). Any
+  other name is refused with one line; in a store you pulled, rename it and
+  `recipients/NAME.txt` to a scope name with `git mv`.
 
 ### Added
 
 - `fastsecrets rekey`: re-encrypts every scope this machine reads to its current recipients
-  list, one commit per store file. For the person only: refused in an agent's shell.
-  [[MEASURE: rekey ; W7 brief]]
+  list, one commit per store file. For the person only: refused in an agent's shell. When no
+  recovery key is recorded and it leaves scopes that only a chip key reads, it warns on
+  standard error; the exit code does not change.
 - Fast chip reads, `fastsecrets chip-helper on|off|status`: with a chip key, a helper that
   stays running for the user and exits after 10 minutes without a read. On by default;
-  `chip-helper off` writes the marker `chip-helper.off`.
-  [[MEASURE: the helper on by default and the off marker ; chipA brief]]
+  `chip-helper off` writes the marker `chip-helper.off` in the state folder, and
+  `chip-helper on` removes it. Only a native `get` or `run` starts the helper: never the
+  hourly sync job, a bash command's read, or a read as root. `key new` and `init` say on
+  standard error that the helper stays running, and how to turn it off, when they make a
+  chip key.
 - The processor's data-independent-timing mode is switched on around secret-key work, where
   the processor has it: Apple silicon, and arm64 Linux where the kernel reports it.
 - `sync status` and `verify` name a 0.x hourly job until `fastsecrets sync install` replaces
-  it. [[MEASURE: the 0.x job line ; W6 brief section 4]]
-- `verify` fails a store that has a chip key and no recovery key.
-  [[MEASURE: verify's chip-key check ; W7 brief]]
+  it.
+- `verify` fails a store that has a chip key and no recovery key, and a recipients list that
+  lacks the recorded recovery key. It cleans control bytes out of the file names it prints,
+  and names a recipients list whose name is not a scope name.
 
 ### Changed
 
 - With no store, `verify` and `log verify` print the one line that says there is no store,
   on standard error.
-  [[MEASURE: the no-store line from verify and log verify ; W6 review]]
 
 ### Known limits
 
@@ -70,9 +78,6 @@
   exit 1 after all its work is pushed (a second run finishes), and a `recovery.pub` that a
   `.gitignore` rule matches stops every run until the rule is removed.
 - Values that sat in a 0.x store stay in that store's git history under classic keys.
-- Scope names: the plan's rule (lowercase letters, digits, `_` and `-`) is not enforced yet,
-  and a Mac's disk usually ignores case, so there `Prod` and `prod` name the same files.
-  [[MEASURE: the lowercase rule and the device-name refusal, plan 5.7 item 3 and B8, not in the code at 9f10d06 ; W7 phase 2]]
 
 ## 0.6.0
 
