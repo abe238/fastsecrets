@@ -213,6 +213,8 @@ fn bare_init_records_the_post_quantum_recipient_of_a_chip_key() {
     )
     .unwrap();
     let store = b.root.join("home/.fastsecrets/store");
+    // A bare init: without the store `ChipBox` makes.
+    std::fs::remove_dir_all(&store).unwrap();
     let key_path = b.root.join("home/.fastsecrets/key.txt");
     let o = std::process::Command::new(b.root.join("bin/fastsecrets"))
         .arg("init")

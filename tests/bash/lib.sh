@@ -200,6 +200,7 @@ mk_store() {
   printf 'ALPHA=alpha-value-1\nBETA=beta value with spaces\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/all.txt" "$FASTSECRETS_DIR/store/all.env.age"
   printf 'GAMMA=gamma-value-3\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age"
   printf '.edit.lock\n' >"$FASTSECRETS_DIR/.gitignore"
+  printf '1\n' >"$FASTSECRETS_DIR/format"  # the store's format file, as init writes it (plan D9)
   git -C "$FASTSECRETS_DIR" init -q
   git -C "$FASTSECRETS_DIR" add .
   git -C "$FASTSECRETS_DIR" commit -qm init

@@ -17,7 +17,7 @@ rc "the server's key cannot open them: not for this key" 3 opens "$T/server.key"
 # The usage text in a direct run of the helper, with no binary named (no hand-off) and only
 # recipients/all.txt: the default it cannot work out is none, and --help and a usage error
 # still exit 0 and 2.
-mkdir -p "$T/nobin/recipients"; cp "$FASTSECRETS_DIR/recipients/all.txt" "$T/nobin/recipients/"
+mkdir -p "$T/nobin/recipients"; cp "$FASTSECRETS_DIR/recipients/all.txt" "$T/nobin/recipients/"; printf '1\n' >"$T/nobin/format"
 out="$(env -u _FASTSECRETS_BIN FASTSECRETS_DIR="$T/nobin" "$BIN/fastsecrets-login" --help 2>&1)"; r=$?
 eq "login --help with no binary named: exit 0" "$r" "0"
 has "and the usage text" "$out" "usage: fastsecrets login set NAME"

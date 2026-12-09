@@ -18,6 +18,10 @@ impl Prefix {
         fastsecrets::util::random_bytes(&mut rnd);
         let root = std::env::temp_dir().join(format!("fastsecrets-fd.{tag}.{}", fastsecrets::util::hex(&rnd)));
         std::fs::create_dir_all(root.join("bin")).unwrap();
+        // A minimal store at the default folder that the check passes (plan D9): the folder
+        // and its format file.
+        std::fs::create_dir_all(root.join("home/.fastsecrets/store")).unwrap();
+        std::fs::write(root.join("home/.fastsecrets/store/format"), "1\n").unwrap();
         let root = std::fs::canonicalize(&root).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_fastsecrets"), root.join("bin/fastsecrets")).unwrap();
         Prefix { root }
@@ -437,7 +441,8 @@ fn init_then_set_then_get_on_a_fresh_home() {
     let p = Prefix::new("init");
     assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
     let home = p.root.join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    // A fresh HOME: without the store `Prefix` makes.
+    std::fs::remove_dir_all(home.join(".fastsecrets")).unwrap();
     // Plan T9: a made-up 0.x store, key and state at the old default folders and at the
     // folders every old name points to. The whole flow below, Rust and bash, must leave
     // them exactly as they are.

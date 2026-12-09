@@ -134,6 +134,7 @@ mkdir -p "$FH/.fastsecrets" "$SD/store" "$SD/recipients"; chmod 700 "$FH/.fastse
 ME="$(HOME="$FH" FASTSECRETS_KEY="$AK" "$T/prefix/bin/fastsecrets" key new --file 2>/dev/null)" || die "key new --file failed"
 printf '# agent-eval machine\n%s\n' "$ME" >"$SD/recipients/all.txt"
 printf '.edit.lock\n' >"$SD/.gitignore"
+printf '1\n' >"$SD/format"  # the store's format file, as init writes it (plan D9)
 G -C "$SD" init -q -b main && G -C "$SD" add . && G -C "$SD" commit -qm init || die "store git init failed"
 G init -q --bare "$T/origin.git"; G -C "$SD" remote add origin "$T/origin.git"; G -C "$SD" push -q -u origin main 2>/dev/null
 for n in $NAMES; do

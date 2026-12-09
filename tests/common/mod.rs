@@ -26,6 +26,8 @@ impl Sandbox {
         fastsecrets::util::random_bytes(&mut rnd);
         let root = base.join(format!("fastsecrets-it.{tag}.{}", fastsecrets::util::hex(&rnd)));
         std::fs::create_dir_all(root.join("home/.fastsecrets/store/store")).unwrap();
+        // The store's format file, as init writes it (plan D9).
+        std::fs::write(root.join("home/.fastsecrets/store/format"), "1\n").unwrap();
         // A post-quantum key generated for this test only.
         let (text, recipient) = fastsecrets::pq::generate_key();
         std::fs::write(root.join("home/.fastsecrets/key.txt"), format!("# test key\n{}", &*text)).unwrap();

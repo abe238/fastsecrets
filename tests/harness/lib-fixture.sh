@@ -130,6 +130,7 @@ fx_scope() {
 fx_main_store() {
   local d="$1/store" ours="$2" other="$3" extra="${4:-}"
   mkdir -p "$d" || return 1
+  printf '1\n' >"$1/format" || return 1  # the store's format file, as init writes it (plan D9)
   fx_scope "$d/a.env.age" a "$ours" || return 1
   fx_scope "$d/b.env.age" b "$other" "$ours" "$extra" || return 1
   fx_scope "$d/c.env.age" c "$ours" || return 1
