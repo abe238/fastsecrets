@@ -15,16 +15,25 @@ pub fn valid_name(name: &[u8]) -> bool {
         && name.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// SCOPE (B8): one or more of a-z, 0-9, `_` and `-`, and not a Windows device name (con,
-/// prn, aux, nul, com0-com9, lpt0-lpt9). Capitals are refused: on a file system that
-/// ignores case, `Prod` and `prod` would be one file, and a store checked out there would
-/// lose a scope. `_scope_name_ok` in `_fastsecrets-lib` is the same rule; tests/scope_names.rs
-/// runs one table through both.
+/// SCOPE (B8): one or more of a-z, 0-9, `_` and `-`, not starting with `-`, and not a
+/// Windows device name (con, prn, aux, nul, com0-com9, lpt0-lpt9). Capitals are refused: on
+/// a file system that ignores case, `Prod` and `prod` would be one file, and a store checked
+/// out there would lose a scope. A leading `-` is refused because a scope name is passed to
+/// commands as an argument (`rekey` runs `edit --reencrypt NAME`), where `--help` would be
+/// read as a flag. `_scope_name_ok` in `_fastsecrets-lib` is the same rule;
+/// tests/scope_names.rs runs one table through both.
 pub fn scope_name_ok(name: &[u8]) -> bool {
     let device = matches!(name, b"con" | b"prn" | b"aux" | b"nul")
         || matches!(name, [b'c', b'o', b'm', d] | [b'l', b'p', b't', d] if d.is_ascii_digit());
-    !name.is_empty() && !device && name.iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    !name.is_empty()
+        && name[0] != b'-'
+        && !device
+        && name.iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
+
+/// The rule above in words, as every refusal of a name prints it (bash prints the same).
+pub const NOT_A_SCOPE_NAME: &str =
+    "not a scope name (a-z, 0-9, _ and - only, not starting with -, and not a Windows device name)";
 
 /// Scope files: entries of `dir` whose name ends in `.env.age` and does not start with `.`,
 /// byte-sorted (bash glob order in the C locale). Directories match too, as with the glob;
@@ -479,12 +488,12 @@ mod tests {
     /// through the bash function too.
     #[test]
     fn scope_names() {
-        for ok in ["a", "all", "mac", "prod-2", "my_scope", "0", "9lives", "-", "_", "a-b_c", "com", "com10", "lpt", "conx", "xcon", "nul0"] {
+        for ok in ["a", "all", "mac", "prod-2", "my_scope", "0", "9lives", "_", "_-", "a-", "a-b_c", "com", "com10", "lpt", "conx", "xcon", "nul0"] {
             assert!(scope_name_ok(ok.as_bytes()), "{ok:?} refused");
         }
         for bad in [
             "", "Prod", "CON", "A", "aB", "con", "prn", "aux", "nul", "com0", "com9", "lpt0", "lpt9", "a.b", "a b", "a/b", ".a",
-            "é", "a\n", "\0",
+            "é", "a\n", "\0", "-", "-x", "-h", "--help", "--logins", "--reencrypt", "--",
         ] {
             assert!(!scope_name_ok(bad.as_bytes()), "{bad:?} accepted");
         }

@@ -25,8 +25,9 @@ const TABLE: &[(&[u8], bool)] = &[
     (b"a", true),
     (b"0", true),
     (b"9lives", true),
-    (b"-", true),
     (b"_", true),
+    (b"_-", true),
+    (b"a-", true),
     (b"a-b_c-9", true),
     (b"com", true),
     (b"com10", true),
@@ -36,6 +37,15 @@ const TABLE: &[(&[u8], bool)] = &[
     (b"nul0", true),
     (b"auxx", true),
     (b"", false),
+    // A leading - is read as a flag where the name is passed on (rekey runs edit
+    // --reencrypt NAME): refused.
+    (b"-", false),
+    (b"-x", false),
+    (b"-h", false),
+    (b"--help", false),
+    (b"--logins", false),
+    (b"--reencrypt", false),
+    (b"--", false),
     (b"Prod", false),
     (b"PROD", false),
     (b"CON", false),
@@ -66,7 +76,7 @@ const TABLE: &[(&[u8], bool)] = &[
 ];
 
 /// The binary's own reader (`get`, `run`): a scope file whose name breaks the rule stops it
-/// before any file is read, one line for each name asked, nothing answered and no child
+/// before any key is used, one line for each name asked, nothing answered and no child
 /// started. Lowercase scopes answer as before.
 #[test]
 fn the_native_reader_refuses_a_file_named_against_the_rule() {
@@ -76,11 +86,11 @@ fn the_native_reader_refuses_a_file_named_against_the_rule() {
     assert_eq!(common::code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     assert!(o.stdout.starts_with(b"alpha-1"), "a lowercase store answers");
     let marker = s.root.join("ran");
-    for bad in ["Prod.env.age", "CON.env.age", "prn.env.age", "Z.env.age"] {
+    for bad in ["Prod.env.age", "CON.env.age", "prn.env.age", "Z.env.age", "--help.env.age", "-x.env.age"] {
         std::fs::copy(s.store().join("all.env.age"), s.store().join(bad)).unwrap();
         let o = s.get(&["ALPHA", "BETA"]);
         let tail = format!(
-            "not read: store/{bad}: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name). Nothing is answered from a store that holds a file this tool refuses"
+            "not read: store/{bad}: not a scope name (a-z, 0-9, _ and - only, not starting with -, and not a Windows device name). Nothing is answered from a store that holds a file this tool refuses"
         );
         let want = format!("fastsecrets get: 'ALPHA': {tail}\nfastsecrets get: 'BETA': {tail}\n");
         assert_eq!((common::code(&o), o.stdout.as_slice(), String::from_utf8_lossy(&o.stderr).into_owned()), (1, &b""[..], want), "{bad}");

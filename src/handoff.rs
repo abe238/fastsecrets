@@ -171,7 +171,8 @@ fn helper_env(keep_internal: bool) -> Option<Vec<Vec<u8>>> {
 }
 
 /// Runs `fastsecrets-<cmd> ARGS...` from this binary's own version folder and waits for it:
-/// `recovery init` step 5 starts `edit --reencrypt` this way. Its environment is
+/// `recovery init` step 5 and `rekey` start `edit --reencrypt` this way (`rekey` has pointed
+/// its own standard output at standard error first). Its environment is
 /// `helper_env` without the caller's `_FASTSECRETS_*` names, plus `extra` (the "lock is held"
 /// marker). `keep_fd` stays open in the helper: the store lock, so the lock is held for as
 /// long as the helper runs, even if this process ends first. Standard input, output and

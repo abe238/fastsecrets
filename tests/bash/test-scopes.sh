@@ -1,7 +1,9 @@
 #!/bin/bash
-# The scope-name rule (B8): a scope name is one or more of a-z, 0-9, _ and -, and not a
-# Windows device name (con, prn, aux, nul, com0-com9, lpt0-lpt9). Where case is ignored,
-# Prod and prod are one file, and a store checked out there would lose a scope.
+# The scope-name rule (B8): a scope name is one or more of a-z, 0-9, _ and -, not starting
+# with -, and not a Windows device name (con, prn, aux, nul, com0-com9, lpt0-lpt9). Where
+# case is ignored, Prod and prod are one file, and a store checked out there would lose a
+# scope; a name passed on as an argument (rekey runs edit --reencrypt NAME) must not read
+# as a flag.
 #   - Every place a person names a scope refuses one that breaks the rule: exit 2, one
 #     line, nothing on standard output, nothing changed.
 #   - A store file whose scope part breaks it, added by hand, stops every command that
@@ -41,7 +43,7 @@ row() {
 
 # ---- a scope name a person types ----
 for s in Prod CON Con con prn aux nul com1 lpt9 A 'a.b' 'a b' 'é'; do
-  n="bad scope name '$s': a scope name is a-z, 0-9, _ and - only, and not a Windows device name such as con"
+  n="bad scope name '$s': a scope name is a-z, 0-9, _ and - only, not starting with -, and not a Windows device name such as con"
   row "edit $s" 2 "fastsecrets edit: $n" "" env EDITOR="$T/mark" "$FS" edit "$s"
   row "edit --reencrypt $s" 2 "fastsecrets edit: $n" "" S edit --reencrypt "$s"
   row "edit --reencrypt --logins $s" 2 "fastsecrets edit: $n" "" S edit --reencrypt --logins "$s"
@@ -57,9 +59,15 @@ for s in Prod CON Con con prn aux nul com1 lpt9 A 'a.b' 'a b' 'é'; do
   row "export-write --scope $s" 2 "fastsecrets export: $n" "" "$W" "$T/x.csv" --scope "$s"
   [ ! -e "$T/x.csv" ] && pass || fail "export --scope $s wrote a file"
 done
+# A leading -: the other parsers take it for a missing name ("--scope needs a name", as
+# before); the export writer's goes to the rule.
+for s in -x --help; do
+  row "export-write --scope $s" 2 "fastsecrets export: bad scope name '$s': a scope name is a-z, 0-9, _ and - only, not starting with -, and not a Windows device name such as con" "" "$W" "$T/x.csv" --scope "$s"
+  [ ! -e "$T/x.csv" ] && pass || fail "export-write --scope $s wrote a file"
+done
 # init: the first scope's name, before anything is made.
 for s in Prod CON lpt1 'a.b'; do
-  n="bad scope name '$s': a scope name is a-z, 0-9, _ and - only, and not a Windows device name such as con"
+  n="bad scope name '$s': a scope name is a-z, 0-9, _ and - only, not starting with -, and not a Windows device name such as con"
   row "init --scope $s" 2 "fastsecrets init: $n" "" env FASTSECRETS_DIR="$T/i/store" FASTSECRETS_KEY="$T/i/key.txt" FASTSECRETS_STATE_DIR="$T/i/state" "$FS" init --file --scope "$s"
   [ ! -e "$T/i" ] && pass || fail "init --scope $s made $(find "$T/i" | head -3 | tr '\n' ' ')"
 done
@@ -80,12 +88,14 @@ yes "login list --scope mac" S login list --scope mac
 yes "verify" S verify --offline
 
 # ---- a store file whose scope part is not a scope name ----
-for s in Prod CON; do
+for s in Prod CON -x; do
   cp "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/recipients/$s.txt"
   cp "$FASTSECRETS_DIR/store/mac.env.age" "$FASTSECRETS_DIR/store/$s.env.age"
   git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a scope named $s, by hand" || fail "setup: $s"
-  line=": not read: store/$s.env.age: refused: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name). Nothing is read from a store that holds a file this tool refuses"
+  # Its own way out: a rename, never a removal (the file holds secrets).
+  line=": not read: store/$s.env.age: refused: not a scope name (a-z, 0-9, _ and - only, not starting with -, and not a Windows device name). Nothing is read from a store that holds a file this tool refuses; rename it and recipients/$s.txt to a scope name with git mv"
   row "$s: list" 1 "$line" "" S list
+  hasnt "$s: list: never a removal" "$(cat "$T/err")" "remove"
   row "$s: load" 1 "$line" "" S load
   row "$s: login list" 1 "$line" "" S login list
   row "$s: login get" 1 "$line" "" S login get example.com
