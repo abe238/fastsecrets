@@ -14,6 +14,15 @@ yes "logins go to the mac scope by default" test -f "$FASTSECRETS_DIR/store/mac.
 no "and not to the scope the server reads" test -f "$FASTSECRETS_DIR/store/all.logins.age"
 no "the server's key cannot open them" opens "$T/server.key" "$FASTSECRETS_DIR/store/mac.logins.age"
 
+# The usage text in a direct run of the helper, with no binary named (no hand-off) and only
+# recipients/all.txt: the default it cannot work out is none, and --help and a usage error
+# still exit 0 and 2.
+mkdir -p "$T/nobin/recipients"; cp "$FASTSECRETS_DIR/recipients/all.txt" "$T/nobin/recipients/"
+out="$(env -u _FASTSECRETS_BIN FASTSECRETS_DIR="$T/nobin" "$BIN/fastsecrets-login" --help 2>&1)"; r=$?
+eq "login --help with no binary named: exit 0" "$r" "0"
+has "and the usage text" "$out" "usage: fastsecrets login set NAME"
+rc "a usage error with no binary named: exit 2" 2 env -u _FASTSECRETS_BIN FASTSECRETS_DIR="$T/nobin" "$BIN/fastsecrets-login" nosuch
+
 out="$(S login list)"
 has "list shows the name" "$out" "github.com"
 has "list shows the username" "$out" "alice"
