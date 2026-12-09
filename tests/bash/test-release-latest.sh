@@ -52,8 +52,12 @@ eq "one GitHub Release step in the release job" "$(cat "$SD/found" 2>/dev/null)"
 [ -s "$SD/run" ] || { fail "the GitHub Release step has no run: | block in $WF"; finish; exit 1; }
 eq "the step's keys (after its name): env and run" "$(tr '\n' ' ' <"$SD/keys" 2>/dev/null)" "env run "
 [ -f "$SD/other" ] && fail "the step has a line this test does not know: $(head -1 "$SD/other")"
-# shellcheck disable=SC2016  # the literal text ${{, not an expansion
-eq "the step's env" "$(cat "$SD/env" 2>/dev/null)" "$(printf '%s\n' 'GH_TOKEN: ${{ github.token }}' "CANDIDATE: \${{ contains(github.ref_name, '-') }}")"
+# A quoted here-document: macOS /bin/bash 3.2 garbles "\${{ ... '-' }}" inside $(...).
+cat >"$SD/want-env" <<'EOF'
+GH_TOKEN: ${{ github.token }}
+CANDIDATE: ${{ contains(github.ref_name, '-') }}
+EOF
+eq "the step's env" "$(cat "$SD/env" 2>/dev/null)" "$(cat "$SD/want-env")"
 # shellcheck disable=SC2016
 grep -q -F '${{' "$SD/run" && fail "the step's script holds \${{, which GitHub fills in and this test does not"
 grep -q 'gh release create' "$SD/run" || fail "the step does not run gh release create"
