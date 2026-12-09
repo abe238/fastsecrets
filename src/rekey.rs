@@ -320,8 +320,9 @@ fn run() -> i32 {
     // bring a scope or change a list after that scope's `edit` ran. A scope that was not
     // there before, and a scope whose list is not what it was left at (the list `edit`
     // installed for one it moved, the list as first read for the rest), changed during the
-    // run; so did a scope that had no store file and has one now. A failed scope is reported
-    // as failed.
+    // run; so did a scope whose set of store files is not what it was at the start (a scope
+    // that had none and has one now, or one a pull gave its env or logins file after its
+    // `edit` chose what to re-encrypt). A failed scope is reported as failed.
     let mut changed: Vec<String> = Vec::new();
     let mut late_lines: Vec<String> = Vec::new();
     match read_scopes(store, &me) {
@@ -333,8 +334,10 @@ fn run() -> i32 {
                     Done::Failed(_) | Done::NotStarted => continue,
                 };
                 let now = after.iter().find(|a| a.name == s.name);
-                let new_file = now.is_some_and(|a| s.files.is_empty() && !a.files.is_empty());
-                if now.is_none() || now.map(|a| a.text.as_slice()) != left || new_file {
+                // `files` is built in the same order both times (env, then logins), so this
+                // compares the two sets.
+                let files_changed = now.is_some_and(|a| a.files != s.files);
+                if now.is_none() || now.map(|a| a.text.as_slice()) != left || files_changed {
                     changed.push(s.name.clone());
                 }
             }
