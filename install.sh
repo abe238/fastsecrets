@@ -124,9 +124,10 @@ fi
 # that exits 0 within 10 seconds and that word looks like a version (a digit first, no /);
 # else nothing. `version` is answered by the binary alone: no store, key or helper, and it
 # writes nothing. A file that does not answer in time (an old or foreign bin/fastsecrets
-# that hangs) is killed and counts as "did not run"; $tmp/ask.timedout then marks it, for
-# the one caller whose retry would only wait again. Its output goes to a file, never to
-# this command substitution's pipe, which a process it leaves behind would hold open.
+# that hangs) is killed and counts as "did not run"; the watchdog marks it in
+# $tmp/ask.timedout before the kill, so the callers can tell a time-out (a binary killed
+# by anything else is only "did not run"). Its output goes to a file, never to this
+# command substitution's pipe, which a process it leaves behind would hold open.
 # Every caller runs it in $(...) under set -e: it returns 0 on every path.
 ask_version() {
   _a=""
@@ -135,8 +136,9 @@ ask_version() {
     "$1" version </dev/null >"$tmp/ask.out" 2>/dev/null &
     _p=$!
     # The watchdog. It is killed as soon as the answer is in, so the fast path waits for
-    # nothing; its sleep is left to end alone (10 seconds at most, holding no pipe).
-    (sleep 10; kill -9 "$_p") </dev/null >/dev/null 2>&1 &
+    # nothing; its sleep is left to end alone (10 seconds at most, holding no pipe). touch,
+    # not `: >`: a failed redirection on `:` ends the shell, and so would skip the kill.
+    (sleep 10; touch "$tmp/ask.timedout" || :; kill -9 "$_p") </dev/null >/dev/null 2>&1 &
     _k=$!
     _rc=0; wait "$_p" 2>/dev/null || _rc=$?
     kill "$_k" 2>/dev/null || :
@@ -145,8 +147,6 @@ ask_version() {
       set -f
       for _w in $_o; do _a="$_w"; done
       set +f
-    elif [ "$_rc" -eq 137 ]; then
-      touch "$tmp/ask.timedout" 2>/dev/null || :
     fi
   fi
   case "$_a" in [0-9]*) ;; *) _a="" ;; esac
@@ -204,32 +204,45 @@ else
   # The version in use until now is the one the installed binary reports, asked before the
   # switch. A folder left by an install that stopped before its switch was never in use,
   # whatever its age, so the installer asks the binary and compares no file times.
-  # No binary, one that does not run or does not answer in time, or odd output: none is
-  # in use.
+  # No binary, one that does not run, or odd output: none is in use.
   # As root the file already at bin/fastsecrets is not run: in a prefix another user can
   # write to it is that user's file. None counts as in use then.
-  old=""
-  [ "$(id -u)" = 0 ] || old="$(ask_version "$prefix/bin/fastsecrets")"
+  # A binary that did not answer in time (old_to, now_to) may still be a version in use, so
+  # after a time-out no folder is removed.
+  old=""; old_to=""
+  if [ "$(id -u)" != 0 ]; then
+    old="$(ask_version "$prefix/bin/fastsecrets")"
+    [ ! -e "$tmp/ask.timedout" ] || old_to=1
+  fi
   # The switch: before this rename the old binary still runs its own helpers, after it the
   # new binary runs the new folder. An install that stops before it leaves the old one working.
   put "$src/bin/fastsecrets" "$prefix/bin/fastsecrets" 755
   # Asked again: if another install switched the binary after ours, its folder stays too.
-  now=""
-  [ "$(id -u)" = 0 ] || now="$(ask_version "$prefix/bin/fastsecrets")"
+  now=""; now_to=""
+  if [ "$(id -u)" != 0 ]; then
+    now="$(ask_version "$prefix/bin/fastsecrets")"
+    [ ! -e "$tmp/ask.timedout" ] || now_to=1
+  fi
   # Keep the new folder, the folder of the version in use until now, and the one in use now,
   # so a command of that version that is still running, an open edit for example, finishes
   # with its own helpers. Remove the other version folders. Nothing else is ever removed: no
   # flat 0.x file (a 0.x binary's version has no folder here), no folder that fails
   # is_version_dir. If libexec/fastsecrets is itself a link, the folders it leads to are
   # treated the same way: it is this prefix's versions folder.
-  for d in "$lib"/*; do
-    is_version_dir "$d" || continue
-    n="$(basename "$d")"
-    [ "$n" != "$v" ] && [ "$n" != "${old:-/}" ] && [ "$n" != "${now:-/}" ] || continue
-    # Not an install failure: the new version is in place and works. An old folder left
-    # behind costs disk space, nothing else.
-    if rm -rf "$d"; then say "removed the old helper scripts in $d"; else say "could not remove $d"; fi
-  done
+  if [ -n "$old_to$now_to" ]; then
+    say "the old helper folders in $lib are kept: a binary there did not answer 'version' within 10 seconds, so which version is in use is not known"
+  else
+    for d in "$lib"/*; do
+      is_version_dir "$d" || continue
+      n="$(basename "$d")"
+      [ "$n" != "$v" ] && [ "$n" != "${old:-/}" ] && [ "$n" != "${now:-/}" ] || continue
+      # Not an install failure: the new version is in place and works. An old folder left
+      # behind costs disk space, nothing else.
+      if rm -rf "$d"; then say "removed the old helper scripts in $d"; else say "could not remove $d"; fi
+    done
+  fi
+  # Not asked again after a time-out: it would only wait 10 seconds more.
+  [ -z "$now_to" ] || die "the new binary is in place but did not answer 'version' within 10 seconds; run the install again"
   # Two installs in the same prefix at once can each remove the other's folder. Exit 0 must
   # mean this version is in place and is what the binary runs.
   if [ ! -f "$lib/$v/VERSION" ] || [ -L "$lib/$v/VERSION" ] || [ "$(ask_version "$prefix/bin/fastsecrets")" != "$v" ]; then
