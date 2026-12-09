@@ -66,8 +66,7 @@ yes "rm the last login in a scope" S login rm server.example --yes
 yes "the scope's logins file is still valid" S load --no-pull
 
 # A recipients change re-encrypts the logins file as well as the secrets.
-age-keygen -o "$T/third.key" 2>/dev/null
-printf '# third\n%s\n' "$(age-keygen -y "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/mac.txt"
+printf '# third\n%s\n' "$(mk_key "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/mac.txt"
 yes "re-encrypt the scope" S edit --reencrypt mac
 yes "the new key reads the secrets" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/mac.env.age"
 yes "and the logins, without being asked" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/mac.logins.age"
@@ -85,8 +84,7 @@ has "it asks for --scope" "$out" "--scope"
 no "nothing was stored" S login get noscope.example
 yes "--scope all is accepted" bash -c "printf 'all-pw' | '$FS' login set noscope.example --scope all"
 eq "it reads back" "$(S login get noscope.example)" "all-pw"
-age-keygen -o "$T/recovery.key" 2>/dev/null
-printf '# me\n%s\n# recovery (test)\n%s\n' "$ME" "$(age-keygen -y "$T/recovery.key")" >"$FASTSECRETS_DIR/recipients/all.txt"
+printf '# me\n%s\n# recovery (test)\n%s\n' "$ME" "$(mk_key "$T/recovery.key")" >"$FASTSECRETS_DIR/recipients/all.txt"
 yes "re-encrypt 'all' to this machine and a recovery key" S edit --reencrypt all
 yes "an 'all' that reaches only this machine is the default" bash -c "printf 'solo-pw' | '$FS' login set solo.example"
 eq "it went to 'all'" "$(S login get solo.example)" "solo-pw"

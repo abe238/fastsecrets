@@ -131,8 +131,7 @@ yes "everything was committed" test -z "$(git -C "$FASTSECRETS_DIR" status --por
 yes "and pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
 
 # ---- reencrypt after a recipients change ----
-age-keygen -o "$T/third.key" 2>/dev/null
-printf '# third\n%s\n' "$(age-keygen -y "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/all.txt"
+printf '# third\n%s\n' "$(mk_key "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/all.txt"
 no "a recipients change with no re-encrypt is refused, not ignored" E "$T/ed-noop" all
 no "the new key cannot read yet" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "re-encrypt" S edit --reencrypt all

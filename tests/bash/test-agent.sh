@@ -107,8 +107,7 @@ no "and the removed machine is cut off" age -d -i "$T/server.key" "$FASTSECRETS_
 yes "once the store carries the list, an agent's set works again" \
   bash -c "printf 'v' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
 # Adding a machine cuts nobody off: an agent's set still works mid-enrollment.
-age-keygen -o "$T/other.key" 2>/dev/null
-OTHER="$(age-keygen -y "$T/other.key")"
+OTHER="$(mk_key "$T/other.key")"
 printf '%s\n' "$OTHER" >>"$FASTSECRETS_DIR/recipients/all.txt"
 yes "an agent's set with an added machine" bash -c "printf 'v2' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
 yes "and the added machine reads it" age -d -i "$T/other.key" "$FASTSECRETS_DIR/store/all.env.age"

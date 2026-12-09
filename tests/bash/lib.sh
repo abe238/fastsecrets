@@ -171,14 +171,18 @@ finish() {
 }
 trap 'rm -rf "${T:?}"' EXIT
 
+# mk_key PATH: a new post-quantum file key at PATH, made by the binary (`key new --file`,
+# never the chip); prints its recipient, or nothing when that failed. Stock age-keygen is
+# not used: 1.3.2 makes a classic key, which age will not mix with post-quantum ones.
+mk_key() { FASTSECRETS_KEY="$1" "$_FASTSECRETS_BIN" key new --file 2>/dev/null; }
+
 # A store with two scopes, a bare "origin", and a key for a second machine:
 #   all  -> this machine + the server      mac -> this machine only
 mk_store() {
   mkdir -p "$HOME/.fastsecrets" "$FASTSECRETS_DIR/store" "$FASTSECRETS_DIR/recipients"
   chmod 700 "$HOME/.fastsecrets"
-  age-keygen -o "$FASTSECRETS_KEY" 2>/dev/null
-  age-keygen -o "$T/server.key" 2>/dev/null
-  ME="$(age-keygen -y "$FASTSECRETS_KEY")"; SERVER="$(age-keygen -y "$T/server.key")"
+  ME="$(mk_key "$FASTSECRETS_KEY")"; SERVER="$(mk_key "$T/server.key")"
+  case "$ME$SERVER" in age1pq1*age1pq1*) ;; *) echo "lib.sh: the binary did not make the test keys" >&2; exit 1 ;; esac
   printf '# me\n%s\n# server\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/all.txt"
   printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/mac.txt"
   printf 'ALPHA=alpha-value-1\nBETA=beta value with spaces\n' | age -R "$FASTSECRETS_DIR/recipients/all.txt" -o "$FASTSECRETS_DIR/store/all.env.age"
@@ -196,8 +200,8 @@ mk_store() {
 mk_server() { git clone -q "$T/origin.git" "$T/server/.fastsecrets/store" 2>/dev/null; }
 as_server() { FASTSECRETS_DIR="$T/server/.fastsecrets/store" FASTSECRETS_KEY="$T/server.key" FASTSECRETS_STATE_DIR="$T/server-state" "$@"; }
 
-# What is in a scope, decrypted with this machine's key.
-plain() { age -d -i "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/store/$1.${2:-env}.age"; }
+# What is in a scope, decrypted with this machine's key (FASTSECRETS_KEY) by the binary.
+plain() { "$_FASTSECRETS_BIN" _decrypt "$FASTSECRETS_DIR/store/$1.${2:-env}.age"; }
 
 # A throwaway keychain file, so the real `security` code paths run without touching the
 # login keychain. macOS only.

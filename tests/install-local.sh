@@ -18,7 +18,13 @@ set -uo pipefail
 [ $# -eq 1 ] || { echo "usage: $0 BINARY" >&2; exit 2; }
 R="$(cd "$(dirname "$0")/.." && pwd)"
 case "$1" in /*) BINARY="$1" ;; *) BINARY="$PWD/$1" ;; esac
-AGE="$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" command -v age)" || { echo "install-local: needs age" >&2; exit 1; }
+# FASTSECRETS_TEST_STOCK_BIN names the folder of the age to use; it is never looked up then.
+if [ -n "${FASTSECRETS_TEST_STOCK_BIN:-}" ]; then
+  AGE="$FASTSECRETS_TEST_STOCK_BIN/age"
+  [ -f "$AGE" ] && [ -x "$AGE" ] || { echo "install-local: no runnable age at $AGE" >&2; exit 1; }
+else
+  AGE="$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" command -v age)" || { echo "install-local: needs age" >&2; exit 1; }
+fi
 W="$(mktemp -d "${TMPDIR:-/tmp}/fastsecrets-install-test.XXXXXX")"
 trap 'rm -rf "$W"' EXIT
 # The physical path: the updater names its prefix with pwd -P (macOS: /var is a link).

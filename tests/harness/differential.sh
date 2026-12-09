@@ -34,8 +34,10 @@ ORACLE="${SFDIFF_ORACLE:-$REPO/libexec/fastsecrets/fastsecrets-get}"
 # shellcheck source=lib-fixture.sh
 . "$HERE/lib-fixture.sh"
 
-TOOLPATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
-PATH="$TOOLPATH:$PATH"; export PATH
+# The caller's PATH first: the age the caller chose is the one the oracle runs, never one
+# this script adds ahead of it.
+TOOLPATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
+PATH="$TOOLPATH"; export PATH
 for t in age age-keygen perl; do
   command -v "$t" >/dev/null 2>&1 || { echo "differential: needs $t" >&2; exit 2; }
 done
