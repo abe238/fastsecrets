@@ -9,7 +9,9 @@
 # touched, an install stopped before the binary's rename leaves the old one working, an
 # old-layout (0.6.x) tarball installs flat as v0.6.0's installer does, and the updater of
 # v0.6.0 (from the tag, unchanged, network calls answered by local stand-ins) finishes into
-# this layout for the tarball and cargo kinds. Sandbox only: temp HOME, temp prefix, failing
+# this layout for the tarball and cargo kinds. Also: the installer's 10-second limit on asking
+# a binary 'version' (stand-ins that hang or are killed), and scripts/check-package.sh on a
+# fresh package and on one with a ._ member. Sandbox only: temp HOME, temp prefix, failing
 # stand-ins for launchctl, crontab, security, osascript, pbcopy, pbpaste and sudo. Needs
 # git.
 # ok is always true, so A && ok || bad is the intended if-else.
@@ -267,6 +269,39 @@ else
   SKIPS="$SKIPS chip-helper-packaging(a Mac only)"
 fi
 
+# scripts/check-package.sh on a fresh package for a Linux target (on another machine its run
+# checks skip and its file checks run). Then the same files with a ._README.md member added
+# (AppleDouble, what macOS tar adds for a file with extended attributes): refused, on a Mac
+# too, where tar's own listings can hide such a member.
+LT=x86_64-unknown-linux-musl
+"$R/scripts/package.sh" "$LT" "$BINARY" "$W/rel-linux" >/dev/null 2>"$W/pkg.err" || bad "package.sh for $LT: $(cat "$W/pkg.err")"
+"$R/scripts/check-package.sh" "$W/rel-linux/fastsecrets-$LT.tar.gz" "$LT" >"$W/chk.out" 2>&1 && ok || bad "check-package.sh refused a fresh package: $(cat "$W/chk.out")"
+grep -q -F "ok: exactly the" "$W/chk.out" && ok || bad "check-package.sh did not check the members: $(cat "$W/chk.out")"
+x="$W/repack"; rm -rf "$x"; mkdir -p "$x" "$W/rel-appledouble"
+tar -xzf "$W/rel-linux/fastsecrets-$LT.tar.gz" -C "$x"
+printf 'stand-in AppleDouble data\n' >"$x/fastsecrets-$LT/._README.md"
+(cd "$x" && COPYFILE_DISABLE=1 tar -czf "$W/rel-appledouble/fastsecrets-$LT.tar.gz" "fastsecrets-$LT"); rm -rf "$x"
+if "$R/scripts/check-package.sh" "$W/rel-appledouble/fastsecrets-$LT.tar.gz" "$LT" >"$W/chk.out" 2>&1; then bad "check-package.sh passed a tarball with a ._ member"; else ok; fi
+grep -q -F "the tarball holds what package.sh does not put in: fastsecrets-$LT/._README.md" "$W/chk.out" \
+  && ok || bad "check-package.sh, a ._ member: another reason: $(cat "$W/chk.out")"
+echo "install-local: ran check-package.sh on a fresh $LT package, and on it with a ._README.md member"
+if [ "$(uname -s)" = Darwin ]; then
+  # package.sh on a Mac, from a copy of its files that carry an extended attribute (a
+  # made-up name): its tarball holds no ._ member (COPYFILE_DISABLE), so the check passes.
+  K="$W/xattr-checkout"; mkdir -p "$K/scripts" "$K/libexec/fastsecrets"
+  cp "$R/scripts/package.sh" "$R/scripts/check-package.sh" "$K/scripts/"
+  cp "$R"/libexec/fastsecrets/* "$K/libexec/fastsecrets/"
+  cp "$R/LICENSE-APACHE" "$R/NOTICE" "$R/README.md" "$K/"
+  xattr -w org.example.fastsecrets-test dummy "$K/README.md" && xattr -w org.example.fastsecrets-test dummy "$K/libexec/fastsecrets/VERSION" \
+    && [ "$(xattr -p org.example.fastsecrets-test "$K/README.md")" = dummy ] || bad "test setup: the extended attribute was not set"
+  "$K/scripts/package.sh" "$LT" "$BINARY" "$W/rel-xattr" >/dev/null 2>"$W/pkg.err" || bad "package.sh from files with an extended attribute: $(cat "$W/pkg.err")"
+  "$K/scripts/check-package.sh" "$W/rel-xattr/fastsecrets-$LT.tar.gz" "$LT" >"$W/chk.out" 2>&1 \
+    && ok || bad "check-package.sh refused a package of files with an extended attribute: $(cat "$W/chk.out")"
+  echo "install-local: ran package.sh and check-package.sh on files with an extended attribute"
+else
+  SKIPS="$SKIPS package-xattr(a Mac only)"
+fi
+
 # A release-candidate name (a dash and letters): installed over another version, then replaced.
 Q="$W/rc"
 inst "$W/rel-0.0.2" "$Q" 2>/dev/null && inst "$W/rel-0.0.5-rc.1" "$Q" 2>"$W/rc.err" && ok || bad "rc: install of 0.0.5-rc.1: $(tail -1 "$W/rc.err")"
@@ -331,6 +366,69 @@ grep -q "reports version '9.9.9' but its helper folder is 0.0.4; nothing install
 [ "$before" = "$(snap "$X1")" ] && ok || bad "noexec: mismatch: the prefix changed"
 [ -z "$(asks "$X1")" ] && ok || bad "noexec: mismatch: a copy was left: $(asks "$X1")"
 echo "install-local: ran a temp folder with no execute (stand-in tar): $VER installed, folders $(folders "$X1"); 9.9.9 in 0.0.4 refused, prefix unchanged"
+
+# ---- asking a binary 'version': the installer's 10-second limit ---------------------------
+# A stand-in that hangs sleeps 60 seconds: the installer's watchdog must end it after 10, so
+# a watchdog that does not fire shows in the time taken (bound: 40 seconds).
+# standin_rel OUTDIR VERSION KIND: a release of VERSION (as mkrel) whose binary is a stand-in
+# that logs each start to $W/starts, then: selfkill, kills itself (exit 137 at once) when
+# asked 'version'; hanginprefix, answers in the installer's temp folder, hangs anywhere else.
+standin_rel() {
+  local x="$W/repack"
+  mkrel "$1" "$2"
+  rm -rf "$x"; mkdir -p "$x"
+  tar -xzf "$1/fastsecrets-$T.tar.gz" -C "$x"
+  { printf '#!/bin/sh\nprintf "%%s\\n" "$0" >>"%s/starts"\n' "$W"
+    case "$3" in
+      selfkill) printf '[ "$1" = version ] && kill -9 $$\nexit 1\n' ;;
+      hanginprefix) printf 'case "$0" in */fastsecrets-install.*) echo "fastsecrets %s"; exit 0 ;; esac\nexec sleep 60\n' "$2" ;;
+    esac; } >"$x/fastsecrets-$T/bin/fastsecrets"
+  (cd "$x" && tar -czf "$1/fastsecrets-$T.tar.gz" "fastsecrets-$T")
+  sums "$1"; rm -rf "$x"
+}
+# (f) The installed binary (the version in use until now) does not answer in time: the
+# install goes on and exits 0, and no folder is removed, not even a never-used leftover:
+# which version is in use is not known.
+H="$W/hung-old"
+inst "$W/rel-0.0.1" "$H" 2>/dev/null || bad "(f) test setup: install of 0.0.1"
+leftover "$H" 0.0.3
+printf '#!/bin/sh\nexec sleep 60\n' >"$H/bin/fastsecrets"
+t0=$SECONDS
+inst "$W/rel-0.0.2" "$H" 2>"$W/f.err" && ok || bad "(f) install over a binary that hangs: $(tail -1 "$W/f.err")"
+dt=$((SECONDS - t0))
+[ "$dt" -lt 40 ] && ok || bad "(f) took $dt seconds: the time limit did not end the old binary"
+[ "$(folders "$H")" = "0.0.1 0.0.2 0.0.3 " ] && ok || bad "(f) a folder was removed after a time-out: $(folders "$H")"
+grep -q -F "the old helper folders in $H/libexec/fastsecrets are kept: $H/bin/fastsecrets did not answer 'version' within 10 seconds" "$W/f.err" \
+  && ok || bad "(f) the kept folders were not reported: $(cat "$W/f.err")"
+grep -q -F "removed the old helper scripts" "$W/f.err" && bad "(f) a removal was reported: $(cat "$W/f.err")" || ok
+echo "install-local: ran (f) an installed binary that hangs: exit 0 in $dt seconds, folders now $(folders "$H")"
+# (g) The new binary answers in the temp folder but not in time once in place: no folder is
+# removed, and the installer stops with its own message, without asking it a third time.
+standin_rel "$W/rel-hangs" 0.0.2 hanginprefix
+H="$W/hung-new"
+inst "$W/rel-0.0.1" "$H" 2>/dev/null || bad "(g) test setup: install of 0.0.1"
+leftover "$H" 0.0.3
+t0=$SECONDS
+if inst "$W/rel-hangs" "$H" 2>"$W/g.err"; then bad "(g) an install whose new binary hangs exited 0"; else ok; fi
+dt=$((SECONDS - t0))
+[ "$dt" -lt 40 ] && ok || bad "(g) took $dt seconds: the time limit did not end the new binary"
+grep -q -F "the new binary is in place but did not answer 'version' within 10 seconds; run the install again" "$W/g.err" \
+  && ok || bad "(g) another reason: $(tail -1 "$W/g.err")"
+grep -q -F "the old helper folders in $H/libexec/fastsecrets are kept: $H/bin/fastsecrets did not answer 'version' within 10 seconds" "$W/g.err" \
+  && ok || bad "(g) the kept folders were not reported: $(cat "$W/g.err")"
+[ "$(folders "$H")" = "0.0.1 0.0.2 0.0.3 " ] && ok || bad "(g) a folder was removed after a time-out: $(folders "$H")"
+echo "install-local: ran (g) a new binary that hangs once in place: exit nonzero in $dt seconds, folders now $(folders "$H")"
+# (h) The release's binary is killed by something else (exit 137 at once): that is "did not
+# run", not a time-out, so the installer also asks a copy next to the prefix, then refuses.
+standin_rel "$W/rel-selfkill" 0.0.2 selfkill
+: >"$W/starts"
+if inst "$W/rel-selfkill" "$W/selfkill" 2>"$W/h.err"; then bad "(h) a binary that does not run was installed"; else ok; fi
+grep -q -F "reports version 'none, it did not run' but its helper folder is 0.0.2; nothing installed" "$W/h.err" \
+  && ok || bad "(h) another reason: $(tail -1 "$W/h.err")"
+n="$(grep -c . "$W/starts")"
+[ "$n" = 2 ] && ok || bad "(h) the binary started $n times, wanted twice (in the temp folder, then the copy)"
+[ -z "$(asks "$W/selfkill")" ] && ok || bad "(h) a copy was left: $(asks "$W/selfkill")"
+echo "install-local: ran (h) a binary killed by something else when asked 'version': $n starts"
 
 # An old-layout tarball (up to 0.6.x) installs flat, exactly as the installer of 0.6.0 does.
 mkrel "$W/rel-flat" flat

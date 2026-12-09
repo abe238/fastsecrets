@@ -15,7 +15,8 @@
 #     link): the folders, bin/fastsecrets, LICENSE-APACHE, NOTICE, README.md, in the version
 #     folder one file per file in this checkout's libexec/fastsecrets/ (the list package.sh
 #     copies, so a helper script added there needs no change here), and on a Mac target
-#     _fastsecrets-chip;
+#     _fastsecrets-chip. Read with python3's tarfile, which lists every member as stored:
+#     macOS tar hides ._NAME members (AppleDouble) when it lists a tarball;
 #   - where this machine runs the target's binaries: `bin/fastsecrets version` prints
 #     "fastsecrets <v>", and for a Mac target `bin/fastsecrets _chip` exits 0 with one line
 #     that starts with EXPECT. `_chip` only asks the helper; it makes no key.
@@ -118,12 +119,19 @@ else
 fi
 
 # Exactly what package.sh puts in. Unpacking hides a repeated member and resolves links,
-# so this reads the listings: the names from the plain one (a link's -tv line ends with its
-# target), each member's type from the first character of its -tv line.
-odd="$(awk '{ t = substr($1, 1, 1); if (t != "-" && t != "d") { print; exit } }' "$work/listing")"
+# and macOS tar's listings hide ._NAME members (macOS tar adds one for each file with
+# extended attributes unless COPYFILE_DISABLE is set), so this reads the raw member list
+# from python3's tarfile: TYPE NAME per member, f a regular file, d a folder, o any other.
+command -v python3 >/dev/null 2>&1 || fail "python3 is not on this machine: the tarball's members cannot be read"
+python3 -I -c '
+import sys, tarfile
+with tarfile.open(sys.argv[1], "r:gz") as t:
+    for m in t.getmembers():
+        print("f" if m.isreg() else "d" if m.isdir() else "o", m.name)
+' "$tarball" > "$work/raw" || fail "python3 cannot read the members of $tarball"
+odd="$(awk '$1 != "f" && $1 != "d" { print; exit }' "$work/raw")"
 [ -z "$odd" ] || fail "the tarball holds a link or another special member: $odd"
-tar -tzf "$tarball" > "$work/names" || fail "cannot list $tarball"
-sed -e 's|^\./||' -e 's|/$||' "$work/names" | LC_ALL=C sort > "$work/got"
+sed -e 's/^[fdo] //' -e 's|^\./||' -e 's|/$||' "$work/raw" | LC_ALL=C sort > "$work/got"
 twice="$(LC_ALL=C uniq -d "$work/got")"
 [ -z "$twice" ] || fail "the tarball holds a member more than once: $(printf '%s' "$twice" | tr '\n' ' ')"
 p="fastsecrets-$target"
