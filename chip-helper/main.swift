@@ -9,8 +9,9 @@
 // Per read (no arguments): one request on standard input, one answer on standard output,
 // then it exits. It reads no environment variable, opens no file and keeps nothing.
 //
-// Served (`_fastsecrets-chip serve <absolute path of the run folder>`): only when the user
-// turned the option on. It stays running behind a local socket, `chip-<version>.sock` in
+// Served (`_fastsecrets-chip serve <absolute path of the run folder>`): the default for a
+// chip key, started by a native chip read that finds none, unless the user turned it off
+// (`fastsecrets chip-helper off`). It stays running behind a local socket, `chip-<version>.sock` in
 // that folder, and answers the same kind 4 request, one connection at a time, each
 // connection one request. Its life is in `serve` below. It reads no environment variable
 // and computes nothing from a relative path. It writes no file but its socket and, into
