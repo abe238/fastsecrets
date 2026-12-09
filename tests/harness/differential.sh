@@ -1,8 +1,9 @@
 #!/bin/bash
 # differential.sh BIN - DESIGN.md section 7.2: compare fastsecrets against the bash oracle.
 #
-# Builds a temp HOME, temp stores (made with the age CLI), temp keys and separate temp
-# state dirs for the oracle and for BIN. Oracle: FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get NAME
+# Builds a temp HOME, temp stores and temp keys (made by BIN: `key new --file`, `_encrypt`)
+# and separate temp state dirs for the oracle and for BIN. Oracle: FASTSECRETS_BACKEND=age
+# libexec/fastsecrets/fastsecrets-get NAME, which reads through BIN's hidden operations
 # (multi-name oracle = one bash call per name, expected output NAME=value lines). For every
 # case the exit code and the sha256 of stdout are compared separately; one PASS/FAIL line
 # per case, then a total. Exit 0 only if nothing failed.
@@ -34,13 +35,11 @@ ORACLE="${SFDIFF_ORACLE:-$REPO/libexec/fastsecrets/fastsecrets-get}"
 # shellcheck source=lib-fixture.sh
 . "$HERE/lib-fixture.sh"
 
-# The caller's PATH first: the age the caller chose is the one the oracle runs, never one
-# this script adds ahead of it.
-TOOLPATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
+# The system folders only: the oracle runs no age program (it reaches BIN through
+# _FASTSECRETS_BIN), so no program is looked up anywhere else.
+TOOLPATH="/usr/bin:/bin:/usr/sbin:/sbin"
 PATH="$TOOLPATH"; export PATH
-for t in age age-keygen perl; do
-  command -v "$t" >/dev/null 2>&1 || { echo "differential: needs $t" >&2; exit 2; }
-done
+command -v perl >/dev/null 2>&1 || { echo "differential: needs perl" >&2; exit 2; }
 OS="$(uname -s)"
 USER_NAME="$(id -un)"
 
@@ -52,6 +51,8 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+# lib-fixture.sh: the binary that makes the keys and store files, and its own temp HOME.
+FX_BIN="$BIN"; FX_HOME="$TMP/fx"; mkdir -p "$FX_HOME" || exit 2
 CWD="$TMP/cwd"; mkdir -p "$CWD"; cd "$CWD" || exit 2
 
 PASSN=0; FAILN=0; SKIPN=0
@@ -80,13 +81,13 @@ tool_env() {  # STATE HOME -> ENVV
 oracle_run() {
   tool_env "$O_STATE" "$O_HOME"
   if [ $# -le 1 ]; then
-    env -i "${ENVV[@]}" "$ORACLE" "$@" >"$TMP/o.out" 2>"$TMP/o.err"; O_RC=$?
+    env -i "${ENVV[@]}" _FASTSECRETS_BIN="$BIN" TMPDIR="$TMP" "$ORACLE" "$@" >"$TMP/o.out" 2>"$TMP/o.err"; O_RC=$?
     return 0
   fi
   local n rc bad2=0 bad1=0
   : >"$TMP/o.multi"
   for n in "$@"; do
-    env -i "${ENVV[@]}" "$ORACLE" "$n" >"$TMP/o.one" 2>"$TMP/o.err"; rc=$?
+    env -i "${ENVV[@]}" _FASTSECRETS_BIN="$BIN" TMPDIR="$TMP" "$ORACLE" "$n" >"$TMP/o.one" 2>"$TMP/o.err"; rc=$?
     case "$rc" in
       0) { printf '%s=' "$n"; cat "$TMP/o.one"; printf '\n'; } >>"$TMP/o.multi" ;;
       2) bad2=1 ;;
@@ -248,8 +249,7 @@ run_matrix() {
   CTX_DIR="$M/does-not-exist"; check_cw missing-secrets-dir 1 SFT_FOUND_A
   CTX_DIR="$M/main"; CTX_KEY="$M/no-key.txt"; check_cw missing-key-file 1 SFT_FOUND_A
   # Extra (not in the 7.2 list): a key file holding the other key first, then ours. The
-  # oracle (stock age) reads with both; the reader reads a key file of one key only, so
-  # here the two differ by design: BIN must refuse, exit 1 with nothing printed.
+  # reader reads a key file of one key only: BIN must refuse, exit 1 with nothing printed.
   cat "$M/other.txt" "$M/key.txt" >"$M/key2.txt"
   CTX_KEY="$M/key2.txt"
   rm -f "$B_STATE/fast-index"

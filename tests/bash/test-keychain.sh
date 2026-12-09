@@ -14,7 +14,7 @@ item="FASTSECRETS_GUARD_TEST_$$"
 _cleanup_hooks="security delete-generic-password -a \"\$USER\" -s fastsecrets:$item >/dev/null 2>&1"
 mkdir -p "$T/g/store" "$T/g/recipients"
 printf '# me\n%s\n' "$ME" >"$T/g/recipients/all.txt"
-printf '%s=guard-value\n' "$item" | age -R "$T/g/recipients/all.txt" -o "$T/g/store/all.env.age"
+printf '%s=guard-value\n' "$item" | "$_FASTSECRETS_BIN" _encrypt "$T/g/recipients/all.txt" "$T/g/store/all.env.age"
 out="$(FASTSECRETS_DIR="$T/g" FASTSECRETS_STATE_DIR="$T/g-state" FASTSECRETS_BACKEND=keychain "$FS" load --no-pull 2>&1)"; r=$?
 eq "loading a sandbox store into the login keychain is refused" "$r" "1"
 has "and it says why" "$out" "refusing to load"

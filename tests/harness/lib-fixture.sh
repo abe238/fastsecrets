@@ -3,26 +3,30 @@
 # Sourced, never executed. Bash 3.2 compatible. DUMMY VALUES ONLY: nothing here is a
 # real secret, and every name starts with SFT_ so it cannot collide with a real store.
 #
-# Needs: age, age-keygen (1.3.2 or later, for -pq), perl.
+# Needs: perl, and two names the caller sets: FX_BIN, the fastsecrets binary that makes the
+# keys and store files (no age program is run), and FX_HOME, a temp folder of the caller's.
 
-# fx_keygen KIND OUT: write a new identity file. KIND is pq (a post-quantum file key, the
-# only kind the reader reads).
+# _fx KEYFILE ARGS...: FX_BIN with HOME, the store and the state folder inside FX_HOME and
+# KEYFILE as the key, so it reads nothing outside the caller's temp folder.
+_fx() {
+  local k="$1"; shift
+  env -i HOME="$FX_HOME" PATH=/usr/bin:/bin FASTSECRETS_DIR="$FX_HOME/fx-store" FASTSECRETS_KEY="$k" \
+    FASTSECRETS_STATE_DIR="$FX_HOME/fx-state" "$FX_BIN" "$@"
+}
+
+# fx_keygen KIND OUT: write a new key file. KIND is pq (a post-quantum file key, the only
+# kind the reader reads).
 fx_keygen() {
   case "$1" in
-    pq) age-keygen -pq -o "$2" >/dev/null 2>&1 ;;
+    pq) _fx "$2" key new --file >/dev/null 2>&1 ;;
     *) return 2 ;;
   esac
 }
 
-# fx_recipient KEYFILE: the public recipient for an identity file. age-keygen -y cannot
-# read a plugin identity, whose file carries it in a "# public key:" comment.
+# fx_recipient KEYFILE: the public recipient for a key file.
 fx_recipient() {
   local p
-  p="$(age-keygen -y "$1" 2>/dev/null)" || p=""
-  case "$p" in
-    age1*) ;;
-    *) p="$(sed -n 's/^# public key: //p' "$1" | head -1)" ;;
-  esac
+  p="$(_fx "$1" _pubkey "$1" 2>/dev/null)" || p=""
   [ -n "$p" ] || return 1
   printf '%s' "$p"
 }
@@ -106,16 +110,17 @@ fx_plain() {
   ' "$1" >"$2"
 }
 
-# fx_scope OUT SCOPE RECIPIENT...: encrypt dummy scope SCOPE to the recipients.
+# fx_scope OUT SCOPE RECIPIENT...: encrypt dummy scope SCOPE to the recipients (an empty
+# one is left out).
 fx_scope() {
-  local out="$1" scope="$2" plain r rc
+  local out="$1" scope="$2" plain list r rc
   shift 2
-  local args=()
-  for r in "$@"; do [ -n "$r" ] && args+=(-r "$r"); done
   plain="$(mktemp "$(dirname "$out")/.plain.XXXXXX")" || return 1
-  fx_plain "$scope" "$plain" || { rm -f "$plain"; return 1; }
-  age -e ${args[@]+"${args[@]}"} -o "$out" "$plain"; rc=$?
-  rm -f "$plain"
+  list="$(mktemp "$(dirname "$out")/.list.XXXXXX")" || { rm -f "$plain"; return 1; }
+  for r in "$@"; do [ -z "$r" ] || printf '%s\n' "$r"; done >"$list"
+  fx_plain "$scope" "$plain" || { rm -f "$plain" "$list"; return 1; }
+  _fx "$FX_HOME/no-key" _encrypt "$list" "$out" <"$plain"; rc=$?
+  rm -f "$plain" "$list"
   return "$rc"
 }
 

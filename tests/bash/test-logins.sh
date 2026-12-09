@@ -12,7 +12,7 @@ eq "note" "$(S login get github.com --field note)" "personal"
 eq "no trailing newline" "$(S login get github.com | wc -c | tr -d ' ')" "10"
 yes "logins go to the mac scope by default" test -f "$FASTSECRETS_DIR/store/mac.logins.age"
 no "and not to the scope the server reads" test -f "$FASTSECRETS_DIR/store/all.logins.age"
-no "the server's key cannot open them" age -d -i "$T/server.key" "$FASTSECRETS_DIR/store/mac.logins.age"
+no "the server's key cannot open them" opens "$T/server.key" "$FASTSECRETS_DIR/store/mac.logins.age"
 
 out="$(S login list)"
 has "list shows the name" "$out" "github.com"
@@ -68,8 +68,8 @@ yes "the scope's logins file is still valid" S load --no-pull
 # A recipients change re-encrypts the logins file as well as the secrets.
 printf '# third\n%s\n' "$(mk_key "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/mac.txt"
 yes "re-encrypt the scope" S edit --reencrypt mac
-yes "the new key reads the secrets" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/mac.env.age"
-yes "and the logins, without being asked" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/mac.logins.age"
+yes "the new key reads the secrets" opens "$T/third.key" "$FASTSECRETS_DIR/store/mac.env.age"
+yes "and the logins, without being asked" opens "$T/third.key" "$FASTSECRETS_DIR/store/mac.logins.age"
 yes "all committed and pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
 yes "nothing left uncommitted" test -z "$(git -C "$FASTSECRETS_DIR" status --porcelain)"
 

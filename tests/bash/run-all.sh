@@ -10,8 +10,6 @@ set -uo pipefail
 TESTS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$TESTS/../.." && pwd)"
 
-command -v age >/dev/null 2>&1 || { echo "run-all: age is not installed; the bash tests need it" >&2; exit 1; }
-
 checkout() { git -C "$REPO" status --porcelain 2>/dev/null | shasum | cut -c1-12; }
 before="$(checkout)"
 
@@ -30,7 +28,7 @@ else
 fi
 
 if [ -z "$failed" ]; then
-  echo "ALL $total TEST FILES PASSED on $(uname -s) $(uname -m), bash $BASH_VERSION, $(age --version 2>/dev/null)"
+  echo "ALL $total TEST FILES PASSED on $(uname -s) $(uname -m), bash $BASH_VERSION"
 else
   echo "FAILED:$failed"
   exit 1

@@ -201,6 +201,9 @@ as_server() { FASTSECRETS_DIR="$T/server/.fastsecrets/store" FASTSECRETS_KEY="$T
 
 # What is in a scope, decrypted with this machine's key (FASTSECRETS_KEY) by the binary.
 plain() { "$_FASTSECRETS_BIN" _decrypt "$FASTSECRETS_DIR/store/$1.${2:-env}.age"; }
+# opens KEY FILE: the key file KEY opens the store file FILE (the binary's _decrypt; the
+# plain text is discarded).
+opens() { FASTSECRETS_KEY="$1" "$_FASTSECRETS_BIN" _decrypt "$2" >/dev/null 2>&1; }
 
 # A throwaway keychain file, so the real `security` code paths run without touching the
 # login keychain. macOS only.

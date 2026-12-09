@@ -12,11 +12,10 @@
 //! file locked here at a small work factor (the resume rows of the plan's table). A file
 //! stock `age -p` locks is at 18 as well.
 //!
-//! Step 5 re-encrypts through bash `edit`, which still uses stock age (until W5): the
-//! tests that reach it, and the checks against stock age, need stock age at an explicit
-//! path. Without it they say loudly that they did not run, and fail when CI is set. No
-//! passphrase or value is printed: outputs are checked with `contains` and shown only
-//! through `scrubbed`.
+//! Step 5 re-encrypts through bash `edit`, which runs no age program. The checks against
+//! stock age find it at an explicit path; without it they say loudly that they did not run,
+//! and fail when CI is set. No passphrase or value is printed: outputs are checked with
+//! `contains` and shown only through `scrubbed`.
 
 mod common;
 use common::{old_names, on_pty, scrubbed, Sandbox};
@@ -60,6 +59,16 @@ fn no_stock_age(test: &str) -> bool {
     assert!(std::env::var_os("CI").is_none(), "{test}: stock age not found at an explicit path, in CI");
     println!("!!! {test}: stock age not found at an explicit path: THIS TEST DID NOT RUN !!!");
     true
+}
+
+/// stock_ages() for the part of a test that compares with stock age on purpose. None there:
+/// the loud line (a failure when CI is set), and the rest of the test still runs.
+fn stock_ages_or_say(test: &str) -> Vec<PathBuf> {
+    let v = stock_ages();
+    if v.is_empty() {
+        no_stock_age(test);
+    }
+    v
 }
 
 fn real_git() -> PathBuf {
@@ -405,9 +414,6 @@ fn init_on_an_empty_store_then_test() {
 /// which fails on the scope the key is not in and names it.
 #[test]
 fn init_enrolls_every_scope_it_reads_and_names_the_others() {
-    if no_stock_age("init_enrolls_every_scope_it_reads_and_names_the_others") {
-        return;
-    }
     let t = T::new("scopes");
     let (_, other) = new_key();
     std::fs::write(t.list("all"), format!("# me\n{}\n# server\n{other}\n", t.me)).unwrap();
@@ -454,7 +460,7 @@ fn init_enrolls_every_scope_it_reads_and_names_the_others() {
 
     // The drill: nothing but the file, the passphrase and a copy of the store, with the
     // command as the help shows it (`age -d -i FILE store/<scope>.env.age`), at a terminal.
-    for age in stock_ages() {
+    for age in stock_ages_or_say("init_enrolls_every_scope_it_reads_and_names_the_others: the stock age drill") {
         let v = Command::new(&age).arg("--version").output().unwrap();
         let v = String::from_utf8_lossy(&v.stdout).trim().to_string();
         for (f, want) in [("mac.env.age", "GAMMA=gamma-value-3"), ("all.env.age", "ALPHA=alpha-value-1"), ("all.logins.age", "site.example\tu\t")] {
@@ -546,9 +552,6 @@ fn the_header_limit_is_checked_before_any_key() {
 /// named as one. (The fresh row is the tests above.)
 #[test]
 fn a_repeated_run_follows_the_table() {
-    if no_stock_age("a_repeated_run_follows_the_table") {
-        return;
-    }
     let (text, rk) = new_key();
     // FILE there, recovery.pub absent.
     {
@@ -1041,9 +1044,6 @@ fn the_other_undo_exits_are_as_before() {
 /// key, not only listed or skipped.
 #[test]
 fn scopes_the_pull_brings_are_enrolled() {
-    if no_stock_age("scopes_the_pull_brings_are_enrolled") {
-        return;
-    }
     let t = T::new("pulled");
     std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
     std::fs::write(t.list("mac"), format!("# me\n{}\n", t.me)).unwrap();
@@ -1156,12 +1156,8 @@ fn push_at_the_list_commit(t: &T, late: &[(&str, Vec<u8>)]) {
 }
 
 /// A second run with the same FILE and passphrase finishes what the first one named: exit
-/// 0, and each of `files` opens with the recovery key, so the first run's line was true. It
-/// re-encrypts through the helper, which needs stock age.
-fn a_second_run_finishes(t: &T, test: &str, file: &Path, files: &[&str], text: &str) {
-    if no_stock_age(test) {
-        return;
-    }
+/// 0, and each of `files` opens with the recovery key, so the first run's line was true.
+fn a_second_run_finishes(t: &T, file: &Path, files: &[&str], text: &str) {
     let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
     assert_eq!(code, 0, "second run: {}", last_lines(&out));
     assert!(out.contains("move it off these machines"), "second run: {}", last_lines(&out));
@@ -1197,7 +1193,7 @@ fn a_store_file_a_late_pull_brings_is_named() {
     }
     assert!(!out.contains("enrolled in") && !out.contains("move it off"), "{}", last_lines(&out));
     assert!(!opens_with(&t.file("all.env.age"), &text));
-    a_second_run_finishes(&t, "a_store_file_a_late_pull_brings_is_named", &file, &["all.env.age"], &text);
+    a_second_run_finishes(&t, &file, &["all.env.age"], &text);
 }
 
 /// The same, with scopes the list commit's pull brings, this machine on their lists: one
@@ -1231,10 +1227,8 @@ fn scopes_a_late_pull_brings_are_named() {
         assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
     }
     assert!(!out.contains("move it off"), "{}", last_lines(&out));
-    a_second_run_finishes(&t, "scopes_a_late_pull_brings_are_named", &file, &["new.env.age"], &text);
-    if stock_age().is_some() {
-        assert!(t.origin_file("recipients/bare.txt").contains(&rk), "bare's list does not hold the recovery key after the second run");
-    }
+    a_second_run_finishes(&t, &file, &["new.env.age"], &text);
+    assert!(t.origin_file("recipients/bare.txt").contains(&rk), "bare's list does not hold the recovery key after the second run");
 }
 
 /// The last reading also leaves out of "enrolled in" a scope counted as done that the list
@@ -1280,9 +1274,6 @@ fn a_scope_a_late_pull_takes_this_machine_off_is_not_enrolled() {
 /// then finishes, or, given Ctrl-C while it waits, stops and records nothing.
 #[test]
 fn the_store_lock_excludes_bash_both_ways() {
-    if no_stock_age("the_store_lock_excludes_bash_both_ways") {
-        return;
-    }
     let waiting = |t: &T| {
         let deadline = std::time::Instant::now() + LIMIT;
         while std::time::Instant::now() < deadline {

@@ -39,9 +39,9 @@ cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/oops.txt"; expect_problem "a private key
 printf 'AGE-SECRET-KEY-PQ-1%s\n' "$(printf 'Q%.0s' $(seq 1 1900))" >"$FASTSECRETS_DIR/oops-pq.txt"
 expect_problem "a post-quantum private key inside the store folder" "private age key is inside"; restore
 rm -f "$FASTSECRETS_DIR/.edit.lock"; mkdir "$FASTSECRETS_DIR/.edit.lock"; expect_problem "a version 1 lock directory" "left by version 1"; rmdir "$FASTSECRETS_DIR/.edit.lock"; restore
-plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
+plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age" <"$T/m"
 expect_problem "a name in two scopes" "defined in both"; restore
-printf 'not a key value line\n' | age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age"
+printf 'not a key value line\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age"
 expect_problem "a malformed store" "malformed line"; restore
 printf 'garbage' >"$FASTSECRETS_DIR/store/all.env.age"; expect_problem "a corrupt ciphertext" "store/all.env.age cannot be read"; restore
 
@@ -53,12 +53,12 @@ has "a script others can write: it is named" "$out" "writable by group or others
 
 # An uncommitted change to the store.
 printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/new.txt"
-printf 'X=1\n' | age -R "$FASTSECRETS_DIR/recipients/new.txt" -o "$FASTSECRETS_DIR/store/new.env.age"
+printf 'X=1\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/new.txt" "$FASTSECRETS_DIR/store/new.env.age"
 has "uncommitted store files are named" "$(V --offline)" "uncommitted changes"
 restore
 
 # An edit that was committed and never pushed.
-plain mac >"$T/m"; printf 'LOCAL=only\n' >>"$T/m"; age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
+plain mac >"$T/m"; printf 'LOCAL=only\n' >>"$T/m"; "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age" <"$T/m"
 git -C "$FASTSECRETS_DIR" commit -qam "never pushed"
 out="$(V)"; r=$?
 eq "an unpushed commit: verify fails" "$r" "1"

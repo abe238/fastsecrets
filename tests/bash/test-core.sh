@@ -52,7 +52,7 @@ eq "a 6000 character value survives" "$(S get LONG)" "$long"
 
 # ---- duplicate across scopes ----
 plain mac >"$T/m"; printf 'ALPHA=shadow\n' >>"$T/m"
-age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
+"$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age" <"$T/m"
 no "a name in two scopes is refused by get" S get ALPHA
 has "and get says why" "$(S get ALPHA 2>&1)" "more than one readable scope"
 no "and refused by load" S load --no-pull
@@ -133,9 +133,9 @@ yes "and pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C 
 # ---- reencrypt after a recipients change ----
 printf '# third\n%s\n' "$(mk_key "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/all.txt"
 no "a recipients change with no re-encrypt is refused, not ignored" E "$T/ed-noop" all
-no "the new key cannot read yet" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
+no "the new key cannot read yet" opens "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "re-encrypt" S edit --reencrypt all
-yes "the new key can read after the re-encrypt" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
+yes "the new key can read after the re-encrypt" opens "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 eq "the content is unchanged by a re-encrypt" "$(S get ALPHA)" "alpha-NEW"
 # Removing this machine from a scope must be refused: it would lock itself out.
 grep -v "$ME" "$FASTSECRETS_DIR/recipients/mac.txt" >"$T/r"; printf '# other\n%s\n' "$SERVER" >>"$T/r"; cp "$T/r" "$FASTSECRETS_DIR/recipients/mac.txt"
