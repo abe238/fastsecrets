@@ -13,7 +13,7 @@ chip key made for the run and deleted after it. Nothing was installed.
   `chip-helper/main.swift`).
 - `watch2.sh` then read over SSH every 10 seconds, a read with the helper off and one with
   it on, and logged each result (never a value) with the boot time and the console user.
-- The owner restarted the Air, waited at the login screen, logged in, and left it alone.
+- The owner restarted the Air and logged in at its screen.
 - `cleanup2.sh` stopped the helper and removed the folder and the key.
 
 `setup-2026-12-09.log` is the setup, `watch-2026-12-09.log` the watch. The first setup
@@ -25,12 +25,12 @@ reads after it are the ones that count.
 | When | What the log shows |
 |---|---|
 | 14:37 to 15:00 (before the restart, 134 rounds) | Every read right. With the helper on, every read served by the helper that stays running. |
-| 15:00 to 15:02 (restart, login screen) | No SSH connection (11 tries time out). With FileVault on, the disk stays locked until a user logs in, so nothing on the Mac runs: no SSH, no job, no read. |
+| 15:00 to 15:02 (restart, login) | No SSH connection for 2 min 45 s (11 tries time out). The Air booted at 15:00:19 (its boot time) and the console login is at 15:02 (`last`). The address the watcher used did not answer before login, so no read before login could be tried. |
 | 15:02:58 (first round after login) | New boot time. The read with the helper off is right. The first read with it on is right, finds no helper, and starts one. |
 | 15:03 to 15:14 (66 rounds) | Every read right; every read with the helper on served by the helper that read started. |
 
 No helper or folder was left after cleanup.
 
-Not tested: a Mac with FileVault off, where SSH answers before anyone logs in. There a
-read before the first login is expected to fail: the chip key is usable only after the first
-unlock.
+Not tested: a read after a restart and before the first login (a job, or SSH over an address
+that answers then). Such a read is expected to fail: the chip key is usable only after the
+first unlock.

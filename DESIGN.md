@@ -170,9 +170,10 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
     CoreFoundation start (0.7 to 1.0 ms measured, cause not traced); `run` never passes that on (section 8).
   - feature `prelink-frameworks` (the default through 0.6.0): Security.framework and CoreFoundation are
     launch-time dependencies. Not shipped; kept so plan T16 can compare the two, and built and tested in CI.
-  - Measured on an Apple silicon Mac (plan T16, `docs/pqc/evidence/t16-rerun/`), p50, back to back: a chip read
-    with the helper that stays running 11.76 ms against 12.59 ms, a key-file read 1.84 ms against
-    2.89 ms, a chip read with one helper per read 16.36 ms against 16.34 ms (the default build's number first).
+  - Measured on an Apple M5 Pro (plan T16, `docs/pqc/evidence/t16-rc/`), p50, back to back: a chip read
+    with the helper that stays running 11.92 ms against 12.59 ms, a key-file read 1.84 ms against
+    2.86 ms, a chip read with one helper per read 16.45 ms against 16.55 ms (the default build's number first).
+    After 2 s of rest, a chip read with the helper running: 19.80 ms against 19.11 ms.
   Both builds read both key types and give the same answers.
 - Release targets (`.github/workflows/release.yml`): `aarch64-apple-darwin` and `x86_64-apple-darwin`
   (MACOSX_DEPLOYMENT_TARGET=14.0), `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`.

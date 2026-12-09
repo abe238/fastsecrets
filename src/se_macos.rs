@@ -23,8 +23,8 @@ pub struct Opaque {
 /// The Security.framework and CoreFoundation calls this module makes. Two builds fill it:
 /// with feature `prelink-frameworks` (not the default since 1.0.0) from launch-time linked
 /// symbols; without it (the default) by `dlopen` on first use of a Secure Enclave key, so a read with a software key never
-/// loads the frameworks (on an Apple silicon Mac that load is 1 to 2 ms of a
-/// 4 to 5 ms read). Same libraries, same calls, same absolute system paths; the
+/// loads the frameworks (on an Apple M5 Pro that load was about 1 ms of a 2.9 ms key-file
+/// read, plan T16, docs/pqc/evidence/t16-rc/). Same libraries, same calls, same absolute system paths; the
 /// dynamic loader resolves both from the system's shared cache either way.
 #[allow(non_snake_case)]
 struct Api {
@@ -58,8 +58,9 @@ struct Api {
 
 // Feature `prelink-frameworks` (off by default since 1.0.0): the two libraries are launch-time
 // dependencies and the calls are bound by the linker, as in 0.6.0 and earlier. Plan T16
-// measured it no faster for a Secure Enclave read (docs/pqc/evidence/t16-rerun/), and a
-// software-key read pays for libraries it never calls.
+// measured it no faster for a Secure Enclave read back to back (docs/pqc/evidence/t16-rc/;
+// after 2 s of rest it was 0.69 ms faster there), and a software-key read pays for libraries
+// it never calls.
 #[cfg(feature = "prelink-frameworks")]
 mod linked {
     use super::{CFIndex, CFTypeRef, Opaque};

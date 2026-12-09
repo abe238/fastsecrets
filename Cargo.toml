@@ -43,9 +43,10 @@ exclude = ["crates/assurance"]
 [features]
 # macOS: link Security.framework and CoreFoundation at launch, as 0.6.0 and earlier did. Off by
 # default since 1.0.0: without it they are loaded only when a Secure Enclave key is used, and
-# that build measured faster (plan T16, docs/pqc/evidence/t16-rerun/): a chip read with the
-# helper that stays running 0.83 ms less at p50, a key-file read 1.05 ms less, a chip read
-# without the helper 0.02 ms more. Kept so T16 can compare the two; CI builds and tests it.
+# that build measured faster back to back (plan T16, docs/pqc/evidence/t16-rc/): at p50 a chip
+# read with the helper that stays running 0.67 ms less, a key-file read 1.02 ms less, a chip
+# read without the helper 0.10 ms less; after 2 s of rest a chip read with the helper was
+# 0.69 ms more. Kept so T16 can compare the two; CI builds and tests it.
 default = []
 prelink-frameworks = []
 # TESTS ONLY, NEVER SHIP: a chip key's P-256 half is a software key (loaded through the
