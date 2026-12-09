@@ -112,6 +112,16 @@ mkdir -p "$T/newer-store"; printf '2\n' >"$T/newer-store/format"
 rc "sync run on a format it does not read: exit 1" 1 env FASTSECRETS_DIR="$T/newer-store" FASTSECRETS_STATE_DIR="$NS" "$FS" sync run
 has "logged with the binary's line" "$(tail -n 2 "$NS/sync.log")" \
   "rc=1 fastsecrets: $T/newer-store/format is not one this version reads (a newer fastsecrets made it, or it is damaged)"
+# A setup that fails is a failed run too, and logged: nothing in sync run exits before its
+# log line. A TMPDIR it cannot write to (no scratch folder could be made there), and no
+# binary path from the hand-off.
+mkdir -p "$T/ro-tmp"; chmod 500 "$T/ro-tmp"
+rc "sync run with a TMPDIR it cannot write to: exit 1" 1 env TMPDIR="$T/ro-tmp" FASTSECRETS_DIR="$T/no-store" FASTSECRETS_STATE_DIR="$T/tmp-state" "$FS" sync run
+chmod 700 "$T/ro-tmp"
+has "and its rc=1 line is logged" "$(cat "$T/tmp-state/sync.log" 2>/dev/null)" "rc=1 fastsecrets: no store at $T/no-store; run: fastsecrets init"
+rc "sync run with no binary path: exit 1" 1 env _FASTSECRETS_BIN= FASTSECRETS_STATE_DIR="$T/nobin-state" "$BIN/fastsecrets-sync" run
+has "and its rc=1 line is logged" "$(cat "$T/nobin-state/sync.log" 2>/dev/null)" "rc=1 fastsecrets sync: cannot find the fastsecrets binary that started this helper"
+no "and no message file is left" test -e "$NS/sync.err"
 
 # ---- the hourly job of 0.6.0 after a Homebrew upgrade (plan 5.6, T14) ----
 # 0.6.0's job runs `/bin/bash <brew>/opt/fastsecrets/libexec/fastsecrets/fastsecrets-sync run`.
