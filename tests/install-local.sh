@@ -11,14 +11,13 @@
 # v0.6.0 (from the tag, unchanged, network calls answered by local stand-ins) finishes into
 # this layout for the tarball and cargo kinds. Sandbox only: temp HOME, temp prefix, failing
 # stand-ins for launchctl, crontab, security, osascript, pbcopy, pbpaste and sudo. Needs
-# age and git.
+# git.
 # ok is always true, so A && ok || bad is the intended if-else.
 # shellcheck disable=SC2015
 set -uo pipefail
 [ $# -eq 1 ] || { echo "usage: $0 BINARY" >&2; exit 2; }
 R="$(cd "$(dirname "$0")/.." && pwd)"
 case "$1" in /*) BINARY="$1" ;; *) BINARY="$PWD/$1" ;; esac
-AGE="$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" command -v age)" || { echo "install-local: needs age" >&2; exit 1; }
 W="$(mktemp -d "${TMPDIR:-/tmp}/fastsecrets-install-test.XXXXXX")"
 trap 'rm -rf "$W"' EXIT
 # The physical path: the updater names its prefix with pwd -P (macOS: /var is a link).
@@ -38,12 +37,18 @@ bad() { FAIL=$((FAIL+1)); echo "  FAIL [install-local] $*" >&2; }
 if command -v sha256sum >/dev/null 2>&1; then (cd "$W/rel" && sha256sum "fastsecrets-$T.tar.gz" >SHA256SUMS)
 else (cd "$W/rel" && shasum -a 256 "fastsecrets-$T.tar.gz" >SHA256SUMS); fi
 
-mkdir -p "$W/home" "$W/stubs"
+mkdir -p "$W/home" "$W/stubs" "$W/decoys"
 for c in security launchctl crontab osascript pbcopy pbpaste sudo; do
   printf '#!/bin/sh\nexit 1\n' >"$W/stubs/$c"; chmod +x "$W/stubs/$c"
 done
+# Nothing here runs stock age: decoys named age, age-keygen and age-plugin-se come first on
+# every PATH below and write each start, with its arguments, to $W/decoys.log (checked
+# empty at the end).
+for c in age age-keygen age-plugin-se; do
+  printf '#!/bin/sh\nprintf "%%s\\n" "${0##*/} $*" >>"%s/decoys.log"\nexit 1\n' "$W" >"$W/decoys/$c"; chmod +x "$W/decoys/$c"
+done
 printf '[user]\n\tname = fastsecrets test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n' >"$W/gitconfig"
-E=(env -i HOME="$W/home" PATH="$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" TMPDIR="$W" FASTSECRETS_BACKEND=age
+E=(env -i HOME="$W/home" PATH="$W/decoys:$W/stubs:/usr/bin:/bin" TMPDIR="$W" FASTSECRETS_BACKEND=age
    GIT_CONFIG_GLOBAL="$W/gitconfig" GIT_CONFIG_NOSYSTEM=1)
 SH="sh"; command -v dash >/dev/null 2>&1 && SH="$(command -v dash)"
 
@@ -276,7 +281,7 @@ fi
 X
 chmod 755 "$W/race/mv"
 inst "$W/rel-0.0.1" "$W/both" 2>/dev/null && inst "$W/rel-0.0.2" "$W/both" 2>/dev/null || bad "race: test setup"
-if "${E[@]}" PATH="$W/race:$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$W/rel" "$SH" "$R/install.sh" --prefix "$W/both" 2>"$W/race.err"; then
+if "${E[@]}" PATH="$W/decoys:$W/race:$W/stubs:/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$W/rel" "$SH" "$R/install.sh" --prefix "$W/both" 2>"$W/race.err"; then
   bad "race: an install whose binary was replaced by another install exited 0"
 else ok; fi
 [ -e "$W/race.done" ] && ok || bad "race: the stand-in mv did not run"
@@ -296,7 +301,7 @@ for a in "\$@"; do [ "\$prev" = -C ] && d="\$a"; prev="\$a"; done
 if [ -n "\$d" ]; then for b in "\$d"/fastsecrets-*/bin/fastsecrets; do [ -f "\$b" ] && chmod a-x "\$b" && : >"$W/noexec.ran"; done; fi
 X
 chmod 755 "$W/noexec/tar"
-ninst() { "${E[@]}" PATH="$W/noexec:$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$1" "$SH" "$R/install.sh" --prefix "$2"; }
+ninst() { "${E[@]}" PATH="$W/decoys:$W/noexec:$W/stubs:/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$1" "$SH" "$R/install.sh" --prefix "$2"; }
 asks() { find "$1/bin" -name 'fastsecrets.ask.*' 2>/dev/null; }
 X1="$W/nx"; X2="$W/nx-ref"
 inst "$W/rel-0.0.2" "$X1" 2>/dev/null && inst "$W/rel-0.0.2" "$X2" 2>/dev/null || bad "noexec: test setup"
@@ -357,7 +362,7 @@ root=""; while [ \$# -gt 0 ]; do case "\$1" in --root) root="\$2"; shift ;; esac
 cp "$BINARY" "\$root/bin/fastsecrets.new" && mv -f "\$root/bin/fastsecrets.new" "\$root/bin/fastsecrets"
 X
 chmod +x "$W/net"/*
-N=("${E[@]}" PATH="$W/net:$W/stubs:$(dirname "$AGE"):/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$W/rel")
+N=("${E[@]}" PATH="$W/decoys:$W/net:$W/stubs:/usr/bin:/bin" FASTSECRETS_BASE_URL="file://$W/rel")
 # old06 PREFIX: a flat install of the v0.6.0 helpers and a stand-in for its binary.
 old06() {
   local f
@@ -398,6 +403,7 @@ U="$W/unew"; inst "$W/rel-0.0.2" "$U" 2>/dev/null || bad "test setup: install of
 grep -q "upgrading 0.0.2 -> $VER (tarball install at $U)" "$W/unew.out" && ok || bad "updater, tarball: the prefix: $(head -2 "$W/unew.out")"
 [ "$(folders "$U")" = "0.0.2 $VER " ] && ok || bad "updater, tarball: folders: $(folders "$U")"
 
+[ ! -s "$W/decoys.log" ] && ok || bad "stock age was run: $(head -3 "$W/decoys.log" | tr '\n' ';')"
 [ -z "$SKIPS" ] || echo "install-local: SKIPPED (not run here, see the test):$SKIPS" >&2
 echo "install-local: $PASS passed, $FAIL failed ($SH, $T)"
 [ "$FAIL" = 0 ]

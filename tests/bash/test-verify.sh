@@ -32,6 +32,12 @@ expect_problem "recipients edited, never re-encrypted" "is encrypted to 2"
 restore
 
 chmod 644 "$FASTSECRETS_KEY"; expect_problem "a readable key file" "must be readable only by you"; chmod 600 "$FASTSECRETS_KEY"
+# A key file this tool cannot read: named once, and each store file still gets its line.
+cp "$FASTSECRETS_KEY" "$T/key.keep"; printf 'not a key\n' >"$FASTSECRETS_KEY"
+out="$(V --offline)"
+has "an unusable key is named" "$out" "cannot derive a public key"
+eq "each store file still gets its line" "$(printf '%s\n' "$out" | grep -c '^ok: store/.*: not for this machine$')" "3"
+cp "$T/key.keep" "$FASTSECRETS_KEY"; chmod 600 "$FASTSECRETS_KEY"
 printf 'LEAK=1\n' >"$FASTSECRETS_DIR/store/all.env"; expect_problem "a plaintext file in the store" "unexpected file in the store"; restore
 cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/oops.txt"; expect_problem "a private key inside the store folder" "private age key is inside"; restore
 # The post-quantum key age-keygen 1.4.0 makes by default, whatever age this machine has (built at
@@ -39,11 +45,30 @@ cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/oops.txt"; expect_problem "a private key
 printf 'AGE-SECRET-KEY-PQ-1%s\n' "$(printf 'Q%.0s' $(seq 1 1900))" >"$FASTSECRETS_DIR/oops-pq.txt"
 expect_problem "a post-quantum private key inside the store folder" "private age key is inside"; restore
 rm -f "$FASTSECRETS_DIR/.edit.lock"; mkdir "$FASTSECRETS_DIR/.edit.lock"; expect_problem "a version 1 lock directory" "left by version 1"; rmdir "$FASTSECRETS_DIR/.edit.lock"; restore
-plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
+plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age" <"$T/m"
 expect_problem "a name in two scopes" "defined in both"; restore
-printf 'not a key value line\n' | age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age"
+printf 'not a key value line\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age"
 expect_problem "a malformed store" "malformed line"; restore
-printf 'garbage' >"$FASTSECRETS_DIR/store/all.env.age"; expect_problem "a corrupt ciphertext" "cannot decrypt"; restore
+printf 'garbage' >"$FASTSECRETS_DIR/store/all.env.age"; expect_problem "a corrupt ciphertext" "store/all.env.age cannot be read"; restore
+
+# A file this machine's key does not open (result 3): skipped when the scope's list does
+# not hold this machine, a problem when it does. Each file has as many entries as its list
+# has keys, so only the rule for result 3 speaks. Committed, so nothing is uncommitted.
+THIRD="$(mk_key "$T/third.key")"
+printf '# server\n%s\n' "$SERVER" >"$FASTSECRETS_DIR/recipients/srv.txt"
+printf 'S=1\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/srv.txt" "$FASTSECRETS_DIR/store/srv.env.age"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a scope for the server alone"
+out="$(V --offline)"; r=$?
+eq "a scope this machine is not in: verify passes" "$r" "0"
+has "and its file is skipped" "$out" "ok: store/srv.env.age: not for this machine"
+mkdir -p "$T/other-list"; printf '# server\n%s\n# third\n%s\n' "$SERVER" "$THIRD" >"$T/other-list/two.txt"
+printf '# me\n%s\n# server\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/two.txt"
+printf 'T=1\n' | "$_FASTSECRETS_BIN" _encrypt "$T/other-list/two.txt" "$FASTSECRETS_DIR/store/two.env.age"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a scope whose file this machine cannot open"
+out="$(V --offline)"; r=$?
+eq "a scope this machine is in and cannot open: verify fails" "$r" "1"
+has "and it is named" "$out" "problem: this machine is in recipients/two.txt but cannot decrypt store/two.env.age: run 'fastsecrets edit --reencrypt two' on a machine that can"
+git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~2
 
 # A script that others can write is a way in. Checked on a copy of the scripts.
 cp -R "$BIN" "$T/bincopy"; chmod 775 "$T/bincopy/fastsecrets-get"
@@ -53,12 +78,12 @@ has "a script others can write: it is named" "$out" "writable by group or others
 
 # An uncommitted change to the store.
 printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/new.txt"
-printf 'X=1\n' | age -R "$FASTSECRETS_DIR/recipients/new.txt" -o "$FASTSECRETS_DIR/store/new.env.age"
+printf 'X=1\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/new.txt" "$FASTSECRETS_DIR/store/new.env.age"
 has "uncommitted store files are named" "$(V --offline)" "uncommitted changes"
 restore
 
 # An edit that was committed and never pushed.
-plain mac >"$T/m"; printf 'LOCAL=only\n' >>"$T/m"; age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
+plain mac >"$T/m"; printf 'LOCAL=only\n' >>"$T/m"; "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age" <"$T/m"
 git -C "$FASTSECRETS_DIR" commit -qam "never pushed"
 out="$(V)"; r=$?
 eq "an unpushed commit: verify fails" "$r" "1"

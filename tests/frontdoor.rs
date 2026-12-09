@@ -76,6 +76,28 @@ fn retry_busy<T>(mut f: impl FnMut() -> std::io::Result<T>) -> T {
 
 const ECHO: &str = r#"printf 'ran:%s' "$0"; for a in "$@"; do printf '|%s' "$a"; done"#;
 
+/// Decoys named age, age-keygen and age-plugin-se in `<root>/decoys`, for the front of the
+/// PATH of a test that runs the bash helpers: each start writes a line to decoys.log in
+/// that folder and fails. No helper runs stock age (W5), and the helpers add Homebrew's
+/// folders at the end of PATH, where an installed age may be.
+fn decoys(root: &Path) -> PathBuf {
+    let d = root.join("decoys");
+    std::fs::create_dir_all(&d).unwrap();
+    for c in ["age", "age-keygen", "age-plugin-se"] {
+        let f = d.join(c);
+        std::fs::write(&f, format!("#!/bin/sh\nprintf '%s\\n' \"${{0##*/}} $*\" >>'{}'\nexit 1\n", d.join("decoys.log").display()))
+            .unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    d
+}
+
+/// No decoy of `decoys()` was started.
+fn no_decoy_started(d: &Path) {
+    let log = std::fs::read_to_string(d.join("decoys.log")).unwrap_or_default();
+    assert!(log.is_empty(), "stock age was run: {log}");
+}
+
 #[test]
 fn a_bash_command_execs_its_script_with_the_arguments() {
     let p = Prefix::new("exec");
@@ -408,22 +430,10 @@ fn setup_libexec_keeps_this_version_and_the_previous_one() {
     assert_eq!(std::fs::read(root.join("0.0.3/VERSION")).unwrap(), b"0.0.9\n");
 }
 
-/// Where age is, for the test that runs the real bash side. None: that test is skipped.
-fn age_dir() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from))
-        .find(|d| d.join("age").is_file() && d.join("age-keygen").is_file())
-}
-
 /// A first-time user: init on an empty HOME (software key), set, then the native get and
 /// run, and init again changes nothing. Real scripts, installed by setup-libexec.
 #[test]
 fn init_then_set_then_get_on_a_fresh_home() {
-    let Some(age) = age_dir() else {
-        eprintln!("skipped: age is not installed");
-        return;
-    };
     let p = Prefix::new("init");
     assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
     let home = p.root.join("home");
@@ -449,7 +459,8 @@ fn init_then_set_then_get_on_a_fresh_home() {
         "[user]\n\tname = fastsecrets test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n",
     )
     .unwrap();
-    let path = format!("{}:{}:/usr/bin:/bin", stubs.display(), age.display());
+    let decoys = decoys(&p.root);
+    let path = format!("{}:{}:/usr/bin:/bin", decoys.display(), stubs.display());
     let fs = |args: &[&str], stdin: Option<&str>| -> Output {
         let mut c = p.cmd(&p.bin());
         c.args(args)
@@ -613,8 +624,9 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(s(&fs(&["get", "AGENT_MADE"], None).stdout), "dummy-agent-value");
     // With a machine dropped from the list but still in the ciphertext, an agent's set
     // would cut it off: refused like the rest. The person re-encrypts back afterwards.
-    let k = Command::new("age-keygen").arg("-pq").env("PATH", &path).output().unwrap();
-    let other = s(&k.stdout).lines().find(|l| l.starts_with("# public key: ")).unwrap()["# public key: ".len()..].to_string();
+    let k = p.cmd(&p.bin()).args(["key", "new", "--file"]).env("FASTSECRETS_KEY", p.root.join("other.key")).stdin(Stdio::null()).output().unwrap();
+    let other = s(&k.stdout).trim().to_string();
+    assert!(other.starts_with("age1pq1"), "{}", s(&k.stderr));
     std::fs::write(store.join("recipients/all.txt"), format!("{rcpt}{other}\n")).unwrap();
     let o = fs(&["edit", "--reencrypt", "all"], None);
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
@@ -634,32 +646,30 @@ fn init_then_set_then_get_on_a_fresh_home() {
     assert_eq!(head(), before);
     // With a second recipient beside this machine's key (a recovery key, another
     // machine): still this machine's store, still nothing to do.
-    std::fs::write(store.join("recipients/all.txt"), format!("{rcpt}# other\nage1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n")).unwrap();
+    std::fs::write(store.join("recipients/all.txt"), format!("{rcpt}# other\n{other}\n")).unwrap();
     let o = fs(&["init", "--file"], None);
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     assert_eq!(head(), before);
     // A store this machine's key is not in: refused, untouched.
-    std::fs::write(store.join("recipients/all.txt"), "# other\nage1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\n").unwrap();
+    std::fs::write(store.join("recipients/all.txt"), format!("# other\n{other}\n")).unwrap();
     let o = fs(&["init", "--file"], None);
     assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
     assert!(s(&o.stderr).contains("already holds a store"), "{}", s(&o.stderr));
     assert_eq!(head(), before);
     assert_eq!(common::trap_snapshot(&p.root, &home), traps, "an old variable or an old default folder was used (plan T9)");
+    no_decoy_started(&decoys);
 }
 
 /// init twice in a row before any secret: the second run is a no-op with exit 0.
 #[test]
 fn init_is_idempotent_and_never_clobbers() {
-    let Some(age) = age_dir() else {
-        eprintln!("skipped: age is not installed");
-        return;
-    };
     let p = Prefix::new("idem");
     assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
     let home = p.root.join("home");
     let gitconfig = p.root.join("gitconfig");
     std::fs::write(&gitconfig, "[user]\n\tname = t\n\temail = t@example.invalid\n[commit]\n\tgpgsign = false\n").unwrap();
-    let path = format!("{}:/usr/bin:/bin", age.display());
+    let decoys = decoys(&p.root);
+    let path = format!("{}:/usr/bin:/bin", decoys.display());
     let fs = |args: &[&str], dir: &Path| -> Output {
         let mut c = p.cmd(&p.bin());
         c.args(args)
@@ -691,23 +701,19 @@ fn init_is_idempotent_and_never_clobbers() {
     let rcpt = std::fs::read_to_string(store.join("recipients/all.txt")).unwrap();
     assert_eq!(rcpt.lines().filter(|l| l.starts_with("age1")).count(), 1);
     assert!(key.contains("AGE-SECRET-KEY-"));
+    no_decoy_started(&decoys);
 }
 
 /// An existing key is reused for a new store, and a first commit that fails (git has no
 /// identity) leaves a store that the next init finishes.
 #[test]
 fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
-    let Some(age) = age_dir() else {
-        eprintln!("skipped: age is not installed");
-        return;
-    };
     let p = Prefix::new("resume");
     assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
     let key = p.root.join("key.txt");
-    let st = Command::new(age.join("age-keygen")).arg("-pq").arg("-o").arg(&key).env_clear().stderr(Stdio::null()).status().unwrap();
-    assert!(st.success());
-    let pubkey = Command::new(age.join("age-keygen")).arg("-y").arg(&key).env_clear().output().unwrap().stdout;
-    let pubkey = s(&pubkey).trim().to_string();
+    let o = p.cmd(&p.bin()).args(["key", "new", "--file"]).env("FASTSECRETS_KEY", &key).stdin(Stdio::null()).output().unwrap();
+    assert!(o.status.success(), "{}", s(&o.stderr));
+    let pubkey = s(&o.stdout).trim().to_string();
     assert!(pubkey.starts_with("age1"));
     // First, git with no identity it may use: the commit fails.
     let noid = p.root.join("noid.gitconfig");
@@ -715,7 +721,8 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     let withid = p.root.join("id.gitconfig");
     std::fs::write(&withid, "[user]\n\tname = t\n\temail = t@example.invalid\n[commit]\n\tgpgsign = false\n").unwrap();
     let store = p.root.join("store");
-    let path = format!("{}:/usr/bin:/bin", age.display());
+    let decoys = decoys(&p.root);
+    let path = format!("{}:/usr/bin:/bin", decoys.display());
     let fs = |gitconfig: &Path| -> Output {
         let mut c = p.cmd(&p.bin());
         c.args(["init", "--file"])
@@ -741,4 +748,5 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     assert_eq!(s(&o.stdout).trim(), pubkey);
     let head = Command::new("git").arg("-C").arg(&store).args(["log", "--format=%s"]).env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert_eq!(s(&head.stdout).trim(), "fastsecrets init: all scope");
+    no_decoy_started(&decoys);
 }

@@ -10,6 +10,8 @@
 #     PATH by stubs that fail, so a path that would reach the login session, the
 #     keychain, the clipboard or root cannot (the one absolute path, /usr/bin/dscl in
 #     'export', sits behind a terminal check that no test passes);
+#   - age, age-keygen and age-plugin-se are decoys first on PATH that log each start, and
+#     finish() fails the test file if one started: no helper runs stock age;
 #   - the tests that need the real keychain search list, the real clipboard or the
 #     Secure Enclave chip are skipped unless FASTSECRETS_TEST_SYSTEM=1;
 #   - traps (plan T9): a made-up 0.x store, key and state sit at the old default folders
@@ -36,7 +38,6 @@ unset FASTSECRETS_AGENT SECRETS_AGENT CLAUDECODE CLAUDE_CODE_ENTRYPOINT AI_AGENT
 export FASTSECRETS_BACKEND=age
 export FASTSECRETS_DIR="$HOME/.fastsecrets/store" FASTSECRETS_KEY="$HOME/.fastsecrets/key.txt" FASTSECRETS_STATE_DIR="$T/state"
 export FASTSECRETS_PASTEBOARD="fastsecrets-test-$$" FASTSECRETS_COPY_SECONDS=2 FASTSECRETS_LOCK_WAIT=30
-export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 # ---- traps (plan T9) -------------------------------------------------------------
 # Every name 0.x read points at a trap folder, or holds a value that would change the
@@ -97,13 +98,23 @@ git config --global init.defaultBranch main
 # install guard in fastsecrets-sync ever broke, a test would unload the real hourly job or
 # rewrite the real crontab. Inside the sandbox both commands simply fail.
 system_tests() { [ "${FASTSECRETS_TEST_SYSTEM:-}" = 1 ]; }
+# Each stub writes its name (never its arguments) to $T/stubs.log.
 mkdir -p "$T/nope"
-printf '#!/bin/sh\nexit 1\n' >"$T/nope/launchctl"
+printf '#!/bin/sh\nprintf "%%s\\n" "${0##*/}" >>"%s/stubs.log"\nexit 1\n' "$T" >"$T/nope/launchctl"
 stubs="crontab sudo"
 system_tests || stubs="$stubs security osascript pbcopy pbpaste"
 for c in $stubs; do cp "$T/nope/launchctl" "$T/nope/$c"; done
 chmod +x "$T/nope"/*
 export PATH="$T/nope:$PATH"
+# No helper runs stock age (W5): decoys named age, age-keygen and age-plugin-se come first
+# on PATH and write each start, with its arguments, to $T/decoys.log; finish() fails the
+# file if there is a line in it.
+mkdir -p "$T/decoys"
+for c in age age-keygen age-plugin-se; do
+  printf '#!/bin/sh\nprintf "%%s\\n" "${0##*/} $*" >>"%s/decoys.log"\nexit 1\n' "$T" >"$T/decoys/$c"
+done
+chmod +x "$T/decoys"/*
+export PATH="$T/decoys:$PATH"
 case "$HOME" in "$T"/*) ;; *) echo "lib.sh: HOME is not inside the sandbox; refusing to run" >&2; exit 1 ;; esac
 
 # The built binary, for the commands it answers itself (`key`, `recovery`) and for helpers that call it
@@ -164,6 +175,7 @@ _cleanup_hooks=""
 finish() {
   eval "$_cleanup_hooks"
   _check_traps
+  if [ -s "$T/decoys.log" ]; then fail "stock age was run: $(head -3 "$T/decoys.log" | tr '\n' ';')"; else pass; fi
   [ -n "${FASTSECRETS_KEYCHAIN:-}" ] && security delete-keychain "$FASTSECRETS_KEYCHAIN" >/dev/null 2>&1
   rm -rf "${T:?}"
   echo "$TEST_NAME: $PASS passed, $FAIL failed"
@@ -171,18 +183,22 @@ finish() {
 }
 trap 'rm -rf "${T:?}"' EXIT
 
+# mk_key PATH: a new post-quantum file key at PATH, made by the binary (`key new --file`,
+# never the chip); prints its recipient, or nothing when that failed. Stock age-keygen is
+# not used: 1.3.2 makes a classic key, which age will not mix with post-quantum ones.
+mk_key() { FASTSECRETS_KEY="$1" "$_FASTSECRETS_BIN" key new --file 2>/dev/null; }
+
 # A store with two scopes, a bare "origin", and a key for a second machine:
 #   all  -> this machine + the server      mac -> this machine only
 mk_store() {
   mkdir -p "$HOME/.fastsecrets" "$FASTSECRETS_DIR/store" "$FASTSECRETS_DIR/recipients"
   chmod 700 "$HOME/.fastsecrets"
-  age-keygen -o "$FASTSECRETS_KEY" 2>/dev/null
-  age-keygen -o "$T/server.key" 2>/dev/null
-  ME="$(age-keygen -y "$FASTSECRETS_KEY")"; SERVER="$(age-keygen -y "$T/server.key")"
+  ME="$(mk_key "$FASTSECRETS_KEY")"; SERVER="$(mk_key "$T/server.key")"
+  case "$ME$SERVER" in age1pq1*age1pq1*) ;; *) echo "lib.sh: the binary did not make the test keys" >&2; exit 1 ;; esac
   printf '# me\n%s\n# server\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/all.txt"
   printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/mac.txt"
-  printf 'ALPHA=alpha-value-1\nBETA=beta value with spaces\n' | age -R "$FASTSECRETS_DIR/recipients/all.txt" -o "$FASTSECRETS_DIR/store/all.env.age"
-  printf 'GAMMA=gamma-value-3\n' | age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age"
+  printf 'ALPHA=alpha-value-1\nBETA=beta value with spaces\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/all.txt" "$FASTSECRETS_DIR/store/all.env.age"
+  printf 'GAMMA=gamma-value-3\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age"
   printf '.edit.lock\n' >"$FASTSECRETS_DIR/.gitignore"
   git -C "$FASTSECRETS_DIR" init -q
   git -C "$FASTSECRETS_DIR" add .
@@ -196,8 +212,11 @@ mk_store() {
 mk_server() { git clone -q "$T/origin.git" "$T/server/.fastsecrets/store" 2>/dev/null; }
 as_server() { FASTSECRETS_DIR="$T/server/.fastsecrets/store" FASTSECRETS_KEY="$T/server.key" FASTSECRETS_STATE_DIR="$T/server-state" "$@"; }
 
-# What is in a scope, decrypted with this machine's key.
-plain() { age -d -i "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/store/$1.${2:-env}.age"; }
+# What is in a scope, decrypted with this machine's key (FASTSECRETS_KEY) by the binary.
+plain() { "$_FASTSECRETS_BIN" _decrypt "$FASTSECRETS_DIR/store/$1.${2:-env}.age"; }
+# opens KEY FILE: the key file KEY opens the store file FILE (the binary's _decrypt; the
+# plain text is discarded).
+opens() { FASTSECRETS_KEY="$1" "$_FASTSECRETS_BIN" _decrypt "$2" >/dev/null 2>&1; }
 
 # A throwaway keychain file, so the real `security` code paths run without touching the
 # login keychain. macOS only.

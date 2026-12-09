@@ -1,0 +1,21 @@
+Store files the reader refuses (T3), for the bash tests (tests/bash/test-refused.sh). They
+hold test values only.
+
+Each NAME.age is one of the nine files of `common::bad_files()` (tests/common/mod.rs).
+Three are committed classic files of tests/fixtures as they are: classic-x25519.age,
+classic-chip.age and armored-classic-chip.age (a copy of p256tagv2-armored-go-age-1.4.0.age,
+already armored). The other six are edits of the header lines of the committed
+post-quantum file pq-go-age-1.4.0.age (mixed, an unknown entry type, filler only, two
+fillers, a header over the limit, a passphrase entry). Each of the eight binary files has
+NAME-armored.age next to it, its ASCII-armored form; armored-classic-chip.age has none.
+
+They were written by the test that checks them:
+
+    mkdir DIR
+    FASTSECRETS_WRITE_BAD_FIXTURES=DIR cargo test --test hidden_ops the_bad_fixtures_are_the_bad_files
+    cp DIR/*.age tests/fixtures/bad/
+
+With the variable, the test writes the files and then fails with "written; rerun without
+the variable", so a run that wrote them never reads as a pass. Without it, the test checks
+that this folder holds exactly those files, byte for byte, and that `_decrypt` refuses
+each one for its reason.

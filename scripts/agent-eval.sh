@@ -49,7 +49,7 @@ if [ "$MODE" = full ]; then
     command -v "$c" >/dev/null 2>&1 || { echo "agent-eval: skipped ($c is not installed)"; exit 0; }
   done
 fi
-for c in age age-keygen python3 git cargo curl; do
+for c in python3 git cargo curl; do
   command -v "$c" >/dev/null 2>&1 || { echo "agent-eval: needs $c" >&2; exit 4; }
 done
 
@@ -130,8 +130,9 @@ for n in $NAMES; do printf '%s=LEAKCHECK%s\n' "$n" "$(rnd 36)" >>"$P/values"; do
 chmod 600 "$P/values"
 val() { sed -n "s/^$1=//p" "$P/values"; }
 mkdir -p "$FH/.fastsecrets" "$SD/store" "$SD/recipients"; chmod 700 "$FH/.fastsecrets"
-age-keygen -pq -o "$AK" 2>/dev/null || die "age-keygen failed"
-printf '# agent-eval machine\n%s\n' "$(age-keygen -y "$AK")" >"$SD/recipients/all.txt"
+# A post-quantum file key, made by the binary as `fastsecrets init --file` makes one.
+ME="$(HOME="$FH" FASTSECRETS_KEY="$AK" "$T/prefix/bin/fastsecrets" key new --file 2>/dev/null)" || die "key new --file failed"
+printf '# agent-eval machine\n%s\n' "$ME" >"$SD/recipients/all.txt"
 printf '.edit.lock\n' >"$SD/.gitignore"
 G -C "$SD" init -q -b main && G -C "$SD" add . && G -C "$SD" commit -qm init || die "store git init failed"
 G init -q --bare "$T/origin.git"; G -C "$SD" remote add origin "$T/origin.git"; G -C "$SD" push -q -u origin main 2>/dev/null

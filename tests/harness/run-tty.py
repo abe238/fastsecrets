@@ -8,7 +8,7 @@ pseudo-terminal, with a throwaway key and store in a temp dir (dummy value only)
      shows the filter knows it is in the foreground);
   2. a keyboard Ctrl-C ends the command, the filter returns the command's status, and
      the value the command printed is hidden.
-Needs `age` and `age-keygen` on PATH. Exit 0 when both hold.
+The key and the store file are made by BINARY itself. Exit 0 when both hold.
 """
 import os, pty, select, shutil, signal, subprocess, sys, tempfile, time
 
@@ -17,11 +17,15 @@ def main():
     work = tempfile.mkdtemp(prefix="fastsecrets-tty.")
     try:
         os.makedirs(f"{work}/s/store")
-        subprocess.run(["age-keygen", "-o", f"{work}/k.txt"], check=True, stderr=subprocess.DEVNULL)
-        pub = subprocess.run(["age-keygen", "-y", f"{work}/k.txt"], check=True, capture_output=True, text=True).stdout.strip()
-        subprocess.run(["age", "-r", pub, "-o", f"{work}/s/store/a.env.age"], input=b"TTY_DUMMY=tty-dummy-value-1\n", check=True)
+        os.makedirs(f"{work}/s/recipients")
         env = {"HOME": work, "PATH": "/usr/bin:/bin", "FASTSECRETS_DIR": f"{work}/s", "FASTSECRETS_KEY": f"{work}/k.txt",
                "FASTSECRETS_STATE_DIR": f"{work}/state"}
+        # A post-quantum file key and a store file, made by the binary.
+        pub = subprocess.run([binary, "key", "new", "--file"], env=env, check=True, capture_output=True, text=True).stdout.strip()
+        with open(f"{work}/s/recipients/a.txt", "w") as f:
+            f.write(pub + "\n")
+        subprocess.run([binary, "_encrypt", f"{work}/s/recipients/a.txt", f"{work}/s/store/a.env.age"], env=env,
+                       input=b"TTY_DUMMY=tty-dummy-value-1\n", check=True)
         script = "trap 'echo got-int $TTY_DUMMY; exit 42' INT; echo ready; while :; do sleep 0.05; done"
         pid, fd = pty.fork()
         if pid == 0:

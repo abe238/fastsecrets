@@ -12,7 +12,16 @@ eq "note" "$(S login get github.com --field note)" "personal"
 eq "no trailing newline" "$(S login get github.com | wc -c | tr -d ' ')" "10"
 yes "logins go to the mac scope by default" test -f "$FASTSECRETS_DIR/store/mac.logins.age"
 no "and not to the scope the server reads" test -f "$FASTSECRETS_DIR/store/all.logins.age"
-no "the server's key cannot open them" age -d -i "$T/server.key" "$FASTSECRETS_DIR/store/mac.logins.age"
+rc "the server's key cannot open them: not for this key" 3 opens "$T/server.key" "$FASTSECRETS_DIR/store/mac.logins.age"
+
+# The usage text in a direct run of the helper, with no binary named (no hand-off) and only
+# recipients/all.txt: the default it cannot work out is none, and --help and a usage error
+# still exit 0 and 2.
+mkdir -p "$T/nobin/recipients"; cp "$FASTSECRETS_DIR/recipients/all.txt" "$T/nobin/recipients/"
+out="$(env -u _FASTSECRETS_BIN FASTSECRETS_DIR="$T/nobin" "$BIN/fastsecrets-login" --help 2>&1)"; r=$?
+eq "login --help with no binary named: exit 0" "$r" "0"
+has "and the usage text" "$out" "usage: fastsecrets login set NAME"
+rc "a usage error with no binary named: exit 2" 2 env -u _FASTSECRETS_BIN FASTSECRETS_DIR="$T/nobin" "$BIN/fastsecrets-login" nosuch
 
 out="$(S login list)"
 has "list shows the name" "$out" "github.com"
@@ -66,11 +75,10 @@ yes "rm the last login in a scope" S login rm server.example --yes
 yes "the scope's logins file is still valid" S load --no-pull
 
 # A recipients change re-encrypts the logins file as well as the secrets.
-age-keygen -o "$T/third.key" 2>/dev/null
-printf '# third\n%s\n' "$(age-keygen -y "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/mac.txt"
+printf '# third\n%s\n' "$(mk_key "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/mac.txt"
 yes "re-encrypt the scope" S edit --reencrypt mac
-yes "the new key reads the secrets" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/mac.env.age"
-yes "and the logins, without being asked" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/mac.logins.age"
+yes "the new key reads the secrets" opens "$T/third.key" "$FASTSECRETS_DIR/store/mac.env.age"
+yes "and the logins, without being asked" opens "$T/third.key" "$FASTSECRETS_DIR/store/mac.logins.age"
 yes "all committed and pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
 yes "nothing left uncommitted" test -z "$(git -C "$FASTSECRETS_DIR" status --porcelain)"
 
@@ -85,12 +93,22 @@ has "it asks for --scope" "$out" "--scope"
 no "nothing was stored" S login get noscope.example
 yes "--scope all is accepted" bash -c "printf 'all-pw' | '$FS' login set noscope.example --scope all"
 eq "it reads back" "$(S login get noscope.example)" "all-pw"
-age-keygen -o "$T/recovery.key" 2>/dev/null
-printf '# me\n%s\n# recovery (test)\n%s\n' "$ME" "$(age-keygen -y "$T/recovery.key")" >"$FASTSECRETS_DIR/recipients/all.txt"
+# The recovery key is the one recovery.pub records, whatever comment sits above it.
+REC="$(mk_key "$T/recovery.key")"
+printf '%s\n' "$REC" >"$FASTSECRETS_DIR/recovery.pub"
+git -C "$FASTSECRETS_DIR" add recovery.pub && git -C "$FASTSECRETS_DIR" commit -qm "record a recovery key" && git -C "$FASTSECRETS_DIR" push -q origin main 2>/dev/null
+printf '# me\n%s\n# offline\n%s\n' "$ME" "$REC" >"$FASTSECRETS_DIR/recipients/all.txt"
 yes "re-encrypt 'all' to this machine and a recovery key" S edit --reencrypt all
 yes "an 'all' that reaches only this machine is the default" bash -c "printf 'solo-pw' | '$FS' login set solo.example"
 eq "it went to 'all'" "$(S login get solo.example)" "solo-pw"
 has "and is in the all scope" "$(plain all logins)" "solo.example"
+# A machine's key under a '# recovery' comment, which recovery.pub does not record, is a
+# machine: 'all' then reaches two of them and is not the default.
+has "with the recorded recovery key, 'all' is the default" "$(S login --help 2>&1)" "(here: all)"
+cp "$FASTSECRETS_DIR/recipients/all.txt" "$T/all.keep"
+printf '# me\n%s\n# recovery\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/all.txt"
+has "a machine under a '# recovery' comment counts as a machine" "$(S login --help 2>&1)" "(here: none, pass --scope)"
+cp "$T/all.keep" "$FASTSECRETS_DIR/recipients/all.txt"
 
 hasnt "passwords are never logged" "$(cat "$T/state/access.log")" "new-pw-2"
 has "login reads are logged" "$(cat "$T/state/access.log")" "login-get"

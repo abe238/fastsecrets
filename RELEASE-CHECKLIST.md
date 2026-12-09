@@ -81,8 +81,8 @@ Nothing here is done yet. The repository is local and private until every box is
       `tests/harness/differential.sh target/debug/fastsecrets`,
       `tests/install-local.sh target/release/fastsecrets`. With the machine owner's say-so,
       also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` on a Mac (real keychain search
-      list, clipboard and Secure Enclave). The tests in `tests/recovery.rs` that re-encrypt
-      through bash `edit` or check against stock age need stock age at
+      list, clipboard and Secure Enclave). The parts of `tests/recovery.rs` that check
+      against stock age need stock age at
       `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin`: without it they print
       `THIS TEST DID NOT RUN` and pass (in CI they fail). On a Mac, also set
       `FASTSECRETS_TEST_STOCK_BIN=<folder holding the other age version>`, so one run covers

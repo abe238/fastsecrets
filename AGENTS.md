@@ -22,7 +22,7 @@ Rules for coding agents that use fastsecrets or work on this repository.
 - Tests touch only temp dirs. Never read, copy, hash or list the real store (`~/.fastsecrets/store`), the real key (`~/.fastsecrets/key.txt`), the keychain, or any real credential. Fixtures use dummy values; the two `tests/fixtures/*.identity` files are test keys that protect nothing.
 - Run the tests that cover what you changed while iterating, the full set once at the end:
   - `CARGO_BUILD_JOBS=4 cargo test`
-  - `tests/bash/run-all.sh` (sandbox only; needs age). `FASTSECRETS_TEST_SYSTEM=1` adds the keychain, clipboard and Secure Enclave tests, which touch the real keychain search list, the real clipboard and the chip: only with the machine owner's say-so.
+  - `tests/bash/run-all.sh` (sandbox only). `FASTSECRETS_TEST_SYSTEM=1` adds the keychain, clipboard and Secure Enclave tests, which touch the real keychain search list, the real clipboard and the chip: only with the machine owner's say-so.
   - `tests/harness/differential.sh target/debug/fastsecrets`: the reader against the bash oracle, byte for byte.
   - `tests/install-local.sh target/release/fastsecrets`: install.sh end to end.
 - Keep `libexec/fastsecrets/VERSION` and the `version` in `Cargo.toml` equal (a unit test checks). A new bash command needs its name in `COMMANDS` and `EMBEDDED` in `src/handoff.rs` and in `fastsecrets-help` (unit tests check the first two).

@@ -1,6 +1,7 @@
-//! The four hidden operations for the bash helpers (plan 5.4): `_encrypt`, `_decrypt`,
-//! `_inspect`, `_pubkey`, in a sandbox, with post-quantum keys generated here and the
-//! committed files under tests/fixtures. Stock age is called by an explicit path only.
+//! The hidden operations for the bash helpers (plan 5.4 and W5): `_encrypt`, `_decrypt`,
+//! `_check`, `_recipients`, `_add_recovery`, `_inspect`, `_pubkey`, in a sandbox, with
+//! post-quantum keys generated here and the committed files under tests/fixtures. Stock age
+//! is called by an explicit path only.
 //!
 //! Plain text is compared with `assert!(a == b)`, never `assert_eq!`, so a failure
 //! message never prints it.
@@ -64,7 +65,10 @@ fn encrypt_and_decrypt_round_trip_with_stock_age() {
     std::fs::write(&rcpt, format!("# this machine\n{}\n", s.recipient)).unwrap();
     let age = stock_age();
     if age.is_none() {
-        println!("stock age not found at an explicit path: the stock-age half was skipped");
+        // CI's test job installs stock age on every leg (as for the stock drill of
+        // tests/recovery.rs), so there a missing one is a broken job, not a skip.
+        assert!(std::env::var_os("CI").is_none(), "stock age not found at an explicit path, in CI");
+        println!("!!! stock age not found at an explicit path: THE STOCK-AGE HALF DID NOT RUN !!!");
     }
     for (what, plain) in values() {
         let out = dir.join("all.env.age");
@@ -230,7 +234,8 @@ fn encrypt_keeps_the_recorded_recovery_key_on_every_list() {
     no_logs(&s);
 }
 
-/// Each result code of `_decrypt` once, and nothing on standard output unless it is 0.
+/// Each result code of `_decrypt` once, and nothing on standard output unless it is 0. A
+/// file that cannot be read or does not open is 5 (W5); a key file the reader refuses is 1.
 #[test]
 fn decrypt_result_codes() {
     let s = Sandbox::new("hop-dec");
@@ -250,8 +255,8 @@ fn decrypt_result_codes() {
     for (f, want, why) in [
         (&other, 3, "not for this key"),
         (&classic, 4, "refused: entry type \"X25519\" is not an allowed post-quantum type"),
-        (&garbage, 1, "not an age file"),
-        (&dir.join("missing.age"), 1, "cannot read"),
+        (&garbage, 5, "not an age file"),
+        (&dir.join("missing.age"), 5, "cannot read"),
     ] {
         let o = dec(f);
         let err = String::from_utf8_lossy(&o.stderr);
@@ -265,7 +270,7 @@ fn decrypt_result_codes() {
     let cut = dir.join("cut.age");
     std::fs::write(&cut, &whole[..whole.len() - 100_000]).unwrap();
     let o = dec(&cut);
-    assert_eq!((code(&o), o.stdout.len()), (1, 0), "a file cut inside its payload");
+    assert_eq!((code(&o), o.stdout.len()), (5, 0), "a file cut inside its payload");
     assert!(String::from_utf8_lossy(&o.stderr).contains("the payload does not check out"));
     // A key file the reader refuses: 1, before the file is looked at.
     std::fs::write(s.key(), fixture("x25519-test.identity")).unwrap();
@@ -353,22 +358,430 @@ fn pubkey_matches_the_key_files_comment() {
     no_logs(&s);
 }
 
-/// None of the four names reaches the hand-off (next to the test binary there are no
+/// None of the hidden names reaches the hand-off (next to the test binary there are no
 /// helper scripts, so a hand-off would say so); an unknown word that starts with `_`
 /// still gets the hand-off's "no such command" and exit 2.
 #[test]
 fn hidden_names_never_reach_the_hand_off() {
     let s = Sandbox::new("hop-hand");
-    for name in ["_encrypt", "_decrypt", "_inspect", "_pubkey"] {
+    for name in ["_encrypt", "_decrypt", "_inspect", "_pubkey", "_recipients", "_add_recovery"] {
         let o = s.cmd().args([name, "x", "y", "z"]).output().unwrap();
         let err = String::from_utf8_lossy(&o.stderr);
         assert_eq!(code(&o), 2, "{name}: {err}");
         assert!(err.starts_with(&format!("usage: fastsecrets {name}")), "{name}: {err}");
     }
+    // `_check` takes any number of files; three that do not exist refuse nothing.
+    let o = s.cmd().args(["_check", "x", "y", "z"]).output().unwrap();
+    assert_eq!((code(&o), o.stdout.len()), (0, 0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
     let o = s.cmd().arg("_nope").output().unwrap();
     assert_eq!(code(&o), 2);
     assert!(String::from_utf8_lossy(&o.stderr).contains("no such command: _nope"));
     // Not in the help text.
     let o = s.cmd().arg("--help").output().unwrap();
-    assert!(!String::from_utf8_lossy(&o.stdout).contains("_encrypt"));
+    let help = String::from_utf8_lossy(&o.stdout);
+    for name in ["_encrypt", "_check", "_recipients", "_add_recovery"] {
+        assert!(!help.contains(name), "{name}");
+    }
+}
+
+/// `bin` in age's ASCII armor, as `age -a` writes it.
+fn armored(bin: &[u8]) -> Vec<u8> {
+    let mut w = age::armor::ArmoredWriter::wrap_output(Vec::new(), age::armor::Format::AsciiArmor).unwrap();
+    w.write_all(bin).unwrap();
+    w.finish().unwrap()
+}
+
+/// W5 D1: `_check` refuses a file exactly when `_decrypt` returns 4 for it, with the
+/// reason `_decrypt` gives, for every committed fixture, every bad file of T3 (binary and
+/// armored) and files the policy passes or cannot read. One call for all of them gives the
+/// same lines, in argument order.
+#[test]
+fn check_refuses_exactly_what_decrypt_refuses() {
+    let s = Sandbox::new("hop-check");
+    let dir = s.root.join("w");
+    std::fs::create_dir(&dir).unwrap();
+    let mut files: Vec<PathBuf> = Vec::new();
+    // Every committed age file.
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for d in [fixtures.clone(), fixtures.join("chip-vectors")] {
+        let mut v: Vec<PathBuf> =
+            std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "age")).collect();
+        v.sort();
+        files.extend(v);
+    }
+    let committed = files.len();
+    assert!(committed >= 12, "{committed} committed age files");
+    // Every bad file of T3, and its armored form, each with the reason it is refused for.
+    let mut bad: Vec<(PathBuf, &str)> = Vec::new();
+    for (i, (_, bytes, reason)) in common::bad_files().into_iter().enumerate() {
+        let f = dir.join(format!("bad-{i}.age"));
+        std::fs::write(&f, &bytes).unwrap();
+        bad.push((f, reason));
+        if !bytes.starts_with(b"-----BEGIN") {
+            let f = dir.join(format!("bad-{i}-armored.age"));
+            std::fs::write(&f, armored(&bytes)).unwrap();
+            bad.push((f, reason));
+        }
+    }
+    files.extend(bad.iter().map(|(f, _)| f.clone()));
+    // Files the policy passes, and files with no readable age header.
+    let mine = common::encrypt(&s.recipient, b"A=1\n");
+    for (name, bytes) in [
+        ("mine.age", mine.clone()),
+        ("mine-armored.age", armored(&mine)),
+        ("other.age", common::encrypt(&age::pq::Identity::generate().to_public(), b"A=2\n")),
+        ("cut.age", mine[..mine.len() - 10].to_vec()),
+        ("garbage.age", b"not an age file".to_vec()),
+        ("empty.age", Vec::new()),
+        ("damaged-armor.age", b"-----BEGIN AGE ENCRYPTED FILE-----\n!!!!\n-----END AGE ENCRYPTED FILE-----\n".to_vec()),
+    ] {
+        let f = dir.join(name);
+        std::fs::write(&f, bytes).unwrap();
+        files.push(f);
+    }
+    // A file this tool writes (one filler entry), a missing file and a folder.
+    let rcpt = s.root.join("r.txt");
+    std::fs::write(&rcpt, format!("{}\n", s.recipient)).unwrap();
+    let ours = dir.join("ours.age");
+    assert_eq!(code(&op(&s, &[os(Path::new("_encrypt")), os(&rcpt), os(&ours)], b"A=1\n")), 0);
+    files.extend([ours, dir.join("missing.age"), s.root.join("r.d")]);
+    std::fs::create_dir(s.root.join("r.d")).unwrap();
+    let mut want = String::new();
+    for f in &files {
+        let d = op(&s, &[os(Path::new("_decrypt")), os(f)], b"");
+        let c = op(&s, &[os(Path::new("_check")), os(f)], b"");
+        let derr = String::from_utf8_lossy(&d.stderr).into_owned();
+        assert!(c.stderr.is_empty(), "{}: {}", f.display(), String::from_utf8_lossy(&c.stderr));
+        if code(&d) == 4 {
+            let why = derr.trim_end().split_once(": refused: ").unwrap().1;
+            if let Some((_, reason)) = bad.iter().find(|(b, _)| b == f) {
+                assert!(why.contains(reason), "{}: refused for {why:?}, not {reason:?}", f.display());
+            }
+            let line = format!("{}: refused: {why}\n", f.display());
+            assert_eq!((code(&c), String::from_utf8_lossy(&c.stdout).into_owned()), (4, line.clone()), "{}", f.display());
+            want += &line;
+        } else {
+            assert_eq!((code(&c), c.stdout.len()), (0, 0), "{}: _decrypt gave {}: {derr}", f.display(), code(&d));
+            assert!(!bad.iter().any(|(b, _)| b == f), "{}: a bad file of T3 that _decrypt did not refuse: {derr}", f.display());
+        }
+    }
+    assert!(want.lines().count() > bad.len(), "{want}");
+    let mut args = vec![os(Path::new("_check"))];
+    args.extend(files.iter().map(|f| os(f)));
+    let o = op(&s, &args, b"");
+    assert_eq!((code(&o), String::from_utf8_lossy(&o.stdout).into_owned()), (4, want), "one call for all");
+    assert!(o.stderr.is_empty());
+    no_logs(&s);
+}
+
+/// W5 D1: `_check` reads no key (there is none here), names a file as given with control
+/// bytes replaced, skips what it cannot read, and prints nothing for no file. A refused
+/// file with nowhere to write its line is 1.
+#[test]
+fn check_needs_no_key_and_cleans_names() {
+    let s = Sandbox::new("hop-check2");
+    std::fs::remove_file(s.key()).unwrap();
+    let dir = s.root.join("w");
+    std::fs::create_dir(&dir).unwrap();
+    let odd = dir.join("a\x1b[2J\nb\x7f.age");
+    std::fs::write(&odd, fixture("x25519-go-age-1.4.0.age")).unwrap();
+    let o = s.cmd().arg("_check").arg(&odd).output().unwrap();
+    let want = format!("{}/a?[2J?b?.age: refused: entry type \"X25519\" is not an allowed post-quantum type\n", dir.display());
+    assert_eq!((code(&o), String::from_utf8_lossy(&o.stdout).into_owned()), (4, want));
+    assert!(o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
+    // No file (a glob that matched nothing), a missing file, a folder: 0 and nothing printed.
+    for args in [vec![], vec![dir.join("missing.age")], vec![dir.clone()]] {
+        let o = s.cmd().arg("_check").args(&args).output().unwrap();
+        assert_eq!((code(&o), o.stdout.len(), o.stderr.len()), (0, 0, 0), "{args:?}");
+    }
+    // Standard output gone: 1 when there is a line to write, 0 when there is none.
+    let o = s.cmd().arg("_check").arg(&odd).stdout(common::dead_pipe()).output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!((code(&o), err.lines().count()), (1, 1), "{err}");
+    let o = s.cmd().arg("_check").arg(dir.join("missing.age")).stdout(common::dead_pipe()).output().unwrap();
+    assert_eq!(code(&o), 0);
+    no_logs(&s);
+}
+
+/// W5 D1: `_recipients` lists each key in file order, in the form `_pubkey` prints, and
+/// marks the one `recovery.pub` records, wherever it is in the list. The list may be any
+/// path (`edit` passes a scratch copy).
+#[test]
+fn recipients_lists_each_key_in_the_form_pubkey_prints() {
+    let s = Sandbox::new("hop-rcpts");
+    let top = s.home().join(".fastsecrets/store");
+    let list = s.root.join("all.txt");
+    let other_key = s.root.join("other.txt");
+    let (text, _) = fastsecrets::pq::generate_key();
+    std::fs::write(&other_key, &*text).unwrap();
+    let (_, recovery) = fastsecrets::pq::generate_key();
+    let pubkey = |args: &[&std::ffi::OsStr]| {
+        let o = op(&s, args, b"");
+        assert_eq!(code(&o), 0);
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let mine = pubkey(&[os(Path::new("_pubkey"))]);
+    let theirs = pubkey(&[os(Path::new("_pubkey")), os(&other_key)]);
+    let rcpts = || {
+        let o = op(&s, &[os(Path::new("_recipients")), os(&list)], b"");
+        assert_eq!((code(&o), o.stderr.len()), (0, 0), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    std::fs::write(&list, format!("# me\n{mine}\n  # other\n{theirs}# recovery (test)\n{recovery}")).unwrap();
+    // Nothing recorded: every one is a key.
+    assert_eq!(rcpts(), format!("key {mine}key {theirs}key {recovery}\n"));
+    // Recorded: that one is the recovery key, first or last.
+    std::fs::write(top.join("recovery.pub"), format!("# recovery\n{recovery}\n")).unwrap();
+    assert_eq!(rcpts(), format!("key {mine}key {theirs}recovery {recovery}\n"));
+    std::fs::write(&list, format!("{recovery}\n{mine}")).unwrap();
+    assert_eq!(rcpts(), format!("recovery {recovery}\nkey {mine}"));
+    no_logs(&s);
+}
+
+/// W5 D1: a list that cannot be read or does not parse, or a `recovery.pub` that cannot be
+/// read or is refused: exit 1, one line on standard error (the text `_encrypt` gives),
+/// nothing on standard output.
+#[test]
+fn recipients_failures_are_one_line() {
+    let s = Sandbox::new("hop-rcptf");
+    let pubf = s.home().join(".fastsecrets/store/recovery.pub");
+    let list = s.root.join("all.txt");
+    let me = s.recipient.to_string();
+    let (_, recovery) = fastsecrets::pq::generate_key();
+    let (_, other) = fastsecrets::pq::generate_key();
+    let failed = |what: &str, want: &str| {
+        let o = op(&s, &[os(Path::new("_recipients")), os(&list)], b"");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!((code(&o), o.stdout.len(), err.lines().count()), (1, 0, 1), "{what}: {err}");
+        assert!(err.contains(want), "{what}: {err}");
+    };
+    failed("no list", "cannot read the recipients file");
+    let classic_key = String::from_utf8(fixture("x25519-test.identity")).unwrap();
+    let classic = classic_key.lines().find_map(|l| l.strip_prefix("# public key: ")).unwrap().to_string();
+    for (what, text, want) in [
+        ("a classic recipient", format!("{me}\n{classic}\n"), "line 2: not a post-quantum recipient"),
+        ("a repeated recipient", format!("{me}\n{me}\n"), "line 2: the same recipient as line 1"),
+        ("no recipient", "# none\n".to_string(), "no recipients"),
+    ] {
+        std::fs::write(&list, text).unwrap();
+        failed(what, want);
+    }
+    std::fs::write(&list, format!("{me}\n{recovery}\n")).unwrap();
+    for (what, text, want) in [
+        ("two recipients", format!("{recovery}\n{other}\n"), "2 recipients"),
+        ("not a recipient", "hello\n".to_string(), "not a post-quantum recipient"),
+    ] {
+        std::fs::write(&pubf, text).unwrap();
+        failed(what, "recovery.pub is refused");
+        failed(what, want);
+    }
+    std::fs::remove_file(&pubf).unwrap();
+    std::fs::create_dir(&pubf).unwrap();
+    failed("recovery.pub is a folder", "cannot read");
+    for args in [&["_recipients"][..], &["_recipients", "a", "b"]] {
+        assert_eq!(code(&s.cmd().args(args).output().unwrap()), 2, "{args:?}");
+    }
+    no_logs(&s);
+}
+
+/// W5 D1: `_add_recovery` adds the recorded key once, under the comment line `recovery
+/// init` writes, and says `added`; with nothing recorded, or the key already listed, it
+/// prints and changes nothing. Any failure (a damaged `recovery.pub`, a list that does not
+/// parse, a list the key would take over the header limit, nowhere to write `added`) is
+/// exit 1, one line, and the list as it was.
+#[test]
+fn add_recovery_adds_once_or_changes_nothing() {
+    let s = Sandbox::new("hop-addrec");
+    let pubf = s.home().join(".fastsecrets/store/recovery.pub");
+    let list = s.root.join("scratch-copy.txt");
+    let me = s.recipient.to_string();
+    let (_, recovery) = fastsecrets::pq::generate_key();
+    let (_, other) = fastsecrets::pq::generate_key();
+    let add = || op(&s, &[os(Path::new("_add_recovery")), os(&list)], b"");
+    let quiet = |what: &str, before: &[u8]| {
+        let o = add();
+        assert_eq!((code(&o), o.stdout.len(), o.stderr.len()), (0, 0, 0), "{what}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(read(&list) == before, "{what}: the list changed");
+    };
+    let failed = |what: &str, want: &str, before: &[u8]| {
+        let o = add();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!((code(&o), o.stdout.len(), err.lines().count()), (1, 0, 1), "{what}: {err}");
+        assert!(err.contains(want), "{what}: {err}");
+        assert!(read(&list) == before, "{what}: the list changed");
+    };
+    let original = format!("# me\n{me}\n").into_bytes();
+    std::fs::write(&list, &original).unwrap();
+    quiet("nothing recorded", &original);
+    // Recorded and not listed: added once, under the comment line.
+    std::fs::write(&pubf, format!("{recovery}\n")).unwrap();
+    let o = add();
+    assert_eq!((code(&o), String::from_utf8_lossy(&o.stdout).into_owned()), (0, "added\n".to_string()), "{}", String::from_utf8_lossy(&o.stderr));
+    let after = read(&list);
+    let tail = String::from_utf8(after[original.len()..].to_vec()).unwrap();
+    assert!(after.starts_with(&original) && tail.starts_with("# recovery") && tail.ends_with(&format!("\n{recovery}\n")), "{tail}");
+    assert_eq!(tail.lines().count(), 2, "{tail}");
+    let o = op(&s, &[os(Path::new("_recipients")), os(&list)], b"");
+    assert_eq!(String::from_utf8(o.stdout).unwrap(), format!("key {me}\nrecovery {recovery}\n"));
+    quiet("already listed", &after);
+    // Failures, each with a list that lacks the key.
+    std::fs::write(&list, &original).unwrap();
+    for (what, text, want) in [
+        ("two recipients", format!("{recovery}\n{other}\n"), "2 recipients"),
+        ("empty", String::new(), "no recipients"),
+    ] {
+        std::fs::write(&pubf, text).unwrap();
+        failed(what, "recovery.pub is refused", &original);
+        failed(what, want, &original);
+    }
+    std::fs::remove_file(&pubf).unwrap();
+    std::fs::create_dir(&pubf).unwrap();
+    failed("recovery.pub is a folder", "cannot read", &original);
+    std::fs::remove_dir(&pubf).unwrap();
+    std::fs::write(&pubf, format!("{recovery}\n")).unwrap();
+    let bad = format!("{me}\nhello\n").into_bytes();
+    std::fs::write(&list, &bad).unwrap();
+    failed("a list that does not parse", "line 2: not a post-quantum recipient", &bad);
+    std::fs::remove_file(&list).unwrap();
+    let o = add();
+    assert_eq!((code(&o), o.stdout.len()), (1, 0));
+    assert!(!list.exists());
+    // D14: a list of 40 file keys takes the recovery key, one of 41 does not (41 fit, 42 do not).
+    let mut forty = format!("{me}\n");
+    for _ in 1..40 {
+        forty += &format!("{}\n", fastsecrets::pq::generate_key().1);
+    }
+    std::fs::write(&list, &forty).unwrap();
+    let o = add();
+    assert_eq!((code(&o), o.stdout.as_slice()), (0, &b"added\n"[..]), "40 keys: {}", String::from_utf8_lossy(&o.stderr));
+    let forty_one = format!("{forty}{}\n", fastsecrets::pq::generate_key().1).into_bytes();
+    std::fs::write(&list, &forty_one).unwrap();
+    failed("41 keys", "over the limit of 65536", &forty_one);
+    failed("41 keys", "its list was put back", &forty_one);
+    // Nowhere to write `added`: the list is put back.
+    std::fs::write(&list, &original).unwrap();
+    let o = s.cmd().arg("_add_recovery").arg(&list).stdout(common::dead_pipe()).output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!((code(&o), err.lines().count()), (1, 1), "{err}");
+    assert!(err.contains("was put back"), "{err}");
+    assert!(read(&list) == original, "a failed 'added' left the key in the list");
+    for args in [&["_add_recovery"][..], &["_add_recovery", "a", "b"]] {
+        assert_eq!(code(&s.cmd().args(args).output().unwrap()), 2, "{args:?}");
+    }
+    no_logs(&s);
+}
+
+/// The bad files of T3 the bash suite puts in a store (tests/bash/test-refused.sh), as
+/// committed under tests/fixtures/bad: each of `common::bad_files()` (deterministic: the
+/// committed classic files, and edits of the header lines of a committed post-quantum file)
+/// and, for each one not already armored, its ASCII-armored form, with the reason it is
+/// refused for.
+fn bad_fixtures() -> Vec<(String, Vec<u8>, &'static str)> {
+    let mut v = Vec::new();
+    for (what, bytes, reason) in common::bad_files() {
+        let slug: String = what.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+        if !bytes.starts_with(b"-----BEGIN") {
+            v.push((format!("{slug}-armored.age"), armored(&bytes), reason));
+        }
+        v.push((format!("{slug}.age"), bytes, reason));
+    }
+    v.sort();
+    v
+}
+
+/// W5: tests/fixtures/bad holds exactly `bad_fixtures()`, byte for byte, and `_decrypt`
+/// refuses each (4) for its reason. With FASTSECRETS_WRITE_BAD_FIXTURES set to an existing
+/// folder, the test writes the files there and then fails, so a run that wrote them is
+/// never read as a pass (how they were made: tests/fixtures/bad/README).
+#[test]
+fn the_bad_fixtures_are_the_bad_files() {
+    let want = bad_fixtures();
+    if let Some(out) = std::env::var_os("FASTSECRETS_WRITE_BAD_FIXTURES") {
+        for (name, bytes, _) in &want {
+            std::fs::write(Path::new(&out).join(name), bytes).unwrap();
+        }
+        panic!("written; rerun without the variable");
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bad");
+    let mut names = names_in(&dir);
+    names.retain(|n| n != "README");
+    assert_eq!(names, want.iter().map(|(n, _, _)| n.clone()).collect::<Vec<_>>());
+    let s = Sandbox::new("hop-badfix");
+    for (name, bytes, reason) in &want {
+        let f = dir.join(name);
+        assert!(read(&f) == *bytes, "{name} is not what bad_files() makes");
+        let o = op(&s, &[os(Path::new("_decrypt")), os(&f)], b"");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(code(&o), 4, "{name}: {err}");
+        assert!(err.contains(reason), "{name}: refused, but not for {reason:?}: {err}");
+    }
+    no_logs(&s);
+}
+
+/// A recipient that gives the post-quantum entry of `to`, then an entry of each tag in
+/// `extra` (with the same labels, so age takes the mix): a file this machine's key opens,
+/// with a header the policy refuses.
+struct WithExtra {
+    to: age::pq::Recipient,
+    extra: &'static [&'static str],
+}
+
+impl age::Recipient for WithExtra {
+    fn wrap_file_key(
+        &self,
+        file_key: &age_core::format::FileKey,
+    ) -> Result<(Vec<age_core::format::Stanza>, std::collections::HashSet<String>), age::EncryptError> {
+        let (mut stanzas, labels) = age::Recipient::wrap_file_key(&self.to, file_key)?;
+        for tag in self.extra {
+            stanzas.push(age_core::format::Stanza { tag: (*tag).into(), args: vec!["AAAA".into()], body: vec![7; 32] });
+        }
+        Ok((stanzas, labels))
+    }
+}
+
+/// W5 fix round 1: a file this machine's key opens, with a header the policy refuses (its
+/// post-quantum entry next to one of an unknown type, or next to two filler entries), is
+/// refused before any key is tried: `pq::decrypt` gives Refused, `_decrypt` 4 with nothing
+/// on standard output, `_check` 4. age itself opens each one, so the refusal is the policy's.
+#[test]
+fn a_refused_file_this_key_opens_is_refused() {
+    use std::io::Read as _;
+    let s = Sandbox::new("hop-mixopen");
+    let dir = s.root.join("w");
+    std::fs::create_dir(&dir).unwrap();
+    let key = fastsecrets::pq::parse_key_file(&read(&s.key())).unwrap();
+    let plain = b"A=refused-but-it-opens\n";
+    for (what, extra, reason) in [
+        ("an unknown entry type", &["mlkem1024x448"][..], "entry type \"mlkem1024x448\" is not an allowed post-quantum type"),
+        ("two filler entries", &["a-grease", "b-grease"][..], "filler entries, at most one is allowed"),
+    ] {
+        let r = WithExtra { to: s.recipient.clone(), extra };
+        let enc = age::Encryptor::with_recipients(std::iter::once(&r as &dyn age::Recipient)).unwrap();
+        let mut bytes = Vec::new();
+        let mut w = enc.wrap_output(&mut bytes).unwrap();
+        w.write_all(plain).unwrap();
+        w.finish().unwrap();
+        // The control: age opens it with this machine's key.
+        let mut opened = Vec::new();
+        let ids = [key.identity() as &dyn age::Identity];
+        match age::Decryptor::new_buffered(&bytes[..]).and_then(|d| d.decrypt(ids.iter().copied())) {
+            Ok(mut reader) => {
+                reader.read_to_end(&mut opened).unwrap();
+            }
+            Err(e) => panic!("{what}: age does not open it: {e}"),
+        }
+        assert!(opened == plain, "{what}: age gave other bytes");
+        match fastsecrets::pq::decrypt(&bytes, &ids) {
+            fastsecrets::pq::Opened::Refused(why) => assert!(why.contains(reason), "{what}: {why}"),
+            other => panic!("{what}: {other:?}"),
+        }
+        let f = dir.join("opens.age");
+        std::fs::write(&f, &bytes).unwrap();
+        let o = op(&s, &[os(Path::new("_decrypt")), os(&f)], b"");
+        assert_eq!((code(&o), o.stdout.len()), (4, 0), "{what}: {}", String::from_utf8_lossy(&o.stderr));
+        let o = op(&s, &[os(Path::new("_check")), os(&f)], b"");
+        assert_eq!(code(&o), 4, "{what}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+    no_logs(&s);
 }

@@ -52,7 +52,7 @@ eq "a 6000 character value survives" "$(S get LONG)" "$long"
 
 # ---- duplicate across scopes ----
 plain mac >"$T/m"; printf 'ALPHA=shadow\n' >>"$T/m"
-age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age" "$T/m"
+"$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age" <"$T/m"
 no "a name in two scopes is refused by get" S get ALPHA
 has "and get says why" "$(S get ALPHA 2>&1)" "more than one readable scope"
 no "and refused by load" S load --no-pull
@@ -103,6 +103,12 @@ no "and neither changed anything" S get EDITED
 yes "edit through an editor" E "$T/ed-add" all
 eq "the edit landed" "$(S get EDITED)" "by-editor"
 yes "an edit that changes nothing exits 0" E "$T/ed-noop" all
+# ssh and launchd start a helper with a PATH that lacks Homebrew's folders, where git may
+# live: the helper adds them at the end, after the folders the caller gave (decoys first).
+printf '#!/bin/sh\nprintf "%%s" "$PATH" >"%s/ed-path.out"\n' "$T" >"$T/ed-path"; chmod +x "$T/ed-path"
+pty -- env PATH="$T/decoys:/usr/bin:/bin" EDITOR="$T/ed-path" "$FS" edit all >/dev/null 2>&1
+eq "a helper adds Homebrew's folders at the end of PATH" "$(cat "$T/ed-path.out" 2>/dev/null)" \
+  "$T/decoys:/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"
 before="$(shasum "$FASTSECRETS_DIR/store/all.env.age")"
 no "a line that is not KEY=value is refused" E "$T/ed-bad" all
 # A line that fails is often a value pasted where a name should be. Never quote it.
@@ -131,12 +137,11 @@ yes "everything was committed" test -z "$(git -C "$FASTSECRETS_DIR" status --por
 yes "and pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C "$T/origin.git" rev-parse main)"
 
 # ---- reencrypt after a recipients change ----
-age-keygen -o "$T/third.key" 2>/dev/null
-printf '# third\n%s\n' "$(age-keygen -y "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/all.txt"
+printf '# third\n%s\n' "$(mk_key "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/all.txt"
 no "a recipients change with no re-encrypt is refused, not ignored" E "$T/ed-noop" all
-no "the new key cannot read yet" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
+rc "the new key cannot read yet: not for this key" 3 opens "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "re-encrypt" S edit --reencrypt all
-yes "the new key can read after the re-encrypt" age -d -i "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
+yes "the new key can read after the re-encrypt" opens "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 eq "the content is unchanged by a re-encrypt" "$(S get ALPHA)" "alpha-NEW"
 # Removing this machine from a scope must be refused: it would lock itself out.
 grep -v "$ME" "$FASTSECRETS_DIR/recipients/mac.txt" >"$T/r"; printf '# other\n%s\n' "$SERVER" >>"$T/r"; cp "$T/r" "$FASTSECRETS_DIR/recipients/mac.txt"
@@ -295,4 +300,58 @@ has "help for chip-helper is the binary's" "$(S help chip-helper)" "usage: fasts
 has "help lists chip-helper" "$(S help)" "chip-helper on|off|status"
 rc "an unknown command is a usage error" 2 S nope
 has "version prints" "$(S version)" "fastsecrets "
+
+# ---- the library's calls to the binary ----
+# Every hidden operation gets the store, key and state folder the library resolved, for
+# that call only: a stand-in binary prints what it was given, and a program the helper
+# starts afterwards prints what it inherits.
+fake="$T/fake-fs"
+printf '#!/bin/sh\nprintf "%%s|%%s|%%s" "${FASTSECRETS_DIR-unset}" "${FASTSECRETS_KEY-unset}" "${FASTSECRETS_STATE_DIR-unset}"\n' >"$fake"
+chmod +x "$fake"
+libenv() {
+  env -u FASTSECRETS_DIR -u FASTSECRETS_KEY -u FASTSECRETS_STATE_DIR HOME="$T/h" "$@" \
+    /bin/bash -c '. "$1/_fastsecrets-lib"; fsbin="$2"; _fs _x; printf " / "; "$2"' _ "$BIN" "$fake"
+}
+d="$T/h/.fastsecrets"
+eq "non-default values reach the binary" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s")" \
+  "$T/d|$T/k|$T/s / $T/d|$T/k|$T/s"
+eq "all unset: the defaults, and nothing exported" "$(libenv)" "$d/store|$d/key.txt|$d/state / unset|unset|unset"
+eq "the store unset" "$(libenv FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s")" "$d/store|$T/k|$T/s / unset|$T/k|$T/s"
+eq "the key unset" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_STATE_DIR="$T/s")" "$T/d|$d/key.txt|$T/s / $T/d|unset|$T/s"
+eq "the state folder unset" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k")" "$T/d|$T/k|$d/state / $T/d|$T/k|unset"
+# An empty store or key name the caller exported is set to the default where it stands, so
+# a program the helper starts inherits the default; the state folder has a name of its own
+# in the library (STATE_DIR), so its empty value is passed on as it came.
+eq "the store empty" "$(libenv FASTSECRETS_DIR= FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s")" "$d/store|$T/k|$T/s / $d/store|$T/k|$T/s"
+eq "the key empty" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY= FASTSECRETS_STATE_DIR="$T/s")" "$T/d|$d/key.txt|$T/s / $T/d|$d/key.txt|$T/s"
+eq "the state folder empty" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR=)" "$T/d|$T/k|$d/state / $T/d|$T/k|"
+# The folder that holds a call's standard error: private, and gone when the helper ends.
+sd="$(_FASTSECRETS_BIN="$fake" /bin/bash -c '. "$1/_fastsecrets-lib"; _fs_start "fastsecrets test"; printf "%s %s" "$(ls -ld "$_fs_d" | cut -c1-10)" "$_fs_d"' _ "$BIN")"
+eq "the standard error folder is private" "${sd%% *}" "drwx------"
+[ ! -e "${sd#* }" ] && pass || fail "the standard error folder is left behind: ${sd#* }"
+rc "a helper with no binary stops" 1 env -u _FASTSECRETS_BIN /bin/bash -c '. "$1/_fastsecrets-lib"; _fs_start "fastsecrets test"' _ "$BIN"
+# The kind of key, from its recipient, in the words the commands print.
+eq "the kinds of key" "$(/bin/bash -c '. "$1/_fastsecrets-lib"; for r in age1tagpq1x age1pq1x age1x ""; do printf "%s," "$(_key_kind "$r")"; done' _ "$BIN")" \
+  "secure-enclave,file,unknown,unknown,"
+
+# A store folder the check before any read cannot enter (here a relative name that starts
+# with a dash, which cd takes for an option): one line that says so, then exit 1.
+ln -s "$FASTSECRETS_DIR" "$T/-st"
+out="$(cd "$T" && FASTSECRETS_DIR=-st S list 2>&1 >/dev/null)"; r=$?
+eq "a store folder cd cannot enter: exit 1" "$r" "1"
+eq "and one line that says so" "$out" "fastsecrets list: cannot enter the store folder -st"
+
+# No helper runs stock age as a command, by name or by a full path: the decoys catch a PATH
+# lookup only. Comments and the FASTSECRETS_BACKEND=age value are left out; a program named
+# only through a variable ("$AGE") is not seen.
+q="'"
+age_cmd="(^|[;&|({\`]|\\\$\\()[[:space:]]*(([^[:space:]]*/)?(!|then|do|else|elif|if|while|until|exec|command|env|time|nohup|xargs)[[:space:]]+)*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*[\"$q]?([^[:space:]\"$q;|&()<>]*/)?age(-keygen|-plugin-se)?[\"$q]?([[:space:];&|<>]|\$)"
+runs_age() {
+  local f
+  for f in "$1"/*; do
+    [ -f "$f" ] || continue
+    sed -e 's/FASTSECRETS_BACKEND=age//g' -e 's/^[[:space:]]*#.*$//' -e 's/[[:space:]]#.*$//' "$f" | grep -nE "$age_cmd" | sed "s|^|${f##*/}:|"
+  done
+}
+eq "no helper runs age, age-keygen or age-plugin-se" "$(runs_age "$BIN")" ""
 finish

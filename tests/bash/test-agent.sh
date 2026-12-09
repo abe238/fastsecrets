@@ -91,7 +91,7 @@ hasnt "and the expired secret is gone" "$(plain all)" "OLD="
 printf 'pw' | S login set y.example --scope all >/dev/null 2>&1
 grep -v -F "$SERVER" "$FASTSECRETS_DIR/recipients/all.txt" >"$T/r" && cp "$T/r" "$FASTSECRETS_DIR/recipients/all.txt"
 no "an agent's re-encrypt" env FASTSECRETS_AGENT=1 "$FS" edit --reencrypt all
-yes "left the removed machine able to read" age -d -i "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
+yes "left the removed machine able to read" opens "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
 # set and login set encrypt to the current list too, so while a machine is missing from
 # it that the store still carries, they refuse as well: edited only, then committed.
 refused "set with a dropped machine" bash -c "printf 'v' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
@@ -101,17 +101,16 @@ eq "the line names the re-encrypt" "$(printf 'v' | FASTSECRETS_AGENT=1 "$FS" set
 git -C "$FASTSECRETS_DIR" commit -qm "drop server" -- recipients/all.txt
 git -C "$FASTSECRETS_DIR" push -q 2>/dev/null
 refused "set after the list was committed" bash -c "printf 'v' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
-yes "and the removed machine still reads" age -d -i "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
+yes "and the removed machine still reads" opens "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "a person can re-encrypt" S edit --reencrypt all
-no "and the removed machine is cut off" age -d -i "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
+rc "and the removed machine is cut off: not for this key" 3 opens "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "once the store carries the list, an agent's set works again" \
   bash -c "printf 'v' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
 # Adding a machine cuts nobody off: an agent's set still works mid-enrollment.
-age-keygen -o "$T/other.key" 2>/dev/null
-OTHER="$(age-keygen -y "$T/other.key")"
+OTHER="$(mk_key "$T/other.key")"
 printf '%s\n' "$OTHER" >>"$FASTSECRETS_DIR/recipients/all.txt"
 yes "an agent's set with an added machine" bash -c "printf 'v2' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
-yes "and the added machine reads it" age -d -i "$T/other.key" "$FASTSECRETS_DIR/store/all.env.age"
+yes "and the added machine reads it" opens "$T/other.key" "$FASTSECRETS_DIR/store/all.env.age"
 # A one-for-one swap keeps the key count, committed in the same second or not.
 # A blank line in the list is not a key and matches none.
 { sed "s|$OTHER|$SERVER|" "$FASTSECRETS_DIR/recipients/all.txt"; echo; } >"$T/r" && cp "$T/r" "$FASTSECRETS_DIR/recipients/all.txt"
@@ -128,7 +127,7 @@ out="$(printf 'v' | FASTSECRETS_AGENT=1 "$FS" set ANY --scope all 2>&1)"; r=$?
 eq "set after a removal pushed from elsewhere: exit 1" "$r" "1"
 has "and says why" "$out" "a machine was removed from recipients/all.txt"
 eq "and the ciphertext is as it was" "$(shasum "$FASTSECRETS_DIR/store/all.env.age")" "$before"
-yes "and the removed machine still reads" age -d -i "$T/other.key" "$FASTSECRETS_DIR/store/all.env.age"
+yes "and the removed machine still reads" opens "$T/other.key" "$FASTSECRETS_DIR/store/all.env.age"
 # A store that is not a git checkout has only the key count to go on.
 # The pull above left only this machine in the list; the store is still encrypted to
 # this machine and the other one.
@@ -141,7 +140,7 @@ git -C "$FASTSECRETS_DIR" init -q
 rc "set in a store with no commits, with a dropped machine" 1 bash -c "printf 'v' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
 printf '%s\n' "$OTHER" >>"$FASTSECRETS_DIR/recipients/all.txt"
 yes "set in a store with no commits, full list" bash -c "printf 'v3' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
-yes "and the other machine still reads" age -d -i "$T/other.key" "$FASTSECRETS_DIR/store/all.env.age"
+yes "and the other machine still reads" opens "$T/other.key" "$FASTSECRETS_DIR/store/all.env.age"
 rm -rf "$FASTSECRETS_DIR/.git"
 mv "$T/store.git" "$FASTSECRETS_DIR/.git"
 finish

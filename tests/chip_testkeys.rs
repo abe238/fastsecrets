@@ -28,6 +28,32 @@ fn scalar(made: &Made) -> [u8; 32] {
     made.p256_blob[65..].try_into().unwrap()
 }
 
+/// A folder for the front of PATH when a test runs the bash helpers: decoys named age,
+/// age-keygen and age-plugin-se that write each start to `decoys.log` in the box (see
+/// `decoy_starts`) and fail, and stand-ins that fail for the commands that reach the
+/// keychain, the clipboard, the login session or root.
+fn decoys(b: &ChipBox) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let tools = b.root.join("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    let log = b.root.join("decoys.log");
+    for c in ["age", "age-keygen", "age-plugin-se"] {
+        std::fs::write(tools.join(c), format!("#!/bin/sh\necho \"${{0##*/}} $*\" >> '{}'\nexit 1\n", log.display())).unwrap();
+    }
+    for c in ["security", "launchctl", "crontab", "osascript", "pbcopy", "pbpaste", "sudo"] {
+        std::fs::write(tools.join(c), "#!/bin/sh\nexit 1\n").unwrap();
+    }
+    for e in std::fs::read_dir(&tools).unwrap() {
+        std::fs::set_permissions(e.unwrap().path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    tools
+}
+
+/// What the decoys of `decoys` logged: empty when no stock age was started.
+fn decoy_starts(b: &ChipBox) -> String {
+    std::fs::read_to_string(b.root.join("decoys.log")).unwrap_or_default()
+}
+
 #[test]
 fn the_feature_build_says_so_and_the_helper_answers() {
     let (b, helper, made) = setup("says");
@@ -169,7 +195,6 @@ fn key_new_writes_nothing_when_the_self_test_fails() {
 /// classic `# public key:` line written above it. The bash `_pubkey` asks the binary.
 #[test]
 fn bare_init_records_the_post_quantum_recipient_of_a_chip_key() {
-    use std::os::unix::fs::PermissionsExt;
     let helper = helper_from(VAR);
     let b = ChipBox::new("init");
     b.install(Helper::Good(&helper));
@@ -179,12 +204,9 @@ fn bare_init_records_the_post_quantum_recipient_of_a_chip_key() {
         let e = e.unwrap();
         std::fs::copy(e.path(), b.libexec().join(e.file_name())).unwrap();
     }
-    // init checks that age is on PATH and never runs it here: a stand-in that fails if run,
-    // so the test does not depend on an installed age. git needs an identity to commit.
-    let tools = b.root.join("tools");
-    std::fs::create_dir_all(&tools).unwrap();
-    std::fs::write(tools.join("age"), "#!/bin/sh\nexit 1\n").unwrap();
-    std::fs::set_permissions(tools.join("age"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Decoys for stock age first on PATH, checked unused below. git needs an identity to
+    // commit.
+    let tools = decoys(&b);
     std::fs::write(
         b.root.join("home/.gitconfig"),
         "[user]\n\tname = fastsecrets test\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n",
@@ -220,6 +242,7 @@ fn bare_init_records_the_post_quantum_recipient_of_a_chip_key() {
     let keys: Vec<&str> = listed.lines().filter(|l| l.starts_with("age1")).collect();
     let kinds: Vec<String> = keys.iter().map(|k| kind(k)).collect();
     assert!(keys == [recipient.as_str()], "recipients/all.txt lists other keys, kinds {kinds:?}");
+    assert_eq!(decoy_starts(&b), "", "init started stock age");
 }
 
 /// A key file with access control other than "none": refused before any helper start.
@@ -277,4 +300,123 @@ fn the_deadline_kills_a_hung_helper() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert!(gone(pid), "the helper outlived the reader");
+}
+
+/// W5 D1: `_recipients` prints a chip key in the form `_pubkey` prints for its key file,
+/// next to a file key, and starts no helper (no key is read).
+#[test]
+fn recipients_matches_pubkey_for_a_chip_key() {
+    let (b, helper, made) = setup("rcpts");
+    b.install(Helper::Good(&helper));
+    let (o, _) = b.run(&["_pubkey"], &made.key_file());
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    let chip = s(&o.stdout);
+    assert_eq!(chip, format!("{}\n", made.recipient()));
+    let (_, file_key) = fastsecrets::pq::generate_key();
+    let list = b.root.join("all.txt");
+    std::fs::write(&list, format!("# chip\n{chip}# file\n{file_key}\n")).unwrap();
+    b.clear_starts();
+    let (o, _) = b.run(&["_recipients", list.to_str().unwrap()], "");
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_eq!(s(&o.stdout), format!("key {chip}key {file_key}\n"));
+    assert_eq!(b.starts(), 0, "a helper start");
+}
+
+/// The state folder's files and their bytes, to show a command wrote nothing there.
+fn state_files(b: &ChipBox) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    fn walk(d: &std::path::Path, v: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, v);
+            } else {
+                v.push((p.clone(), std::fs::read(&p).unwrap_or_default()));
+            }
+        }
+    }
+    let mut v = Vec::new();
+    walk(&b.state(), &mut v);
+    v.sort();
+    v
+}
+
+/// W5: a failed chip read stops the bash `list` and `load` (exit 1, the binary's line,
+/// nothing on standard output, nothing new in the state folder), for each failing helper;
+/// and with a refused file in the store, neither command starts the helper. The bash
+/// helpers sit next to the binary as an install puts them, and the key file is on disk:
+/// the helpers call the binary more than once, so it cannot come on standard input.
+#[test]
+fn a_failed_chip_read_stops_list_and_load() {
+    use std::os::unix::fs::PermissionsExt;
+    let (b, helper, made) = setup("bashfail");
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
+    for e in std::fs::read_dir(&src).unwrap() {
+        let e = e.unwrap();
+        std::fs::copy(e.path(), b.libexec().join(e.file_name())).unwrap();
+    }
+    let tools = decoys(&b);
+    let key_path = b.root.join("chip.key");
+    std::fs::write(&key_path, made.key_file().as_bytes()).unwrap();
+    std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let dir = b.root.join("home/.fastsecrets/store");
+    std::fs::create_dir_all(dir.join("recipients")).unwrap();
+    std::fs::write(dir.join("recipients/a.txt"), format!("# chip\n{}\n", made.recipient())).unwrap();
+    b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
+    let bash = |args: &[&str]| {
+        std::process::Command::new(b.root.join("bin/fastsecrets"))
+            .args(args)
+            .env_clear()
+            .env("HOME", b.root.join("home"))
+            .env("FASTSECRETS_DIR", &dir)
+            .env("FASTSECRETS_KEY", &key_path)
+            .env("FASTSECRETS_STATE_DIR", b.state())
+            .env("FASTSECRETS_BACKEND", "age")
+            .env("PATH", format!("{}:/usr/bin:/bin", tools.display()))
+            .current_dir(&b.root)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let commands: [&[&str]; 2] = [&["list"], &["load", "--no-pull"]];
+    // Both read the scope with the helper that works.
+    b.install(Helper::Good(&helper));
+    for args in commands {
+        let o = bash(args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", s(&o.stderr));
+    }
+    let rows: Vec<(&str, Helper, &str)> = vec![
+        ("exits with an error", Helper::ExitsWithError, "the chip helper exited with an error"),
+        ("answers short", Helper::Short, "the chip helper gave a malformed answer"),
+        ("32 wrong bytes", Helper::WrongSecrets { mlkem_public: &made.mlkem_public, count: 1 }, "an entry for this key did not open"),
+        ("never answers", Helper::Hangs, "the chip helper did not answer within 5 seconds"),
+    ];
+    for (what, h, reason) in rows {
+        b.install(h);
+        for args in commands {
+            let before = state_files(&b);
+            b.clear_starts();
+            let o = bash(args);
+            let err = s(&o.stderr);
+            assert_eq!(o.status.code(), Some(1), "{what} {args:?}: {err}");
+            assert!(o.stdout.is_empty(), "{what} {args:?}: nothing on standard output");
+            let me = format!("fastsecrets {}: ", args[0]);
+            assert!(err.lines().any(|l| l.starts_with(&me) && l.contains("store/a.env.age") && l.contains(reason)), "{what} {args:?}: {err}");
+            assert!(b.starts() >= 1, "{what} {args:?}: the helper was not asked");
+            assert!(state_files(&b) == before, "{what} {args:?}: the state folder changed");
+        }
+    }
+    // A refused file in the store: both stop before any chip call.
+    b.install(Helper::Good(&helper));
+    b.scope("z.env.age", &std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/x25519-go-age-1.4.0.age")).unwrap());
+    for args in commands {
+        b.clear_starts();
+        let o = bash(args);
+        let err = s(&o.stderr);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {err}");
+        assert!(o.stdout.is_empty(), "{args:?}: nothing on standard output");
+        assert!(err.contains(&format!("fastsecrets {}: not read: store/z.env.age: refused: ", args[0])), "{args:?}: {err}");
+        assert_eq!(b.starts(), 0, "{args:?}: the helper was started");
+    }
+    assert_eq!(decoy_starts(&b), "", "stock age was started");
 }

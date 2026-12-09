@@ -1,11 +1,13 @@
 #!/bin/bash
-# linux-fixture.sh OUTDIR - a self-contained dummy store for a Linux box that has
-# neither age nor the bash side of fastsecrets.
+# linux-fixture.sh OUTDIR BIN - a self-contained dummy store for a Linux box that does not
+# have the bash side of fastsecrets.
 #
-# Made here, on a machine with age and the repo: a post-quantum key, a dummy store (the same
-# scopes differential.sh uses), and expected.tsv holding, per case, the exit code and the
-# sha256 of stdout as given by the bash oracle (FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get; one
-# call per name for multi-name cases). DUMMY VALUES ONLY; the key protects nothing real.
+# Made here, from the repo and BIN (a fastsecrets binary built from it, which makes the key
+# and the store files and which the oracle reads through): a post-quantum key, a dummy
+# store (the same scopes differential.sh uses), and expected.tsv holding, per case, the
+# exit code and the sha256 of stdout as given by the bash oracle
+# (FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get; one call per name for
+# multi-name cases). DUMMY VALUES ONLY; the key protects nothing real.
 #
 # On the Linux box:   OUTDIR/run.sh /path/to/fastsecrets [N]
 # checks every case, then runs a timing pass with bench.sh (copied alongside).
@@ -16,8 +18,10 @@ set -uo pipefail
 LC_ALL=C; export LC_ALL
 umask 077
 
-[ $# -eq 1 ] || { echo "usage: $0 OUTDIR" >&2; exit 2; }
+[ $# -eq 2 ] || { echo "usage: $0 OUTDIR BIN" >&2; exit 2; }
 OUT="$1"
+case "$2" in /*) BIN="$2" ;; *) BIN="$PWD/$2" ;; esac
+[ -x "$BIN" ] && [ -f "$BIN" ] || { echo "fixture: not an executable file: $BIN" >&2; exit 2; }
 if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then
   echo "fixture: $OUT exists and is not empty; refusing to overwrite" >&2; exit 2
 fi
@@ -26,16 +30,15 @@ REPO="$(cd "$HERE/../.." && pwd)"
 ORACLE="$REPO/libexec/fastsecrets/fastsecrets-get"
 # shellcheck source=lib-fixture.sh
 . "$HERE/lib-fixture.sh"
-TOOLPATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
-PATH="$TOOLPATH:$PATH"; export PATH
-for t in age age-keygen perl; do
-  command -v "$t" >/dev/null 2>&1 || { echo "fixture: needs $t" >&2; exit 2; }
-done
+TOOLPATH="/usr/bin:/bin:/usr/sbin:/sbin"
+PATH="$TOOLPATH"; export PATH
+command -v perl >/dev/null 2>&1 || { echo "fixture: needs perl" >&2; exit 2; }
 
 mkdir -p "$OUT" || exit 2
 OUT="$(cd "$OUT" && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/sffix.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
+FX_BIN="$BIN"; FX_HOME="$WORK"
 
 fx_keygen pq "$OUT/key.txt" && fx_keygen pq "$WORK/other.txt" || { echo "fixture: keygen failed" >&2; exit 1; }
 ours="$(fx_recipient "$OUT/key.txt")" && other="$(fx_recipient "$WORK/other.txt")" || exit 1
@@ -81,7 +84,7 @@ no-readable-scope secrets-none 1 SFT_FOUND_A
 missing-store secrets-missing 1 SFT_FOUND_A'
 
 oracle() {  # STORE NAME -> stdout, exit code
-  env -i HOME="$WORK" PATH="$TOOLPATH" FASTSECRETS_BACKEND=age FASTSECRETS_DIR="$OUT/$1" \
+  env -i HOME="$WORK" PATH="$TOOLPATH" TMPDIR="$WORK" _FASTSECRETS_BIN="$BIN" FASTSECRETS_BACKEND=age FASTSECRETS_DIR="$OUT/$1" \
     FASTSECRETS_KEY="$OUT/key.txt" FASTSECRETS_STATE_DIR="$WORK/state" "$ORACLE" "$2" 2>/dev/null
 }
 

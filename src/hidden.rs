@@ -1,13 +1,15 @@
-//! The hidden operations: the four the bash helpers use (plan 5.4), `_encrypt`, `_decrypt`,
-//! `_inspect`, `_pubkey`, and `_chip` (can this Mac hold a chip key, D19) for the release
-//! smoke step and CI. Native, answered before the hand-off, which runs only the names
-//! in `handoff::COMMANDS` (none starts with `_`), so a hidden name never reaches a script.
-//! Arguments are paths only: no secret is ever passed as an argument. None of them writes
-//! the access log or `fast.log`. Not listed in any help text.
+//! The hidden operations: the ones the bash helpers use (plan 5.4 and W5), `_encrypt`,
+//! `_decrypt`, `_check`, `_recipients`, `_add_recovery`, `_inspect`, `_pubkey`, and `_chip`
+//! (can this Mac hold a chip key, D19) for the release smoke step and CI. Native, answered
+//! before the hand-off, which runs only the names in `handoff::COMMANDS` (none starts with
+//! `_`), so a hidden name never reaches a script. Arguments are paths only: no secret is
+//! ever passed as an argument. None of them writes the access log or `fast.log`. Not
+//! listed in any help text.
 
 use std::ffi::OsString;
 use std::io::Write;
 use std::os::fd::FromRawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
@@ -15,9 +17,13 @@ use zeroize::Zeroizing;
 
 use crate::{chipread, harden_process, keyfile, pq, util, Config, STDOUT_CLOSED_AT_EXEC};
 
-/// `_decrypt`'s own result codes (B2). Everything else is 1, usage is 2.
+/// `_decrypt`'s own result codes (B2, W5). Everything else is 1, which always means stop;
+/// usage is 2. `_check` exits with REFUSED when it refused a file.
 pub const NOT_FOR_THIS_KEY: i32 = 3;
 pub const REFUSED: i32 = 4;
+/// Not a readable store file: it cannot be read, or holds no age file that opens (the
+/// cases the reader calls `Outcome::Unreadable` and skips).
+pub const UNREADABLE: i32 = 5;
 
 /// The hidden operation named `cmd`, or None when there is no such one (the hand-off then
 /// answers, as for any unknown word).
@@ -25,6 +31,9 @@ pub fn main(cmd: &[u8], args: &[OsString]) -> Option<i32> {
     let op: fn(&[OsString]) -> i32 = match cmd {
         b"_encrypt" => encrypt,
         b"_decrypt" => decrypt,
+        b"_check" => check,
+        b"_recipients" => recipients,
+        b"_add_recovery" => add_recovery,
         b"_inspect" => inspect,
         b"_pubkey" => pubkey,
         b"_chip" => chip,
@@ -60,12 +69,9 @@ fn encrypt(args: &[OsString]) -> i32 {
     const OP: &str = "_encrypt";
     let [rcpt, out] = args else { return usage("_encrypt RECIPIENTS_FILE OUT_FILE") };
     let rcpt = Path::new(rcpt);
-    let Ok(text) = std::fs::read(rcpt) else {
-        return fail(OP, &format!("cannot read the recipients file {}", rcpt.display()));
-    };
-    let recipients = match pq::parse_recipients(&text) {
+    let recipients = match read_list(rcpt) {
         Ok(r) => r,
-        Err(why) => return fail(OP, &format!("{}: {why}", rcpt.display())),
+        Err(why) => return fail(OP, &why),
     };
     if let Err(why) = recovery_rule(&Config::from_env().secrets_dir, rcpt, &recipients) {
         return fail(OP, &why);
@@ -90,20 +96,7 @@ fn encrypt(args: &[OsString]) -> i32 {
 /// open. A `recovery.pub` that cannot be read, or that is not exactly one post-quantum
 /// file-key recipient, stops every write: a damaged record must not switch the rule off.
 fn recovery_rule(store: &Path, rcpt: &Path, recipients: &pq::Recipients) -> Result<(), String> {
-    let path = store.join("recovery.pub");
-    let key = match recorded_recovery_key(store) {
-        Recorded::None => return Ok(()),
-        Recorded::Key(k) => k,
-        Recorded::Unreadable => {
-            return Err(format!("cannot read {}; no store file is written until it reads", path.display()))
-        }
-        Recorded::Refused(why) => {
-            return Err(format!(
-                "{} is refused ({why}); no store file is written until it holds one post-quantum file-key recipient",
-                path.display()
-            ))
-        }
-    };
+    let Some(key) = recorded_or_stop(store)? else { return Ok(()) };
     if recipients.contains(&key) {
         return Ok(());
     }
@@ -112,8 +105,31 @@ fn recovery_rule(store: &Path, rcpt: &Path, recipients: &pq::Recipients) -> Resu
     Err(format!(
         "{} lacks the recovery key recorded in {}; run: fastsecrets edit --reencrypt {scope}",
         rcpt.display(),
-        path.display()
+        store.join("recovery.pub").display()
     ))
+}
+
+/// The recovery key the store records, None when it records none, or the line that stops
+/// a write: a `recovery.pub` that cannot be read, or is not exactly one post-quantum
+/// file-key recipient. `_encrypt`, `_recipients` and `_add_recovery` read it here, with the
+/// same lines.
+fn recorded_or_stop(store: &Path) -> Result<Option<String>, String> {
+    let path = store.join("recovery.pub");
+    match recorded_recovery_key(store) {
+        Recorded::None => Ok(None),
+        Recorded::Key(k) => Ok(Some(k)),
+        Recorded::Unreadable => Err(format!("cannot read {}; no store file is written until it reads", path.display())),
+        Recorded::Refused(why) => Err(format!(
+            "{} is refused ({why}); no store file is written until it holds one post-quantum file-key recipient",
+            path.display()
+        )),
+    }
+}
+
+/// A recipients file as `_encrypt` reads it, or its one-line reason.
+fn read_list(file: &Path) -> Result<pq::Recipients, String> {
+    let text = std::fs::read(file).map_err(|_| format!("cannot read the recipients file {}", file.display()))?;
+    pq::parse_recipients(&text).map_err(|why| format!("{}: {why}", file.display()))
 }
 
 /// What a store's `recovery.pub` holds. The write rule above and `recovery init` and
@@ -149,9 +165,50 @@ pub(crate) fn recorded_recovery_key(store: &Path) -> Recorded {
     }
 }
 
+/// The line above the recovery key in a recipients list. `verify`'s recovery check still
+/// looks for it, so it stays exactly this; `login` tells the recovery key by `recovery.pub`.
+pub(crate) const COMMENT: &str = "# recovery (offline key in a passphrase-locked file; see README)";
+
+/// Adds the comment line and the key to a recipients list (a newline first if its last
+/// line has none), then checks that the list still parses and that its files' header stays
+/// under the limit (D14); if not, the list is put back. Returns the list as it was.
+/// `recovery init` and `_add_recovery` add the key here.
+pub(crate) fn add_to_list(list: &Path, recipient: &str) -> Result<Vec<u8>, String> {
+    let original = std::fs::read(list).map_err(|e| format!("cannot read {}: {}", list.display(), e.kind()))?;
+    let mut add = Vec::new();
+    if original.last().is_some_and(|&b| b != b'\n') {
+        add.push(b'\n');
+    }
+    add.extend_from_slice(format!("{COMMENT}\n{recipient}\n").as_bytes());
+    let appended = std::fs::OpenOptions::new().append(true).open(list).and_then(|mut f| f.write_all(&add));
+    let check = appended.map_err(|e| format!("cannot write {}: {}", list.display(), e.kind())).and_then(|()| {
+        let r = std::fs::read(list).map_err(|e| format!("cannot read {}: {}", list.display(), e.kind()))?;
+        let r = pq::parse_recipients(&r).map_err(|why| format!("{} with the recovery key: {why}", list.display()))?;
+        if r.header_bytes() > pq::MAX_HEADER {
+            return Err(format!("its files would need up to {} header bytes, over the limit of {}", r.header_bytes(), pq::MAX_HEADER));
+        }
+        Ok(())
+    });
+    match check {
+        Ok(()) => Ok(original),
+        Err(why) => match put_back(list, &original) {
+            Ok(()) => Err(format!("{why}; its list was put back")),
+            Err(not) => Err(format!("{why}; {not}")),
+        },
+    }
+}
+
+/// Puts a list back as it was, through a temp file and a rename: a crash in the middle
+/// never leaves a shortened list. The line of what failed, if it did.
+pub(crate) fn put_back(list: &Path, original: &[u8]) -> Result<(), String> {
+    pq::write_file(list, original).map_err(|e| format!("could not put its list back ({})", e.kind()))
+}
+
 /// `_decrypt FILE`: the plain text on standard output, written to fd 1 directly and only
 /// after the whole file has checked out (B4). 0 opened, 3 not for this key, 4 refused by
-/// the policy, 1 anything else, a failed chip read included (never 3).
+/// the policy, 5 not a readable store file (it cannot be read, or holds no age file that
+/// opens: the reader skips such a file). 1 is everything else and always means stop: a key
+/// file that cannot be used, a failed chip read (never 3 or 5), a failed write.
 fn decrypt(args: &[OsString]) -> i32 {
     const OP: &str = "_decrypt";
     let [file] = args else { return usage("_decrypt FILE") };
@@ -163,7 +220,8 @@ fn decrypt(args: &[OsString]) -> i32 {
         Err(code) => return code,
     };
     let Ok(ct) = std::fs::read(file) else {
-        return fail(OP, &format!("cannot read {}", file.display()));
+        errln!("fastsecrets {OP}: cannot read {}", file.display());
+        return UNREADABLE;
     };
     let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::with_state(&cfg.state_dir)));
     let opened = match (&chip_id, key.file()) {
@@ -186,7 +244,99 @@ fn decrypt(args: &[OsString]) -> i32 {
             errln!("fastsecrets {OP}: {}: refused: {why}", file.display());
             REFUSED
         }
-        pq::Opened::Error(why) => fail(OP, &format!("{}: {why}", file.display())),
+        pq::Opened::Error(why) => {
+            errln!("fastsecrets {OP}: {}: {why}", file.display());
+            UNREADABLE
+        }
+    }
+}
+
+/// `_check [FILE...]`: the policy pre-pass (W5), one process for all of a command's files,
+/// no key read. For each file the policy refuses, one line on standard output: the file as
+/// given (control bytes replaced), `: refused: ` and the reason `_decrypt` gives, from the
+/// functions `pq::decrypt` calls. 4 when any was refused, else 0 (no file at all included).
+/// A file that cannot be read or holds no readable age header is not refused here:
+/// `_decrypt` gives it 5. A failed write is 1.
+fn check(args: &[OsString]) -> i32 {
+    const OP: &str = "_check";
+    let mut out = String::new();
+    for f in args {
+        let Ok(ct) = std::fs::read(f) else { continue };
+        let Ok(h) = pq::inspect(&ct) else { continue };
+        if let Err(why) = pq::check(&h) {
+            out.push_str(&String::from_utf8_lossy(&util::sanitize(f.as_bytes())));
+            out.push_str(": refused: ");
+            out.push_str(&why);
+            out.push('\n');
+        }
+    }
+    if out.is_empty() {
+        return 0;
+    }
+    if !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed) && std::io::stdout().write_all(out.as_bytes()).is_ok() {
+        REFUSED
+    } else {
+        fail(OP, "cannot write to standard output")
+    }
+}
+
+/// `_recipients FILE`: the list as `_encrypt` reads it, one line per recipient in file
+/// order: `recovery R` for the key `recovery.pub` records, `key R` for every other, R in
+/// the form `Recipients::contains` compares (what `_pubkey` prints for the same key). No
+/// key is read. 1 with one line, and nothing on standard output, when the list cannot be
+/// read or does not parse, or `recovery.pub` cannot be read or is refused.
+fn recipients(args: &[OsString]) -> i32 {
+    const OP: &str = "_recipients";
+    let [file] = args else { return usage("_recipients FILE") };
+    let list = match read_list(Path::new(file)) {
+        Ok(l) => l,
+        Err(why) => return fail(OP, &why),
+    };
+    let recovery = match recorded_or_stop(&Config::from_env().secrets_dir) {
+        Ok(k) => k,
+        Err(why) => return fail(OP, &why),
+    };
+    let mut out = String::new();
+    for r in list.canonical() {
+        let kind = if recovery.as_deref() == Some(r.as_str()) { "recovery" } else { "key" };
+        out.push_str(&format!("{kind} {r}\n"));
+    }
+    if !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed) && std::io::stdout().write_all(out.as_bytes()).is_ok() {
+        0
+    } else {
+        fail(OP, "cannot write to standard output")
+    }
+}
+
+/// `_add_recovery FILE`: when `recovery.pub` records a key and the list at FILE (any path:
+/// `edit` passes a scratch copy) lacks it, adds it as `recovery init` does and prints
+/// `added`. Nothing recorded, or the key already listed: nothing printed, 0. A damaged
+/// `recovery.pub`, a list that cannot be read, does not parse or would go over the header
+/// limit, or `added` that cannot be written: 1, one line, FILE as it was.
+fn add_recovery(args: &[OsString]) -> i32 {
+    const OP: &str = "_add_recovery";
+    let [file] = args else { return usage("_add_recovery FILE") };
+    let file = Path::new(file);
+    let key = match recorded_or_stop(&Config::from_env().secrets_dir) {
+        Ok(Some(k)) => k,
+        Ok(None) => return 0,
+        Err(why) => return fail(OP, &why),
+    };
+    match read_list(file) {
+        Ok(list) if list.contains(&key) => return 0,
+        Ok(_) => {}
+        Err(why) => return fail(OP, &why),
+    }
+    let original = match add_to_list(file, &key) {
+        Ok(o) => o,
+        Err(why) => return fail(OP, &format!("cannot add the recovery key to {}: {why}", file.display())),
+    };
+    if !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed) && std::io::stdout().write_all(b"added\n").is_ok() {
+        return 0;
+    }
+    match put_back(file, &original) {
+        Ok(()) => fail(OP, &format!("cannot write to standard output; {} was put back", file.display())),
+        Err(not) => fail(OP, &format!("cannot write to standard output; {}: {not}", file.display())),
     }
 }
 

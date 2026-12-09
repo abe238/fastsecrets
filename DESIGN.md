@@ -74,8 +74,8 @@ state dir = `FASTSECRETS_STATE_DIR` or `$HOME/.fastsecrets/state`.
 - Process hygiene: umask 077, `RLIMIT_CORE` soft 0, value buffers zeroized, no value in argv/env of children.
 - Documented differences: no keychain cache (so the bash cache markers `stale`, `store-only`, `loaded`,
   `expires`, `run-only` do not apply and a stale cached answer is impossible); no `--copy`; error message wording may
-  differ; works even if the `age` CLI is not installed; reads `p256tag`, `p256tagv2` and `piv-p256`
-  whatever versions of age and [age-plugin-se](https://github.com/remko/age-plugin-se) are installed; never runs an `age` found on PATH (section 4).
+  differ. Neither side needs the `age` CLI or a plugin, or runs an `age` found on PATH (section 4): the
+  bash side reads store files through the binary's `_decrypt`.
 
 ## 3. Decryption
 Native for four identity types, with no `age` binary and no plugin process. Each is an `age::Identity`,
@@ -100,7 +100,7 @@ it rejects a blank line before the BEGIN line and accepts trailing data that Go 
      `p256tag`, `p256tagv2`, `mlkem768p256tag`, `mlkem768p256tagv2`) must have 2 arguments in canonical
      unpadded base64, a tag of 4 bytes, a share of 33 / 65 / 65 / 1153 / 1153 bytes and a body of 32
      bytes. One malformed recognized stanza: the file is unreadable (the plugin answers with an error
-     for the file, `age -d` fails, bash skips the scope). No key operation happens.
+     for the file and `age -d` fails). No key operation happens.
   2. Load: `SecKeyCreateWithData(handle, {EC, private, tokenID SecureEnclave, kSecAttrTokenOID("toid"): handle})`.
      Own public key: compressed 33 bytes from the `# public key: age1tag1...` or `age1se1...` comment
      (other `# public key:` comments, such as the one above an X25519 key in the same file, are
@@ -164,20 +164,18 @@ planted earlier on PATH could have read the ciphertext and returned anything. No
   twice: the same, exit 1.
 - A scope the age format rules out for every implementation (not an age file, truncated, changed header,
   MAC or payload, a malformed recognized stanza): unreadable, skipped, exactly as bash skips a scope
-  `age -d` fails on. Other scopes still answer. Such a store is never cached in the index.
+  `_decrypt` cannot read. Other scopes still answer. Such a store is never cached in the index.
 - `SECRETS_FAST_AGE=/absolute/path/to/age` (empty means unset) turns the first three cases into a
   delegation: `SECRETS_FAST_AGE -d -i "$FASTSECRETS_KEY"`, ciphertext on stdin, stdout captured in memory. It
   must be an absolute path to an executable regular file; anything else fails closed. PATH is never
   searched. The child runs with `PATH` set to the directory of that binary and nothing else, so age
   finds a plugin (`age-plugin-se`) only when it sits next to it (Homebrew: both in `/opt/homebrew/bin`).
-  Not zero exit: the scope is unreadable, as in bash. A delegated read is never cached in the index.
+  Not zero exit: the scope is unreadable. A delegated read is never cached in the index.
 - `$STATE_DIR/fast.log` gets one line per event: `refused ...`, `delegated SCOPE: reason`,
   `unreadable SCOPE: reason`, and reads slower than 50 ms (time, reason, duration ms, name; never a value).
-- Bash for the same inputs: `libexec/fastsecrets/fastsecrets-get` runs the first `age` on `$PATH:/opt/homebrew/bin:/usr/local/bin`,
-  and age finds its plugins on PATH. So bash reads every identity type the installed age and plugins
-  read, and its answer depends on their versions: with age-plugin-se 0.2.1 a `p256tagv2` scope is
-  silently "not ours" (a name in it is "not found", and a duplicate of it in a `p256tag` scope is not
-  refused). This tool reads `p256tag`, `p256tagv2` and `piv-p256` whatever is installed.
+- Bash for the same inputs: `libexec/fastsecrets/fastsecrets-get` reads each store file through the
+  binary's `_decrypt`, so it reads what this tool reads, whatever age and plugins are installed, and
+  runs none of them.
 
 ## 5. Scope index (macOS only; Linux always scans, it already meets its target)
 Two scopes would cost two Secure Enclave requests. The index lets a warm read cost one.
