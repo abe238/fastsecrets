@@ -122,6 +122,16 @@ has "and its rc=1 line is logged" "$(cat "$T/tmp-state/sync.log" 2>/dev/null)" "
 rc "sync run with no binary path: exit 1" 1 env _FASTSECRETS_BIN= FASTSECRETS_STATE_DIR="$T/nobin-state" "$BIN/fastsecrets-sync" run
 has "and its rc=1 line is logged" "$(cat "$T/nobin-state/sync.log" 2>/dev/null)" "rc=1 fastsecrets sync: cannot find the fastsecrets binary that started this helper"
 no "and no message file is left" test -e "$NS/sync.err"
+# The no-store line sync run logs (bash's _no_store_line) is the binary's own line
+# (store::report), byte for byte: its first line, before the 0.x notice the traps here
+# bring. A control byte in the path is a '?' in both.
+for d in "$T/no-store" "$T/no$(printf '\t')store"; do
+  want="$(env FASTSECRETS_DIR="$d" "$_FASTSECRETS_BIN" get NAME 2>&1 >/dev/null | head -n 1)"
+  has "setup: the binary's no-store line" "$want" "fastsecrets: no store at "
+  env FASTSECRETS_DIR="$d" FASTSECRETS_STATE_DIR="$T/eq-state" "$FS" sync run >/dev/null 2>&1
+  got="$(grep ' rc=1 ' "$T/eq-state/sync.log" 2>/dev/null | tail -n 1)"
+  eq "the logged no-store line is the binary's ($(printf '%q' "$d"))" "${got#* rc=1 }" "$want"
+done
 
 # ---- the hourly job of 0.6.0 after a Homebrew upgrade (plan 5.6, T14) ----
 # 0.6.0's job runs `/bin/bash <brew>/opt/fastsecrets/libexec/fastsecrets/fastsecrets-sync run`.
