@@ -660,6 +660,7 @@ key or keychain. `DESIGN.md` is the reader's contract. Releases are built by
 `.github/workflows/release.yml`; see `RELEASE-CHECKLIST.md`. The same workflow publishes the
 crate to crates.io with trusted publishing (a short-lived OIDC token from GitHub Actions; no
 long-lived crates.io token is stored anywhere).
+[[MEASURE: the first real crates.io publish from the workflow ; release]]
 
 ## License
 
