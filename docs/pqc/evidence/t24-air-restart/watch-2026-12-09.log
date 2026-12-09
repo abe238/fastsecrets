@@ -1,0 +1,616 @@
+14:37:11 air: 14:37:11 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:11 air: 14:37:11 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:11 air: boot 1795224466 console=<user>
+14:37:21 air: 14:37:21 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:21 air: 14:37:21 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:21 air: boot 1795224466 console=<user>
+14:37:31 air: 14:37:31 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:31 air: 14:37:31 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:31 air: boot 1795224466 console=<user>
+14:37:42 air: 14:37:42 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:42 air: 14:37:42 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:42 air: boot 1795224466 console=<user>
+14:37:52 air: 14:37:52 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:52 air: 14:37:52 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:52 air: boot 1795224466 console=<user>
+14:38:02 air: 14:38:02 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:02 air: 14:38:02 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:02 air: boot 1795224466 console=<user>
+14:38:13 air: 14:38:13 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:13 air: 14:38:13 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:13 air: boot 1795224466 console=<user>
+14:38:23 air: 14:38:23 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:23 air: 14:38:23 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:23 air: boot 1795224466 console=<user>
+14:38:33 air: 14:38:33 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:33 air: 14:38:33 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:33 air: boot 1795224466 console=<user>
+14:38:44 air: 14:38:43 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:44 air: 14:38:44 ssh on rc=0 ok=yes ms=22 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:44 air: boot 1795224466 console=<user>
+14:38:54 air: 14:38:54 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:54 air: 14:38:54 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:38:54 air: boot 1795224466 console=<user>
+14:39:04 air: 14:39:04 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:04 air: 14:39:04 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:04 air: boot 1795224466 console=<user>
+14:39:14 air: 14:39:14 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:14 air: 14:39:14 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:14 air: boot 1795224466 console=<user>
+14:39:25 air: 14:39:24 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:25 air: 14:39:25 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:25 air: boot 1795224466 console=<user>
+14:39:35 air: 14:39:35 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:35 air: 14:39:35 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:35 air: boot 1795224466 console=<user>
+14:39:45 air: 14:39:45 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:45 air: 14:39:45 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:45 air: boot 1795224466 console=<user>
+14:39:55 air: 14:39:55 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:55 air: 14:39:55 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:39:55 air: boot 1795224466 console=<user>
+14:40:06 air: 14:40:06 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:06 air: 14:40:06 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:06 air: boot 1795224466 console=<user>
+14:40:16 air: 14:40:16 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:16 air: 14:40:16 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:16 air: boot 1795224466 console=<user>
+14:40:26 air: 14:40:26 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:26 air: 14:40:26 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:26 air: boot 1795224466 console=<user>
+14:40:37 air: 14:40:36 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:37 air: 14:40:37 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:37 air: boot 1795224466 console=<user>
+14:40:47 air: 14:40:47 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:47 air: 14:40:47 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:47 air: boot 1795224466 console=<user>
+14:40:57 air: 14:40:57 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:57 air: 14:40:57 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:40:57 air: boot 1795224466 console=<user>
+14:41:07 air: 14:41:07 ssh off rc=0 ok=yes ms=36 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:07 air: 14:41:07 ssh on rc=0 ok=yes ms=23 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:07 air: boot 1795224466 console=<user>
+14:41:18 air: 14:41:18 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:18 air: 14:41:18 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:18 air: boot 1795224466 console=<user>
+14:41:28 air: 14:41:28 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:28 air: 14:41:28 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:28 air: boot 1795224466 console=<user>
+14:41:38 air: 14:41:38 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:38 air: 14:41:38 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:38 air: boot 1795224466 console=<user>
+14:41:48 air: 14:41:48 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:48 air: 14:41:48 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:48 air: boot 1795224466 console=<user>
+14:41:59 air: 14:41:59 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:59 air: 14:41:59 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:41:59 air: boot 1795224466 console=<user>
+14:42:09 air: 14:42:09 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:09 air: 14:42:09 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:09 air: boot 1795224466 console=<user>
+14:42:19 air: 14:42:19 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:19 air: 14:42:19 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:19 air: boot 1795224466 console=<user>
+14:42:30 air: 14:42:30 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:30 air: 14:42:30 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:30 air: boot 1795224466 console=<user>
+14:42:40 air: 14:42:40 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:40 air: 14:42:40 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:40 air: boot 1795224466 console=<user>
+14:42:50 air: 14:42:50 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:50 air: 14:42:50 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:42:50 air: boot 1795224466 console=<user>
+14:43:01 air: 14:43:00 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:01 air: 14:43:01 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:01 air: boot 1795224466 console=<user>
+14:43:11 air: 14:43:11 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:11 air: 14:43:11 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:11 air: boot 1795224466 console=<user>
+14:43:21 air: 14:43:21 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:21 air: 14:43:21 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:21 air: boot 1795224466 console=<user>
+14:43:31 air: 14:43:31 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:31 air: 14:43:31 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:31 air: boot 1795224466 console=<user>
+14:43:42 air: 14:43:42 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:42 air: 14:43:42 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:42 air: boot 1795224466 console=<user>
+14:43:52 air: 14:43:52 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:52 air: 14:43:52 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:43:52 air: boot 1795224466 console=<user>
+14:44:02 air: 14:44:02 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:02 air: 14:44:02 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:02 air: boot 1795224466 console=<user>
+14:44:12 air: 14:44:12 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:12 air: 14:44:12 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:12 air: boot 1795224466 console=<user>
+14:44:23 air: 14:44:23 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:23 air: 14:44:23 ssh on rc=0 ok=yes ms=21 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:23 air: boot 1795224466 console=<user>
+14:44:33 air: 14:44:33 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:33 air: 14:44:33 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:33 air: boot 1795224466 console=<user>
+14:44:43 air: 14:44:43 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:43 air: 14:44:43 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:43 air: boot 1795224466 console=<user>
+14:44:54 air: 14:44:54 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:54 air: 14:44:54 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:44:54 air: boot 1795224466 console=<user>
+14:45:04 air: 14:45:04 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:04 air: 14:45:04 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:04 air: boot 1795224466 console=<user>
+14:45:14 air: 14:45:14 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:14 air: 14:45:14 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:14 air: boot 1795224466 console=<user>
+14:45:25 air: 14:45:24 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:25 air: 14:45:24 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:25 air: boot 1795224466 console=<user>
+14:45:35 air: 14:45:35 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:35 air: 14:45:35 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:35 air: boot 1795224466 console=<user>
+14:45:45 air: 14:45:45 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:45 air: 14:45:45 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:45 air: boot 1795224466 console=<user>
+14:45:55 air: 14:45:55 ssh off rc=0 ok=yes ms=31 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:55 air: 14:45:55 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:45:55 air: boot 1795224466 console=<user>
+14:46:06 air: 14:46:06 ssh off rc=0 ok=yes ms=31 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:06 air: 14:46:06 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:06 air: boot 1795224466 console=<user>
+14:46:16 air: 14:46:16 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:16 air: 14:46:16 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:16 air: boot 1795224466 console=<user>
+14:46:26 air: 14:46:26 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:26 air: 14:46:26 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:26 air: boot 1795224466 console=<user>
+14:46:36 air: 14:46:36 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:36 air: 14:46:36 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:36 air: boot 1795224466 console=<user>
+14:46:47 air: 14:46:47 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:47 air: 14:46:47 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:47 air: boot 1795224466 console=<user>
+14:46:57 air: 14:46:57 ssh off rc=0 ok=yes ms=29 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:57 air: 14:46:57 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:46:57 air: boot 1795224466 console=<user>
+14:47:07 air: 14:47:07 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:07 air: 14:47:07 ssh on rc=0 ok=yes ms=22 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:07 air: boot 1795224466 console=<user>
+14:47:18 air: 14:47:17 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:18 air: 14:47:18 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:18 air: boot 1795224466 console=<user>
+14:47:28 air: 14:47:28 ssh off rc=0 ok=yes ms=37 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:28 air: 14:47:28 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:28 air: boot 1795224466 console=<user>
+14:47:38 air: 14:47:38 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:38 air: 14:47:38 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:38 air: boot 1795224466 console=<user>
+14:47:48 air: 14:47:48 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:48 air: 14:47:48 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:48 air: boot 1795224466 console=<user>
+14:47:59 air: 14:47:59 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:59 air: 14:47:59 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:47:59 air: boot 1795224466 console=<user>
+14:48:09 air: 14:48:09 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:09 air: 14:48:09 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:09 air: boot 1795224466 console=<user>
+14:48:19 air: 14:48:19 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:19 air: 14:48:19 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:19 air: boot 1795224466 console=<user>
+14:48:30 air: 14:48:29 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:30 air: 14:48:29 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:30 air: boot 1795224466 console=<user>
+14:48:40 air: 14:48:40 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:40 air: 14:48:40 ssh on rc=0 ok=yes ms=21 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:40 air: boot 1795224466 console=<user>
+14:48:50 air: 14:48:50 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:50 air: 14:48:50 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:48:50 air: boot 1795224466 console=<user>
+14:49:00 air: 14:49:00 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:00 air: 14:49:00 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:00 air: boot 1795224466 console=<user>
+14:49:11 air: 14:49:11 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:11 air: 14:49:11 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:11 air: boot 1795224466 console=<user>
+14:49:21 air: 14:49:21 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:21 air: 14:49:21 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:21 air: boot 1795224466 console=<user>
+14:49:31 air: 14:49:31 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:31 air: 14:49:31 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:31 air: boot 1795224466 console=<user>
+14:49:41 air: 14:49:41 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:41 air: 14:49:41 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:41 air: boot 1795224466 console=<user>
+14:49:52 air: 14:49:52 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:52 air: 14:49:52 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:49:52 air: boot 1795224466 console=<user>
+14:50:02 air: 14:50:02 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:02 air: 14:50:02 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:02 air: boot 1795224466 console=<user>
+14:50:12 air: 14:50:12 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:12 air: 14:50:12 ssh on rc=0 ok=yes ms=23 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:12 air: boot 1795224466 console=<user>
+14:50:23 air: 14:50:23 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:23 air: 14:50:23 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:23 air: boot 1795224466 console=<user>
+14:50:33 air: 14:50:33 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:33 air: 14:50:33 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:33 air: boot 1795224466 console=<user>
+14:50:43 air: 14:50:43 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:43 air: 14:50:43 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:43 air: boot 1795224466 console=<user>
+14:50:53 air: 14:50:53 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:53 air: 14:50:53 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:50:53 air: boot 1795224466 console=<user>
+14:51:04 air: 14:51:04 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:04 air: 14:51:04 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:04 air: boot 1795224466 console=<user>
+14:51:14 air: 14:51:14 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:14 air: 14:51:14 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:14 air: boot 1795224466 console=<user>
+14:51:24 air: 14:51:24 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:24 air: 14:51:24 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:24 air: boot 1795224466 console=<user>
+14:51:35 air: 14:51:34 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:35 air: 14:51:35 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:35 air: boot 1795224466 console=<user>
+14:51:45 air: 14:51:45 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:45 air: 14:51:45 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:45 air: boot 1795224466 console=<user>
+14:51:55 air: 14:51:55 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:55 air: 14:51:55 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:51:55 air: boot 1795224466 console=<user>
+14:52:05 air: 14:52:05 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:05 air: 14:52:05 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:05 air: boot 1795224466 console=<user>
+14:52:16 air: 14:52:16 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:16 air: 14:52:16 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:16 air: boot 1795224466 console=<user>
+14:52:26 air: 14:52:26 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:26 air: 14:52:26 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:26 air: boot 1795224466 console=<user>
+14:52:36 air: 14:52:36 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:36 air: 14:52:36 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:36 air: boot 1795224466 console=<user>
+14:52:46 air: 14:52:46 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:46 air: 14:52:46 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:46 air: boot 1795224466 console=<user>
+14:52:57 air: 14:52:57 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:57 air: 14:52:57 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:52:57 air: boot 1795224466 console=<user>
+14:53:07 air: 14:53:07 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:07 air: 14:53:07 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:07 air: boot 1795224466 console=<user>
+14:53:17 air: 14:53:17 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:17 air: 14:53:17 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:17 air: boot 1795224466 console=<user>
+14:53:28 air: 14:53:27 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:28 air: 14:53:28 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:28 air: boot 1795224466 console=<user>
+14:53:38 air: 14:53:38 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:38 air: 14:53:38 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:38 air: boot 1795224466 console=<user>
+14:53:48 air: 14:53:48 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:48 air: 14:53:48 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:48 air: boot 1795224466 console=<user>
+14:53:58 air: 14:53:58 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:58 air: 14:53:58 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:53:58 air: boot 1795224466 console=<user>
+14:54:09 air: 14:54:09 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:09 air: 14:54:09 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:09 air: boot 1795224466 console=<user>
+14:54:19 air: 14:54:19 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:19 air: 14:54:19 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:19 air: boot 1795224466 console=<user>
+14:54:29 air: 14:54:29 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:29 air: 14:54:29 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:29 air: boot 1795224466 console=<user>
+14:54:39 air: 14:54:39 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:39 air: 14:54:39 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:39 air: boot 1795224466 console=<user>
+14:54:50 air: 14:54:50 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:50 air: 14:54:50 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:54:50 air: boot 1795224466 console=<user>
+14:55:00 air: 14:55:00 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:00 air: 14:55:00 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:00 air: boot 1795224466 console=<user>
+14:55:10 air: 14:55:10 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:10 air: 14:55:10 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:10 air: boot 1795224466 console=<user>
+14:55:21 air: 14:55:21 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:21 air: 14:55:21 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:21 air: boot 1795224466 console=<user>
+14:55:31 air: 14:55:31 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:31 air: 14:55:31 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:31 air: boot 1795224466 console=<user>
+14:55:41 air: 14:55:41 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:41 air: 14:55:41 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:41 air: boot 1795224466 console=<user>
+14:55:51 air: 14:55:51 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:51 air: 14:55:51 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:55:51 air: boot 1795224466 console=<user>
+14:56:02 air: 14:56:02 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:02 air: 14:56:02 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:02 air: boot 1795224466 console=<user>
+14:56:12 air: 14:56:12 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:12 air: 14:56:12 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:12 air: boot 1795224466 console=<user>
+14:56:22 air: 14:56:22 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:22 air: 14:56:22 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:22 air: boot 1795224466 console=<user>
+14:56:33 air: 14:56:32 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:33 air: 14:56:32 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:33 air: boot 1795224466 console=<user>
+14:56:43 air: 14:56:43 ssh off rc=0 ok=yes ms=28 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:43 air: 14:56:43 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:43 air: boot 1795224466 console=<user>
+14:56:53 air: 14:56:53 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:53 air: 14:56:53 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:56:53 air: boot 1795224466 console=<user>
+14:57:03 air: 14:57:03 ssh off rc=0 ok=yes ms=27 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:03 air: 14:57:03 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:03 air: boot 1795224466 console=<user>
+14:57:14 air: 14:57:14 ssh off rc=0 ok=yes ms=30 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:14 air: 14:57:14 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:14 air: boot 1795224466 console=<user>
+14:57:24 air: 14:57:24 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:24 air: 14:57:24 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:24 air: boot 1795224466 console=<user>
+14:57:34 air: 14:57:34 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:34 air: 14:57:34 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:34 air: boot 1795224466 console=<user>
+14:57:45 air: 14:57:45 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:45 air: 14:57:45 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:45 air: boot 1795224466 console=<user>
+14:57:55 air: 14:57:55 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:55 air: 14:57:55 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:57:55 air: boot 1795224466 console=<user>
+14:58:05 air: 14:58:05 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:05 air: 14:58:05 ssh on rc=0 ok=yes ms=18 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:05 air: boot 1795224466 console=<user>
+14:58:15 air: 14:58:15 ssh off rc=0 ok=yes ms=45 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:15 air: 14:58:15 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:15 air: boot 1795224466 console=<user>
+14:58:26 air: 14:58:26 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:26 air: 14:58:26 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:26 air: boot 1795224466 console=<user>
+14:58:36 air: 14:58:36 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:36 air: 14:58:36 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:36 air: boot 1795224466 console=<user>
+14:58:46 air: 14:58:46 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:46 air: 14:58:46 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:46 air: boot 1795224466 console=<user>
+14:58:57 air: 14:58:56 ssh off rc=0 ok=yes ms=30 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:57 air: 14:58:57 ssh on rc=0 ok=yes ms=21 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:58:57 air: boot 1795224466 console=<user>
+14:59:07 air: 14:59:07 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:07 air: 14:59:07 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:07 air: boot 1795224466 console=<user>
+14:59:17 air: 14:59:17 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:17 air: 14:59:17 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:17 air: boot 1795224466 console=<user>
+14:59:27 air: 14:59:27 ssh off rc=0 ok=yes ms=36 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:27 air: 14:59:27 ssh on rc=0 ok=yes ms=21 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:27 air: boot 1795224466 console=<user>
+14:59:38 air: 14:59:38 ssh off rc=0 ok=yes ms=31 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:38 air: 14:59:38 ssh on rc=0 ok=yes ms=18 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:38 air: boot 1795224466 console=<user>
+14:59:48 air: 14:59:48 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:48 air: 14:59:48 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:48 air: boot 1795224466 console=<user>
+14:59:58 air: 14:59:58 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:58 air: 14:59:58 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:59:58 air: boot 1795224466 console=<user>
+15:00:13 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:00:28 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:00:43 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:00:58 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:01:13 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:01:28 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:01:43 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:01:59 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:02:14 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:02:29 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:02:44 ssh rc=255: ssh: connect to host <air address> port 22: Operation timed out
+15:02:58 air: 15:02:58 ssh off rc=0 ok=yes ms=61 served=no per-read-start=yes locked=no cf=no helpers=[] stray=[] caller=zsh err=[]
+15:02:58 air: 15:02:58 ssh on rc=0 ok=yes ms=47 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:02:58 air: boot 1796828419 console=<user>
+15:03:09 air: 15:03:08 ssh off rc=0 ok=yes ms=36 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:09 air: 15:03:09 ssh on rc=0 ok=yes ms=33 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:09 air: boot 1796828419 console=<user>
+15:03:19 air: 15:03:19 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:19 air: 15:03:19 ssh on rc=0 ok=yes ms=23 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:19 air: boot 1796828419 console=<user>
+15:03:29 air: 15:03:29 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:29 air: 15:03:29 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:29 air: boot 1796828419 console=<user>
+15:03:39 air: 15:03:39 ssh off rc=0 ok=yes ms=35 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:39 air: 15:03:39 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:39 air: boot 1796828419 console=<user>
+15:03:50 air: 15:03:50 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:50 air: 15:03:50 ssh on rc=0 ok=yes ms=21 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:03:50 air: boot 1796828419 console=<user>
+15:04:00 air: 15:04:00 ssh off rc=0 ok=yes ms=31 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:00 air: 15:04:00 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:00 air: boot 1796828419 console=<user>
+15:04:10 air: 15:04:10 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:10 air: 15:04:10 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:10 air: boot 1796828419 console=<user>
+15:04:21 air: 15:04:20 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:21 air: 15:04:21 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:21 air: boot 1796828419 console=<user>
+15:04:31 air: 15:04:31 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:31 air: 15:04:31 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:31 air: boot 1796828419 console=<user>
+15:04:41 air: 15:04:41 ssh off rc=0 ok=yes ms=26 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:41 air: 15:04:41 ssh on rc=0 ok=yes ms=18 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:41 air: boot 1796828419 console=<user>
+15:04:51 air: 15:04:51 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:51 air: 15:04:51 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:04:51 air: boot 1796828419 console=<user>
+15:05:02 air: 15:05:02 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:02 air: 15:05:02 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:02 air: boot 1796828419 console=<user>
+15:05:12 air: 15:05:12 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:12 air: 15:05:12 ssh on rc=0 ok=yes ms=18 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:12 air: boot 1796828419 console=<user>
+15:05:22 air: 15:05:22 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:22 air: 15:05:22 ssh on rc=0 ok=yes ms=18 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:22 air: boot 1796828419 console=<user>
+15:05:32 air: 15:05:32 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:32 air: 15:05:32 ssh on rc=0 ok=yes ms=18 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:32 air: boot 1796828419 console=<user>
+15:05:43 air: 15:05:43 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:43 air: 15:05:43 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:43 air: boot 1796828419 console=<user>
+15:05:53 air: 15:05:53 ssh off rc=0 ok=yes ms=26 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:53 air: 15:05:53 ssh on rc=0 ok=yes ms=18 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:05:53 air: boot 1796828419 console=<user>
+15:06:03 air: 15:06:03 ssh off rc=0 ok=yes ms=31 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:03 air: 15:06:03 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:03 air: boot 1796828419 console=<user>
+15:06:13 air: 15:06:13 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:13 air: 15:06:13 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:13 air: boot 1796828419 console=<user>
+15:06:24 air: 15:06:24 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:24 air: 15:06:24 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:24 air: boot 1796828419 console=<user>
+15:06:34 air: 15:06:34 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:34 air: 15:06:34 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:34 air: boot 1796828419 console=<user>
+15:06:44 air: 15:06:44 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:44 air: 15:06:44 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:44 air: boot 1796828419 console=<user>
+15:06:55 air: 15:06:54 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:55 air: 15:06:55 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:06:55 air: boot 1796828419 console=<user>
+15:07:05 air: 15:07:05 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:05 air: 15:07:05 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:05 air: boot 1796828419 console=<user>
+15:07:15 air: 15:07:15 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:15 air: 15:07:15 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:15 air: boot 1796828419 console=<user>
+15:07:25 air: 15:07:25 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:25 air: 15:07:25 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:25 air: boot 1796828419 console=<user>
+15:07:36 air: 15:07:36 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:36 air: 15:07:36 ssh on rc=0 ok=yes ms=25 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:36 air: boot 1796828419 console=<user>
+15:07:46 air: 15:07:46 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:46 air: 15:07:46 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:46 air: boot 1796828419 console=<user>
+15:07:56 air: 15:07:56 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:56 air: 15:07:56 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:07:56 air: boot 1796828419 console=<user>
+15:08:07 air: 15:08:06 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:07 air: 15:08:07 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:07 air: boot 1796828419 console=<user>
+15:08:17 air: 15:08:17 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:17 air: 15:08:17 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:17 air: boot 1796828419 console=<user>
+15:08:27 air: 15:08:27 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:27 air: 15:08:27 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:27 air: boot 1796828419 console=<user>
+15:08:37 air: 15:08:37 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:37 air: 15:08:37 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:37 air: boot 1796828419 console=<user>
+15:08:48 air: 15:08:48 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:48 air: 15:08:48 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:48 air: boot 1796828419 console=<user>
+15:08:58 air: 15:08:58 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:58 air: 15:08:58 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:08:58 air: boot 1796828419 console=<user>
+15:09:08 air: 15:09:08 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:08 air: 15:09:08 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:08 air: boot 1796828419 console=<user>
+15:09:19 air: 15:09:19 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:19 air: 15:09:19 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:19 air: boot 1796828419 console=<user>
+15:09:29 air: 15:09:29 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:29 air: 15:09:29 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:29 air: boot 1796828419 console=<user>
+15:09:39 air: 15:09:39 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:39 air: 15:09:39 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:39 air: boot 1796828419 console=<user>
+15:09:50 air: 15:09:49 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:50 air: 15:09:49 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:09:50 air: boot 1796828419 console=<user>
+15:10:00 air: 15:10:00 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:00 air: 15:10:00 ssh on rc=0 ok=yes ms=21 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:00 air: boot 1796828419 console=<user>
+15:10:10 air: 15:10:10 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:10 air: 15:10:10 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:10 air: boot 1796828419 console=<user>
+15:10:20 air: 15:10:20 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:20 air: 15:10:20 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:20 air: boot 1796828419 console=<user>
+15:10:31 air: 15:10:31 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:31 air: 15:10:31 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:31 air: boot 1796828419 console=<user>
+15:10:41 air: 15:10:41 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:41 air: 15:10:41 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:41 air: boot 1796828419 console=<user>
+15:10:51 air: 15:10:51 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:51 air: 15:10:51 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:10:51 air: boot 1796828419 console=<user>
+15:11:01 air: 15:11:01 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:01 air: 15:11:01 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:01 air: boot 1796828419 console=<user>
+15:11:12 air: 15:11:12 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:12 air: 15:11:12 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:12 air: boot 1796828419 console=<user>
+15:11:22 air: 15:11:22 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:22 air: 15:11:22 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:22 air: boot 1796828419 console=<user>
+15:11:32 air: 15:11:32 ssh off rc=0 ok=yes ms=26 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:32 air: 15:11:32 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:32 air: boot 1796828419 console=<user>
+15:11:43 air: 15:11:43 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:43 air: 15:11:43 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:43 air: boot 1796828419 console=<user>
+15:11:53 air: 15:11:53 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:53 air: 15:11:53 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:11:53 air: boot 1796828419 console=<user>
+15:12:03 air: 15:12:03 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:03 air: 15:12:03 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:03 air: boot 1796828419 console=<user>
+15:12:13 air: 15:12:13 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:13 air: 15:12:13 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:13 air: boot 1796828419 console=<user>
+15:12:24 air: 15:12:24 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:24 air: 15:12:24 ssh on rc=0 ok=yes ms=18 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:24 air: boot 1796828419 console=<user>
+15:12:34 air: 15:12:34 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:34 air: 15:12:34 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:34 air: boot 1796828419 console=<user>
+15:12:44 air: 15:12:44 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:44 air: 15:12:44 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:44 air: boot 1796828419 console=<user>
+15:12:55 air: 15:12:54 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:55 air: 15:12:55 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:12:55 air: boot 1796828419 console=<user>
+15:13:05 air: 15:13:05 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:05 air: 15:13:05 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:05 air: boot 1796828419 console=<user>
+15:13:15 air: 15:13:15 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:15 air: 15:13:15 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:15 air: boot 1796828419 console=<user>
+15:13:25 air: 15:13:25 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:25 air: 15:13:25 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:25 air: boot 1796828419 console=<user>
+15:13:36 air: 15:13:36 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:36 air: 15:13:36 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:36 air: boot 1796828419 console=<user>
+15:13:46 air: 15:13:46 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:46 air: 15:13:46 ssh on rc=0 ok=yes ms=20 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:46 air: boot 1796828419 console=<user>
+15:13:56 air: 15:13:56 ssh off rc=0 ok=yes ms=32 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:56 air: 15:13:56 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:13:56 air: boot 1796828419 console=<user>
+15:14:06 air: 15:14:06 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:14:06 air: 15:14:06 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:14:06 air: boot 1796828419 console=<user>
+15:14:17 air: 15:14:17 ssh off rc=0 ok=yes ms=33 served=no per-read-start=yes locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:14:17 air: 15:14:17 ssh on rc=0 ok=yes ms=19 served=yes per-read-start=no locked=no cf=no helpers=[8243] stray=[] caller=zsh err=[]
+15:14:17 air: boot 1796828419 console=<user>
+15:14:27 stop file seen
+15:14:27 watch ended

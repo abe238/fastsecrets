@@ -1,0 +1,15 @@
+14:36:50 copied; ondemand build, cfd475f6bf7cb82b5d4a86042d37c387dff7c5fd (clean); none (--no-default-features)
+chip keys made: 1
+prefix ready
+14:36:51 chip key made on the Air (throwaway #10)
+14:36:51 ssh off rc=1 ok=no ms=144 served=no per-read-start=no locked=no cf=no helpers=[] stray=[] caller=zsh err=[fastsecrets: ~/fs-t24-air/run/home/.fastsecrets/store has no format file, so fastsecrets 1.0 does not read it (a new store: run fastsecrets init; a cloned store: restore format with git) ]
+14:36:51 ssh on rc=1 ok=no ms=8 served=no per-read-start=no locked=no cf=no helpers=[] stray=[] caller=zsh err=[fastsecrets: ~/fs-t24-air/run/home/.fastsecrets/store has no format file, so fastsecrets 1.0 does not read it (a new store: run fastsecrets init; a cloned store: restore format with git) ]
+14:36:51 ssh on rc=1 ok=no ms=8 served=no per-read-start=no locked=no cf=no helpers=[] stray=[] caller=zsh err=[fastsecrets: ~/fs-t24-air/run/home/.fastsecrets/store has no format file, so fastsecrets 1.0 does not read it (a new store: run fastsecrets init; a cloned store: restore format with git) ]
+boot 386779
+14:36:51 setup done
+14:37:05 ssh off rc=0 ok=yes ms=34 served=no per-read-start=yes locked=no cf=no helpers=[] stray=[] caller=zsh err=[]
+14:37:05 ssh on rc=0 ok=yes ms=26 served=no per-read-start=yes locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+14:37:05 ssh on rc=0 ok=yes ms=21 served=yes per-read-start=no locked=no cf=no helpers=[83364] stray=[] caller=zsh err=[]
+boot 1795224466 console=<user>
+15:14:41 cleanup: folder and key file removed
+15:14:41 cleanup: no helper running

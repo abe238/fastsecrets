@@ -294,8 +294,11 @@ build: every read was right before sleep, during dark wakes, after the wake with
 locked, and after login, with the helper on and off
 ([evidence](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t24-at-mac/)).
 That build predates the helper default: its "on" reads used the old opt-in marker.
-Not tested yet: a read after a restart, before login.
-[[MEASURE: the T24 restart case ; plan T24, release candidate gate]]
+A restart was tested on a MacBook Air with FileVault on, with the on-demand build and the
+helper on by default: before login nothing on the Mac runs (FileVault keeps the disk locked,
+so no SSH and no job), and the first read after login is right and starts the helper again
+([evidence](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t24-air-restart/)).
+Not tested: a read before the first login on a Mac with FileVault off.
 
 Stores are standard age files. Tested with stock age: key files with age 1.3.2 and 1.4.0;
 chip keys with age 1.4.0 and age-plugin-se 0.3.0.
