@@ -1,13 +1,16 @@
 # Release checklist
 
-Nothing here is done yet. The repository is local and private until every box is checked.
+The repository is public, with releases 0.4.0 to 0.6.0 (tags `v0.4.0`, `v0.4.1`, `v0.5.0`
+and `v0.6.0`). The next release is 1.0.0, after its candidate `1.0.0-rc.1`. A box is
+checked only when it is done for the release at hand.
 
 ## Decisions made (owner)
 
 - The repository is public, at `github.com/abe238/fastsecrets`, with a fresh history.
 - License: Apache-2.0 only (`LICENSE-APACHE`; `NOTICE` keeps the third-party credits).
 - Default backend is `age`; the macOS keychain copy is opt-in with `FASTSECRETS_BACKEND=keychain`.
-- First public version: 0.4.0.
+- 1.0.0, the first post-quantum version, is a fresh start: no migration from 0.x, whose
+  users move forward on their own. Its candidate is named `1.0.0-rc.1`.
 - The Homebrew formula is pushed to the tap by the owner session, not by a token in this
   repository. The release workflow needs no secret and attaches `fastsecrets.rb` to the release.
 
@@ -37,12 +40,6 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] **Workflow actions** are pinned by full commit SHA (`actions/checkout`,
       `upload-artifact`, `download-artifact`, `dtolnay/rust-toolchain`) in both workflows,
       with the tag as a trailing comment. Recheck the SHAs against GitHub before the tag.
-- [ ] **Never run yet**: `init` and `key new` with a Secure Enclave key (only CI's `chip`
-      job is set up to make one, with `key new` in `tests/chip_keynew_ci.rs`),
-      `recovery init --out` onto a removable FAT or exFAT volume (the tests write to a temp
-      folder only), the `keychain` backend's write path (`set`, `load`, sync), any Linux
-      runtime, and the Homebrew formula. `rust-version = "1.88"` in `Cargo.toml` was never
-      built with 1.88.
 
 ## Distribution channels (once)
 
@@ -52,7 +49,26 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] **Homebrew tap**: create `github.com/abe238/homebrew-tap` with a `Formula/` folder;
       after the release, the owner session pushes the attached `fastsecrets.rb` to it. No
       token secret is needed (without the optional `HOMEBREW_TAP_TOKEN`, the `tap` job skips the push).
-- [ ] First public release is 0.4.0 (decided); confirm `Cargo.toml` and `libexec/fastsecrets/VERSION` say so.
+
+## Before 1.0.0 (once)
+
+- [ ] The version is bumped last, after the T16 rerun (next section): `1.0.0-rc.1` for the
+      candidate, then `1.0.0`, in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit
+      test checks that they agree).
+- [ ] **Not run yet**, as far as this file records (update each item when it runs): `init`
+      and `key new` with a Secure Enclave key outside CI (CI's `chip` job makes one, with
+      `key new` in `tests/chip_keynew_ci.rs`), `recovery init --out` onto a removable FAT or
+      exFAT volume (the tests write to a temp folder only), the `keychain` backend's write
+      path (`set`, `load`, sync), Linux use beyond the automated tests, and an install of
+      the formula from the tap with the chip helper (the Homebrew box under "Every
+      release"). `rust-version = "1.88"` in `Cargo.toml` was never built with 1.88.
+- [ ] **A real `brew upgrade` from 0.6.0 with its hourly job** (not run yet; it cannot run
+      before 1.0.0's formula is in the tap): on a Mac with 0.6.0 installed from the tap and
+      the hourly job that 0.6.0's `fastsecrets sync install` made, run
+      `brew upgrade abe238/tap/fastsecrets`. Then the job's next hourly run must work (the
+      stand-in at the old script's path hands over to the binary; without it the job fails
+      with exit 127 every hour), `fastsecrets sync status` names a 0.x job, and
+      `fastsecrets sync install` replaces it with the 1.0.0 job.
 
 ## Chip-read timing against 0.6.0 (plan T16), before the post-quantum release candidate
 
@@ -71,8 +87,9 @@ Nothing here is done yet. The repository is local and private until every box is
       than 0.6.0's, back to back. A row that is busy, has more than 1% failed reads, has
       too few successful reads or is not served gives no verdict, and so does a run whose
       results.txt says "run: NOT VALID": run again (2 more Secure Enclave keys, so the
-      owner's say-so again). Keep `results.txt` and `raw.csv`. The harness ran with test
-      keys only so far; real mode has not run yet.
+      owner's say-so again). Keep `results.txt` and `raw.csv`. Real mode ran on 2026-12-08,
+      and the gate failed there. The rerun after W6, which the version bump waits for, has
+      not run yet.
 
 ## Every release
 
@@ -134,7 +151,7 @@ Nothing here is done yet. The repository is local and private until every box is
       only with a remote on the same disk. On a throwaway store, run it once with a remote
       over SSH and once over HTTPS (not run yet).
 - [ ] `recovery init --out` onto a removable FAT or exFAT volume (not run yet; also in the
-      "Never run yet" box above).
+      "Not run yet" box under "Before 1.0.0").
 - [ ] gitleaks on tree and history, as above.
 - [ ] **crates.io trusted publisher** in place for this repository and `release.yml` (it
       published 0.6.0 on 2026-12-06, the run of tag `v0.6.0`). Since the `preflight` job
@@ -225,10 +242,13 @@ Nothing here is done yet. The repository is local and private until every box is
 - [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
       machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
       fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.
-- [ ] After `brew install abe238/tap/fastsecrets` on a Mac: `codesign -v` on the installed
-      helper (`$(brew --prefix)/opt/fastsecrets/libexec/fastsecrets/X.Y.Z/_fastsecrets-chip`)
-      and `fastsecrets _chip` (`yes` on Apple silicon with macOS 26 or later). Whether
-      Homebrew leaves the helper's ad hoc signature valid has never been checked.
+- [ ] **Homebrew keeps the helper's signature**, once the release's formula is in the tap
+      (it cannot be checked before): on a Mac, `brew install abe238/tap/fastsecrets` (or
+      `brew upgrade` over an earlier version), then
+      `codesign --verify "$(brew --prefix)/opt/fastsecrets/libexec/fastsecrets/X.Y.Z/_fastsecrets-chip"`
+      must exit 0 and print nothing, and `fastsecrets _chip` must answer (`yes` on Apple
+      silicon with macOS 26 or later). Whether Homebrew leaves the helper's ad hoc signature
+      valid has never been checked.
 - [ ] crates.io: the release workflow's `crates-io` job publishes through trusted
       publishing (no token) and skips a version that is already there (`dry-run` skips its
       dry run, and `preflight` its token check, for such a version too). Check that the
