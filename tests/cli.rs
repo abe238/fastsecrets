@@ -826,6 +826,14 @@ It adds no protection. Anything running as you can already ask the chip to decry
 Turn it off: fastsecrets chip-helper off
 ";
 const AGENT_REFUSAL: &str = "refused in an AI agent's shell; the owner runs it in their own Terminal\n";
+/// `status`'s first line with a chip key.
+const STATUS_ON: &str = "Fast chip reads are on (the default).";
+const STATUS_OFF: &str = "Fast chip reads are off (turned off with fastsecrets chip-helper off).";
+/// The end of `status`'s line for something at the off marker's path that `off` did not make.
+#[cfg(target_os = "macos")]
+const FIX: &str = "run fastsecrets chip-helper on, or remove it yourself if that fails.";
+#[cfg(target_os = "macos")]
+const AS_OFF: &str = ", so fast chip reads behave as off.";
 
 /// A chip key file with made-up blobs around the committed vector's recipient (test values
 /// that protect nothing). `keyfile::parse` takes it on a Mac; no helper is asked about it.
@@ -894,37 +902,86 @@ fn chip_helper_usage() {
     assert!(!s.state().exists(), "the state folder was made");
 }
 
-/// `off` with nothing there and `status` with the option off: exit 0, their lines, nothing
-/// on standard error, and nothing made: no state folder when there was none, nothing in
-/// one that is there.
+/// With no chip key (the sandbox's file key; off a Mac, every key), `status` says fast chip
+/// reads do not apply here, shows neither the on nor the off text, and makes nothing. `off`
+/// makes the state folder (0700) and the off marker, a regular file of mode 600, and
+/// nothing else, on every system and with any key; off twice is fine.
 #[test]
-fn chip_helper_off_and_status_make_nothing() {
-    let s = Sandbox::new("ch-nothing");
-    for round in ["no state folder", "an empty state folder"] {
-        let o = chip_helper(&s, &["off"], None, &[]);
-        assert_eq!((code(&o), text(&o.stdout).as_str(), text(&o.stderr).as_str()), (0, OFF_LINE, ""), "{round}: off");
+fn chip_helper_off_makes_the_marker_and_status_makes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Sandbox::new("ch-off");
+    let marker = s.state().join("chip-helper.off");
+    #[cfg(target_os = "macos")]
+    let why = format!("the key at {} is a file key, not a chip key", s.key().display());
+    #[cfg(not(target_os = "macos"))]
+    let why = "fast chip reads need a Mac".to_string();
+    for round in ["no state folder", "the off marker"] {
         let o = chip_helper(&s, &["status"], None, &[]);
         assert_eq!(code(&o), 0, "{round}: {}", text(&o.stderr));
-        assert!(o.stderr.is_empty());
+        assert!(o.stderr.is_empty(), "{round}");
         let out = text(&o.stdout);
         let lines: Vec<&str> = out.lines().collect();
-        assert_eq!(lines[0], "Fast chip reads are off.", "{round}: {out}");
-        assert_eq!(lines[lines.len() - 2..], OFF_TEXT, "{round}: {out}");
+        assert_eq!(lines[0], format!("Fast chip reads do not apply here ({why})."), "{round}: {out}");
+        let on_or_off = out.contains(STATUS_ON) || out.contains(STATUS_OFF) || OFF_TEXT.iter().any(|t| out.contains(t)) || out.contains("Turn it off");
+        assert!(!on_or_off, "{round}: the on or the off text: {out}");
+        // Then only a folder line a long temp path adds, and on a Mac that no helper runs.
         #[cfg(target_os = "macos")]
-        assert!(lines.contains(&"No helper is running."), "{round}: {out}");
-        println!("chip-helper status, {round}:\n{out}");
+        assert_eq!(lines[1..].iter().filter(|l| !l.ends_with(AS_OFF)).collect::<Vec<_>>(), [&"No helper is running."], "{round}: {out}");
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(lines.len(), 1, "{round}: {out}");
+        println!("chip-helper status, a file key, {round}:\n{out}");
         if round == "no state folder" {
-            assert!(!s.state().exists(), "off or status made the state folder");
-            std::fs::create_dir(s.state()).unwrap();
+            assert!(!s.state().exists(), "status made the state folder");
         } else {
-            assert_eq!(std::fs::read_dir(s.state()).unwrap().count(), 0, "off or status made something");
+            assert_eq!(std::fs::read_dir(s.state()).unwrap().count(), 1, "status made something");
+        }
+        for again in ["", " again"] {
+            let o = chip_helper(&s, &["off"], None, &[]);
+            assert_eq!((code(&o), text(&o.stdout).as_str(), text(&o.stderr).as_str()), (0, OFF_LINE, ""), "{round}: off{again}");
+            let m = std::fs::symlink_metadata(&marker).unwrap();
+            assert!(m.file_type().is_file() && m.permissions().mode() & 0o777 == 0o600 && m.len() == 0, "{round}: off{again}: the marker");
+            assert_eq!(std::fs::metadata(s.state()).unwrap().permissions().mode() & 0o777, 0o700, "{round}: the state folder's mode");
+            assert_eq!(std::fs::read_dir(s.state()).unwrap().count(), 1, "{round}: off{again} made more than the marker");
         }
     }
 }
 
+/// `off` that cannot make the state folder (its parent is a file) or the marker (a state
+/// folder this user cannot write): exit 1, one line that names the path and says fast chip
+/// reads were not turned off, nothing on standard output, nothing changed.
+#[test]
+fn chip_helper_off_that_cannot_make_the_marker() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Sandbox::new("ch-offfail");
+    let file = s.root.join("a-file");
+    std::fs::write(&file, b"kept").unwrap();
+    let state = file.join("state");
+    let o = chip_helper(&s, &["off"], None, &[("FASTSECRETS_STATE_DIR", state.to_str().unwrap())]);
+    let e = text(&o.stderr);
+    assert_eq!((code(&o), o.stdout.len()), (1, 0), "{e}");
+    assert_eq!(e, format!("fastsecrets chip-helper off: cannot make the state folder {}; fast chip reads were not turned off\n", state.display()));
+    assert_eq!(std::fs::read(&file).unwrap(), b"kept", "off changed the file");
+    println!("chip-helper off, no state folder can be made: {e}");
+    // A state folder this user cannot write (skipped as root, who writes in any folder).
+    // SAFETY: plain syscall.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    std::fs::create_dir(s.state()).unwrap();
+    std::fs::set_permissions(s.state(), std::fs::Permissions::from_mode(0o500)).unwrap();
+    let o = chip_helper(&s, &["off"], None, &[]);
+    std::fs::set_permissions(s.state(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let e = text(&o.stderr);
+    assert_eq!((code(&o), o.stdout.len()), (1, 0), "{e}");
+    let marker = s.state().join("chip-helper.off");
+    assert_eq!(e, format!("fastsecrets chip-helper off: cannot make {}: permission denied; fast chip reads were not turned off\n", marker.display()));
+    assert_eq!(std::fs::read_dir(s.state()).unwrap().count(), 0, "off changed the state folder");
+    println!("chip-helper off, the marker cannot be made: {e}");
+}
+
 /// `on` with a file key, a missing key or a folder at the key path says there is no chip
 /// key here, on one line, and makes nothing. Off a Mac every key gets that line, a chip
-/// key's too.
+/// key's too. The refusal comes first: an off marker stays.
 #[test]
 fn chip_helper_on_with_no_chip_key_makes_nothing() {
     let s = Sandbox::new("ch-nochip");
@@ -957,108 +1014,183 @@ fn chip_helper_on_with_no_chip_key_makes_nothing() {
         assert!(text(&o.stderr).contains("there is no chip key here (fast chip reads need a Mac)"), "{}", text(&o.stderr));
         assert!(!s.state().exists());
     }
+    std::fs::create_dir(s.state()).unwrap();
+    std::fs::write(s.state().join("chip-helper.off"), b"").unwrap();
+    let o = chip_helper(&s, &["on"], None, &[]);
+    assert_eq!(code(&o), 1, "{}", text(&o.stderr));
+    assert!(s.state().join("chip-helper.off").is_file(), "on with no chip key removed the off marker");
 }
 
 /// In an AI agent's shell (each marker the bash side knows) `on` and `off` refuse with one
-/// line and change nothing; `status` answers.
+/// line and change nothing: `off` makes no state folder or marker, `on` removes no marker.
+/// `status` answers.
 #[test]
 fn chip_helper_in_an_agent_shell() {
     let s = Sandbox::new("ch-agent");
     let key = made_up_chip_key();
-    let marker = s.state().join("chip-helper.on");
+    let marker = s.state().join("chip-helper.off");
     for m in fastsecrets::audit::AGENT_MARKERS {
         let agent = [(*m, "1")];
-        let o = chip_helper(&s, &["on"], Some(&key), &agent);
-        assert_eq!((code(&o), text(&o.stderr)), (1, format!("fastsecrets chip-helper on: {AGENT_REFUSAL}")), "{m}");
-        assert!(o.stdout.is_empty() && !s.state().exists(), "{m}: on changed something");
+        for word in ["on", "off"] {
+            let o = chip_helper(&s, &[word], Some(&key), &agent);
+            assert_eq!((code(&o), text(&o.stderr)), (1, format!("fastsecrets chip-helper {word}: {AGENT_REFUSAL}")), "{m} {word}");
+            assert!(o.stdout.is_empty() && !s.state().exists(), "{m}: {word} changed something");
+        }
     }
     std::fs::create_dir(s.state()).unwrap();
     std::fs::write(&marker, b"").unwrap();
     for m in fastsecrets::audit::AGENT_MARKERS {
         let agent = [(*m, "1")];
-        let o = chip_helper(&s, &["off"], None, &agent);
-        assert_eq!((code(&o), text(&o.stderr)), (1, format!("fastsecrets chip-helper off: {AGENT_REFUSAL}")), "{m}");
-        assert!(o.stdout.is_empty() && marker.is_file(), "{m}: off changed something");
-        let o = chip_helper(&s, &["status"], None, &agent);
+        for word in ["on", "off"] {
+            let o = chip_helper(&s, &[word], Some(&key), &agent);
+            assert_eq!((code(&o), text(&o.stderr)), (1, format!("fastsecrets chip-helper {word}: {AGENT_REFUSAL}")), "{m} {word}");
+            assert!(o.stdout.is_empty() && marker.is_file(), "{m}: {word} changed something");
+        }
+        let o = chip_helper(&s, &["status"], Some(&key), &agent);
         assert_eq!(code(&o), 0, "{m}");
-        assert!(text(&o.stdout).starts_with("Fast chip reads are on.\n"), "{m}: {}", text(&o.stdout));
+        #[cfg(target_os = "macos")]
+        assert!(text(&o.stdout).starts_with(&format!("{STATUS_OFF}\n")), "{m}: {}", text(&o.stdout));
+        #[cfg(not(target_os = "macos"))]
+        assert!(text(&o.stdout).starts_with("Fast chip reads do not apply here (fast chip reads need a Mac).\n"), "{m}: {}", text(&o.stdout));
     }
     assert_eq!(std::fs::read_dir(s.state()).unwrap().count(), 1, "status made something");
 }
 
-/// A marker that is a link is not the marker: `status` says off, `on` refuses and leaves
-/// it, `off` removes the link and never what it points to.
+/// Anything at the off marker's path means off, a link included, and it is never followed:
+/// `off` takes it as made (exit 0, its line) and leaves it; with a chip key `status` says
+/// off, names the path and how to clear it, and `on` removes the link, never what it points
+/// to. Off a Mac `on` refuses before it looks and leaves the link.
 #[test]
 fn chip_helper_marker_that_is_a_link() {
     let s = Sandbox::new("ch-link");
     std::fs::create_dir(s.state()).unwrap();
     let target = s.root.join("elsewhere");
     std::fs::write(&target, b"kept").unwrap();
-    let marker = s.state().join("chip-helper.on");
-    std::os::unix::fs::symlink(&target, &marker).unwrap();
+    let nothing = s.root.join("nothing");
+    let marker = s.state().join("chip-helper.off");
+    let key = made_up_chip_key();
     let is_link = || std::fs::symlink_metadata(&marker).is_ok_and(|m| m.file_type().is_symlink());
-    let o = chip_helper(&s, &["status"], None, &[]);
-    assert!(text(&o.stdout).starts_with("Fast chip reads are off.\n"), "{}", text(&o.stdout));
-    let o = chip_helper(&s, &["on"], Some(&made_up_chip_key()), &[]);
-    let e = text(&o.stderr);
-    assert_eq!(code(&o), 1, "{e}");
-    assert!(o.stdout.is_empty() && e.lines().count() == 1, "{e}");
-    #[cfg(target_os = "macos")]
-    assert!(e.contains("is there and is not a regular file; it was left as it is, and nothing changes"), "{e}");
-    println!("chip-helper on, the marker a link: {e}");
-    assert!(is_link() && std::fs::read(&target).unwrap() == b"kept", "on changed the link or its target");
-    let o = chip_helper(&s, &["off"], None, &[]);
-    assert_eq!((code(&o), text(&o.stdout).as_str()), (0, OFF_LINE), "{}", text(&o.stderr));
-    assert!(std::fs::symlink_metadata(&marker).is_err(), "off left the link");
-    assert_eq!(std::fs::read(&target).unwrap(), b"kept", "off changed what the link points to");
+    for to in [&target, &nothing] {
+        std::os::unix::fs::symlink(to, &marker).unwrap();
+        let o = chip_helper(&s, &["off"], None, &[]);
+        assert_eq!((code(&o), text(&o.stdout).as_str()), (0, OFF_LINE), "{}", text(&o.stderr));
+        assert!(is_link() && std::fs::read(&target).unwrap() == b"kept" && !nothing.exists(), "off changed the link or made something through it");
+        let o = chip_helper(&s, &["status"], Some(&key), &[]);
+        let out = text(&o.stdout);
+        assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+        let o = chip_helper(&s, &["on"], Some(&key), &[]);
+        let e = text(&o.stderr);
+        #[cfg(target_os = "macos")]
+        {
+            let lines: Vec<&str> = out.lines().collect();
+            let odd = format!("{} is there and is not a regular file, so fast chip reads are off; {FIX}", marker.display());
+            assert_eq!(lines[..2], [STATUS_OFF, odd.as_str()], "{out}");
+            assert!(out.ends_with(&format!("{}\n{}\n", OFF_TEXT[0], OFF_TEXT[1])), "{out}");
+            println!("chip-helper status, the marker a link to {}:\n{out}", to.display());
+            assert_eq!(code(&o), 0, "{e}");
+            assert!(text(&o.stdout).starts_with(ON_TEXT), "{}", text(&o.stdout));
+            assert!(std::fs::symlink_metadata(&marker).is_err(), "on left the link");
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert!(out.starts_with("Fast chip reads do not apply here (fast chip reads need a Mac).\n"), "{out}");
+            assert_eq!(code(&o), 1, "{e}");
+            assert!(is_link(), "on removed the link off a Mac");
+            std::fs::remove_file(&marker).unwrap();
+        }
+        assert_eq!(std::fs::read(&target).unwrap(), b"kept", "on changed what the link points to");
+    }
 }
 
-/// With a chip key (made-up blobs: no helper is asked, none is started): `on` makes the
-/// state folder (0700) and the marker, a regular file of mode 600, prints the "on" text,
-/// then only folder lines, and makes no `run` folder; on twice is fine; `status` says on;
-/// `off` removes the marker. A folder at the marker's path: `on` refuses, `off` leaves it
-/// and says so, exit 0.
+/// With a chip key (made-up blobs: no helper is asked, none is started): `status` says on
+/// (the default), with the on text, and makes nothing; `on` with no marker changes nothing
+/// and prints the on text; `off` makes the marker and `status` then says off, with the off
+/// text; `on` removes the marker and prints the on text (on twice is fine). An empty folder
+/// at the marker's path: `status` says off and how to clear it, `off` leaves it, `on`
+/// removes it. A folder that is not empty: `on` refuses on one line and leaves it. A state
+/// folder this user cannot search: `status` says off and why, and `on` refuses.
 #[cfg(target_os = "macos")]
 #[test]
 fn chip_helper_on_status_off_with_a_chip_key() {
     use std::os::unix::fs::PermissionsExt;
     let s = Sandbox::new("ch-chipkey");
     let key = made_up_chip_key();
-    let marker = s.state().join("chip-helper.on");
-    for round in ["first", "again"] {
-        let o = chip_helper(&s, &["on"], Some(&key), &[]);
-        assert_eq!(code(&o), 0, "on {round}: {}", text(&o.stderr));
-        assert!(o.stderr.is_empty(), "on {round}");
+    let marker = s.state().join("chip-helper.off");
+    let on_rest = ON_TEXT.split_once('\n').unwrap().1;
+    // The folder lines a long temp path adds ("the socket path is longer..."), left out.
+    let plain = |out: &str| out.lines().filter(|l| !l.ends_with(AS_OFF)).map(|l| format!("{l}\n")).collect::<String>();
+    let status = || {
+        let o = chip_helper(&s, &["status"], Some(&key), &[]);
+        assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+        assert!(o.stderr.is_empty(), "status: {}", text(&o.stderr));
+        text(&o.stdout)
+    };
+    let on = || chip_helper(&s, &["on"], Some(&key), &[]);
+    let on_ok = |what: &str| {
+        let o = on();
+        assert_eq!(code(&o), 0, "on, {what}: {}", text(&o.stderr));
+        assert!(o.stderr.is_empty(), "on, {what}");
         let out = text(&o.stdout);
-        let rest = out.strip_prefix(ON_TEXT).unwrap_or_else(|| panic!("on {round}: not the on text: {out}"));
-        assert!(rest.lines().all(|l| l.ends_with(", so fast chip reads behave as off.")), "on {round}: {rest}");
-        println!("chip-helper on ({round}):\n{out}");
-        let m = std::fs::symlink_metadata(&marker).unwrap();
-        assert!(m.file_type().is_file() && m.permissions().mode() & 0o777 == 0o600 && m.len() == 0, "on {round}: the marker");
-        assert_eq!(std::fs::metadata(s.state()).unwrap().permissions().mode() & 0o777, 0o700);
-        assert!(!s.state().join("run").exists(), "on {round}: a run folder");
-    }
-    let o = chip_helper(&s, &["status"], None, &[]);
-    assert_eq!(code(&o), 0);
-    let out = text(&o.stdout);
-    assert!(out.starts_with("Fast chip reads are on.\n") && out.ends_with(ON_TEXT.split_once('\n').unwrap().1), "{out}");
-    assert!(out.lines().any(|l| l == "No helper is running."), "{out}");
-    println!("chip-helper status, on and no helper:\n{out}");
+        let rest = out.strip_prefix(ON_TEXT).unwrap_or_else(|| panic!("on, {what}: not the on text: {out}"));
+        assert!(rest.lines().all(|l| l.ends_with(AS_OFF)), "on, {what}: {rest}");
+        println!("chip-helper on, {what}:\n{out}");
+        assert!(std::fs::symlink_metadata(&marker).is_err(), "on, {what}: the marker is still there");
+    };
+
+    let out = status();
+    assert_eq!(plain(&out), format!("{STATUS_ON}\nNo helper is running.\n{on_rest}"), "{out}");
+    println!("chip-helper status, on (the default):\n{out}");
+    assert!(!s.state().exists(), "status made the state folder");
+    on_ok("no marker");
+    assert!(!s.state().exists(), "on made the state folder");
     let o = chip_helper(&s, &["off"], None, &[]);
     assert_eq!((code(&o), text(&o.stdout).as_str()), (0, OFF_LINE), "{}", text(&o.stderr));
-    assert!(std::fs::symlink_metadata(&marker).is_err(), "off left the marker");
-    assert_eq!(std::fs::read_dir(s.state()).unwrap().count(), 0, "something left in the state folder");
+    assert!(marker.is_file(), "off made no marker");
+    let out = status();
+    assert_eq!(plain(&out), format!("{STATUS_OFF}\nNo helper is running.\n{}\n{}\n", OFF_TEXT[0], OFF_TEXT[1]), "{out}");
+    println!("chip-helper status, off:\n{out}");
+    for round in ["the marker", "again"] {
+        on_ok(round);
+        assert_eq!(std::fs::read_dir(s.state()).unwrap().count(), 0, "on, {round}: the state folder holds something");
+    }
 
     std::fs::create_dir(&marker).unwrap();
-    let o = chip_helper(&s, &["on"], Some(&key), &[]);
-    assert_eq!(code(&o), 1);
-    assert!(text(&o.stderr).contains("is there and is not a regular file"), "{}", text(&o.stderr));
+    let out = status();
+    let odd = format!("{} is there and is not a regular file, so fast chip reads are off; {FIX}", marker.display());
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[..2], [STATUS_OFF, odd.as_str()], "{out}");
+    println!("chip-helper status, a folder at the marker's path:\n{out}");
     let o = chip_helper(&s, &["off"], None, &[]);
-    let out = text(&o.stdout);
-    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
-    assert_eq!(out, format!("{} Note: {} is a folder, not the marker, so it was left as it is.\n", OFF_LINE.trim_end(), marker.display()));
-    println!("chip-helper off, a folder at the marker's path: {out}");
+    assert_eq!((code(&o), text(&o.stdout).as_str()), (0, OFF_LINE), "{}", text(&o.stderr));
     assert!(marker.is_dir(), "off removed the folder");
+    on_ok("an empty folder at the marker's path");
+
+    std::fs::create_dir(&marker).unwrap();
+    std::fs::write(marker.join("kept"), b"kept").unwrap();
+    let o = on();
+    let e = text(&o.stderr);
+    assert_eq!((code(&o), o.stdout.len()), (1, 0), "{e}");
+    assert_eq!(e, format!("fastsecrets chip-helper on: cannot remove {}: directory not empty; fast chip reads stay off\n", marker.display()));
+    println!("chip-helper on, a folder that is not empty: {e}");
+    assert_eq!(std::fs::read(marker.join("kept")).unwrap(), b"kept", "on changed the folder");
+    std::fs::remove_dir_all(&marker).unwrap();
+
+    // A state folder this user cannot search (skipped as root, who searches any).
+    // SAFETY: plain syscall.
+    if unsafe { libc::geteuid() } != 0 {
+        std::fs::set_permissions(s.state(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        let out = status();
+        let o = on();
+        std::fs::set_permissions(s.state(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let odd = format!("{} cannot be looked at (permission denied), so fast chip reads are off; {FIX}", marker.display());
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[..2], [STATUS_OFF, odd.as_str()], "{out}");
+        println!("chip-helper status, a state folder this user cannot search:\n{out}");
+        let e = text(&o.stderr);
+        assert_eq!((code(&o), o.stdout.len()), (1, 0), "{e}");
+        assert_eq!(e, format!("fastsecrets chip-helper on: cannot remove {}: permission denied; fast chip reads stay off\n", marker.display()));
+        println!("chip-helper on, a state folder this user cannot search: {e}");
+    }
 }
 
 /// A lock path that is not a lock (here a folder): `status` says so and never that a helper

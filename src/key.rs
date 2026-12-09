@@ -174,6 +174,15 @@ fn make(cfg: &Config, force_file: bool) -> i32 {
     drop(text);
     if key.chip().is_some() {
         errln!("{NEW}: created a Secure Enclave key at {}; the file is a handle only this Mac's chip can use", path.display());
+        // The helper that stays running is the default for a chip key (plan 5.9): said here,
+        // with how to turn it off, or that the user already did (the gate a read uses).
+        if crate::chipserve::marker(&cfg.state_dir).on() {
+            errln!(
+                "{NEW}: chip reads use a small helper that stays running for your user and exits after 10 minutes without a read; turn it off: fastsecrets chip-helper off"
+            );
+        } else {
+            errln!("{NEW}: fast chip reads are off on this Mac (fastsecrets chip-helper on turns them on)");
+        }
         // 7. A chip key's file is left in backups: it opens nothing on another Mac.
         errln!("{NEW}: left in Time Machine backups: the file opens nothing on another Mac");
     } else {

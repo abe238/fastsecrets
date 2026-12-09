@@ -255,15 +255,15 @@ pub trait Pending {
     fn finish(self: Box<Self>) -> Result<MlkemAnswer, Fault>;
 }
 
-/// The two things a chip read needs from the system, and the helper that stays running when
-/// the user turned it on.
+/// The two things a chip read needs from the system, and the helper that stays running
+/// unless the user turned it off.
 pub trait Backend {
     /// Starts the helper with the ML-KEM step for `cts`. `NotInstalled` before any start.
     fn start(&self, mlkem_blob: &[u8], cts: &[&[u8; CT_PQ]]) -> Result<Box<dyn Pending>, Fault>;
     /// Loads the key's P-256 half for the key exchange.
     fn p256(&self, blob: &[u8]) -> Result<Box<dyn Ecdh>, Fault>;
-    /// The helper that stays running, only when the option is on (plan 5.9). Asked only by
-    /// a read that would start a helper, so a file-key read and a file with no entry for
+    /// The helper that stays running, unless the off marker is there (plan 5.9). Asked only
+    /// by a read that would start a helper, so a file-key read and a file with no entry for
     /// this key never look at the marker.
     fn served(&self) -> Option<&dyn Served> {
         None
@@ -283,7 +283,7 @@ impl SystemBackend {
     pub fn new() -> SystemBackend {
         SystemBackend
     }
-    pub fn with_state(_: &Path) -> SystemBackend {
+    pub fn with_state(_: &Path, _may_start: bool) -> SystemBackend {
         SystemBackend
     }
 }

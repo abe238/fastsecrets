@@ -568,9 +568,9 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     trace::mark("scopes read");
 
     // A chip key: the identity that asks the helper and the chip, only when an entry
-    // carries this Mac's tag (the helper that stays running when the state folder says so).
-    // A file key: the path it always had.
-    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::with_state(&cfg.state_dir)));
+    // carries this Mac's tag (the helper that stays running, unless the state folder holds
+    // the off marker; native `get` and `run` may start one). A file key: the path it always had.
+    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::with_state(&cfg.state_dir, true)));
     let dec = match (&chip_id, key.file()) {
         (Some(id), _) => Decrypter::chip(id),
         (None, Some(k)) => Decrypter::new(k),

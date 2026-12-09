@@ -145,7 +145,16 @@ impl ChipBox {
         std::fs::create_dir_all(root.join("libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"))).unwrap();
         let root = std::fs::canonicalize(&root).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_fastsecrets"), root.join("bin/fastsecrets")).unwrap();
-        ChipBox { root, trace: false, served: None }
+        let b = ChipBox { root, trace: false, served: None };
+        b.write_off_marker();
+        b
+    }
+    /// The off marker `chip-helper off` makes, in the state folder (made 0700 if missing):
+    /// a box starts no helper that stays running unless the test means it to (`served.rs`
+    /// `turn_on`). `new` and `reset` write it.
+    pub fn write_off_marker(&self) {
+        std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700).create(self.state()).unwrap();
+        std::fs::write(self.state().join("chip-helper.off"), b"").unwrap();
     }
     pub fn libexec(&self) -> PathBuf {
         self.root.join("libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"))
@@ -217,12 +226,14 @@ impl ChipBox {
         p
     }
 
-    /// Empties the store and the state, so each check starts from nothing.
+    /// Empties the store and the state, so each check starts from nothing but the off
+    /// marker.
     pub fn reset(&self) {
         for e in std::fs::read_dir(self.store()).unwrap() {
             std::fs::remove_file(e.unwrap().path()).unwrap();
         }
         let _ = std::fs::remove_dir_all(self.state());
+        self.write_off_marker();
         self.clear_starts();
     }
 
@@ -325,6 +336,8 @@ pub fn key_new_chip_end_to_end(b: &ChipBox, key_path: &Path) {
     assert!(recipient.starts_with("age1tagpq1") && s(&o.stdout) == format!("{recipient}\n"), "key new: a chip recipient on stdout");
     for want in [
         format!("fastsecrets key new: created a Secure Enclave key at {}; the file is a handle only this Mac's chip can use", key_path.display()),
+        // The box holds the off marker (`reset`): key new says fast chip reads are off.
+        "fastsecrets key new: fast chip reads are off on this Mac (fastsecrets chip-helper on turns them on)".into(),
         "fastsecrets key new: left in Time Machine backups: the file opens nothing on another Mac".into(),
         "fastsecrets key new: recipients/<scope>.txt and run: fastsecrets edit --reencrypt <scope>".into(),
         "fastsecrets key new: make the recovery key next: fastsecrets recovery init".into(),
@@ -357,11 +370,12 @@ pub fn key_new_chip_end_to_end(b: &ChipBox, key_path: &Path) {
 
 impl Drop for ChipBox {
     fn drop(&mut self) {
-        // The backstop when a test panics: its helpers are killed (only a process whose
-        // command line still holds this box's run folder), then the folder goes; a helper
-        // missed here exits within 10 seconds of losing its socket.
-        if let Some((tmp, state)) = &self.served {
-            served::kill_for(&state.join("run"));
+        // The backstop when a test panics: every helper the box started, served box or not,
+        // is killed (only a process whose command line still holds this box's run folder),
+        // then the folder goes; a helper missed here exits within 10 seconds of losing its
+        // socket.
+        served::kill_for(&self.state().join("run"));
+        if let Some((tmp, _)) = &self.served {
             let _ = std::fs::remove_dir_all(tmp);
         }
         let _ = std::fs::remove_dir_all(&self.root);

@@ -143,6 +143,29 @@ fn key_new_file_makes_a_private_key_that_reads() {
     assert_eq!(mode(&s.root.join("kept/key.txt")), 0o600);
 }
 
+/// A file key says nothing of fast chip reads (they are for a chip key), with the off
+/// marker or without it: the same lines on standard error, the public key alone on
+/// standard output.
+#[test]
+fn key_new_file_says_nothing_of_the_chip_helper() {
+    let s = Sandbox::new("key-new-helper");
+    let mut seen = Vec::new();
+    for (i, marker) in [false, true].into_iter().enumerate() {
+        if marker {
+            std::fs::create_dir_all(s.state()).unwrap();
+            std::fs::write(s.state().join("chip-helper.off"), b"").unwrap();
+        }
+        let path = s.root.join(format!("k{i}/key.txt"));
+        let o = out(&mut key(&s, &path, &["new", "--file"]));
+        let e = err(&o);
+        assert_eq!(code(&o), 0, "{e}");
+        assert!(stdout(&o).starts_with("age1pq1") && stdout(&o).lines().count() == 1, "{}", stdout(&o));
+        assert!(!e.contains("chip reads") && !e.contains("chip-helper"), "marker {marker}: {e}");
+        seen.push(e.replace(&path.display().to_string(), "<path>"));
+    }
+    assert_eq!(seen[0], seen[1], "the off marker changed what key new --file says");
+}
+
 /// T15: a key is never replaced in place: a file, a folder, a link to a file and a link
 /// that leads nowhere at the path are each refused, and left as they were.
 #[test]

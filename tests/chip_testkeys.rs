@@ -155,6 +155,30 @@ fn key_new_makes_a_chip_key_end_to_end() {
     assert_eq!(b.starts(), 0, "the second run asked the helper");
 }
 
+/// `key new` with fast chip reads on (no off marker, the default): right after the key
+/// line, on standard error only, a line says the helper stays running and how to turn it
+/// off; standard output is the public key alone. `key new` starts no helper that stays
+/// running and makes no `run`. (With the marker: `key_new_makes_a_chip_key_end_to_end`.)
+#[test]
+fn key_new_says_the_helper_stays_running() {
+    let helper = helper_from(VAR);
+    let b = ChipBox::new("keynew-on");
+    b.install(Helper::Good(&helper));
+    std::fs::remove_file(b.state().join("chip-helper.off")).unwrap();
+    let key_path = b.root.join("keys/key.txt");
+    let (o, _) = b.run_at(&["key", "new"], &key_path);
+    let (out, err) = (s(&o.stdout), s(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "key new: {err}");
+    assert!(out.starts_with("age1tagpq1") && out.lines().count() == 1, "key new: standard output is not the public key alone");
+    let want = "fastsecrets key new: chip reads use a small helper that stays running for your user and exits after 10 minutes without a read; turn it off: fastsecrets chip-helper off";
+    let lines: Vec<&str> = err.lines().collect();
+    let at = lines.iter().position(|l| *l == want).unwrap_or_else(|| panic!("key new: wanted {want:?} in: {err}"));
+    assert!(at > 0 && lines[at - 1].starts_with("fastsecrets key new: created a Secure Enclave key at "), "not right after the key line: {err}");
+    assert!(!err.contains("fast chip reads are off"), "{err}");
+    assert_eq!(b.starts(), 3, "key new: the question, the key, the self-test");
+    assert!(!b.state().join("run").exists(), "key new made run");
+}
+
 /// A chip key whose self-test fails (the helper fails from its third start on, the
 /// self-test's start and its one second try) is never written: exit 1, the reason and the
 /// helper's path in one line, no file, no folder made.
@@ -193,10 +217,21 @@ fn key_new_writes_nothing_when_the_self_test_fails() {
 /// Bare `init` with no key: `key new` makes a chip key (the test-keys helper stands in for
 /// the chip), and the recipients list gets that key's post-quantum recipient, never the
 /// classic `# public key:` line written above it. The bash `_pubkey` asks the binary.
+/// Right after its key line, on standard error only, `init` says the helper stays running
+/// and how to turn it off, or, with the off marker there, that fast chip reads are off.
 #[test]
 fn bare_init_records_the_post_quantum_recipient_of_a_chip_key() {
+    for off in [false, true] {
+        bare_init_with_a_chip_key(off);
+    }
+}
+
+fn bare_init_with_a_chip_key(off: bool) {
     let helper = helper_from(VAR);
     let b = ChipBox::new("init");
+    if !off {
+        std::fs::remove_file(b.state().join("chip-helper.off")).unwrap();
+    }
     b.install(Helper::Good(&helper));
     // The bash helpers next to the binary, as an install puts them.
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
@@ -233,6 +268,15 @@ fn bare_init_records_the_post_quantum_recipient_of_a_chip_key() {
         assert!(!t.contains("SECRET-KEY") && !t.contains("AGE-PLUGIN-"), "key text in the output of init");
     }
     assert_eq!(o.status.code(), Some(0), "init: {err}");
+    let want = if off {
+        "fastsecrets init: fast chip reads are off on this Mac (fastsecrets chip-helper on turns them on)"
+    } else {
+        "fastsecrets init: chip reads use a small helper that stays running for your user and exits after 10 minutes without a read; turn it off: fastsecrets chip-helper off"
+    };
+    let lines: Vec<&str> = err.lines().collect();
+    let at = lines.iter().position(|l| *l == want).unwrap_or_else(|| panic!("init (off: {off}): wanted {want:?} in: {err}"));
+    assert_eq!(lines[at - 1], format!("fastsecrets init: created a secure-enclave key at {}", key_path.display()), "init (off: {off}): {err}");
+    assert_eq!(lines.iter().filter(|l| l.contains("chip-helper")).count(), 1, "init (off: {off}): {err}");
     assert!(fastsecrets::chipkey::is_pq_chip_file(&zeroize::Zeroizing::new(std::fs::read(&key_path).unwrap())), "init made no chip key");
     // A failure names only the kind of a recipient (the part before bech32's last '1').
     let kind = |r: &str| r.rsplit_once('1').map_or(String::new(), |(hrp, _)| hrp.to_string());

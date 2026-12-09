@@ -4,18 +4,58 @@
 //! start) is in `chipserve_macos.rs`; the rules a read follows are in
 //! `chipread::ChipIdentity`.
 //!
-//! The product rule for all of it: with the option on, every read gives exactly the same
-//! result as with it off, and a read never fails because of the helper. So any doubt on
+//! The product rule for all of it: with fast chip reads on (the default), every read gives
+//! exactly the same result as with them off, and a read never fails because of the helper. So any doubt on
 //! the served path sends the read the per-read way, unchanged.
 
+use std::path::Path;
 use std::time::Duration;
 
 use crate::chip::CT_PQ;
 use crate::chipread::MlkemAnswer;
 
-/// The marker in the state folder that turns the option on. Its presence is the only thing
-/// read while the option is off.
-pub const MARKER: &str = "chip-helper.on";
+/// The marker in the state folder that turns fast chip reads off (`chip-helper off`). With
+/// no marker they are on, the default; so a wiped state folder turns them on again. Its
+/// `lstat` is the only thing a read looks at while they are off.
+pub const OFF_MARKER: &str = "chip-helper.off";
+
+/// What `lstat` finds at the off marker's path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marker {
+    /// Nothing ("not found"): fast chip reads are on.
+    Absent,
+    /// A regular file, as `off` makes it: off.
+    File,
+    /// Anything else there (a folder, a link, a FIFO): off.
+    Other,
+    /// `lstat` failed some other way (EACCES, ELOOP, ENOTDIR and the rest): off.
+    Unknown(std::io::ErrorKind),
+}
+
+impl Marker {
+    pub fn on(self) -> bool {
+        self == Marker::Absent
+    }
+}
+
+/// The gate, the one function a read (`ServedSys::on`), `status`, `on` and `off` use: only a
+/// marker path that is not there means on. Every other result means off, so the gate fails
+/// toward off.
+pub fn marker(state: &Path) -> Marker {
+    match std::fs::symlink_metadata(state.join(OFF_MARKER)) {
+        Ok(m) if m.file_type().is_file() => Marker::File,
+        Ok(_) => Marker::Other,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Marker::Absent,
+        Err(e) => Marker::Unknown(e.kind()),
+    }
+}
+
+/// Whether a read may start a helper and make its folders: one that asks to (native `get`
+/// and `run`), and never with an effective user id of 0. Under `sudo` with the user's HOME,
+/// a root-owned `run` would push every later read of the user's onto the per-read path.
+pub fn may_start(asked: bool, euid: u32) -> bool {
+    asked && euid != 0
+}
 /// The folder in the state folder for the socket, the lock and the fallback file.
 pub const RUN_DIR: &str = "run";
 /// The last reason a read did not use the helper: one line, a reason word and the time.
@@ -131,9 +171,9 @@ impl Reason {
 /// offers one (`Backend::served`).
 pub trait Served {
     /// Checks, connects and sends the request (the contract's steps 1 to 4), and does what
-    /// the fallback table says with the socket and the lock (a first read starts a helper
-    /// here). Err: this read goes the per-read way, with the reason to record when there
-    /// is one.
+    /// the fallback table says with the socket and the lock (a first read that may start a
+    /// helper starts one here). Err: this read goes the per-read way, with the reason to
+    /// record when there is one.
     fn connect(&self, mlkem_blob: &[u8], cts: &[&[u8; CT_PQ]]) -> Result<Box<dyn ServedConn>, Option<Reason>>;
     /// Writes `last-fallback`, best effort, and traces the reason.
     fn record(&self, why: Reason);
@@ -188,6 +228,57 @@ mod tests {
         assert!(fits_sun_path(&[b'a'; 103]));
         assert!(!fits_sun_path(&[b'a'; 104]));
         assert!(!fits_sun_path(b""));
+    }
+
+    /// The gate on real paths: only a marker path with nothing at it is on. A file, a folder,
+    /// a link (to a file, or to nothing), a state "folder" that is a file (ENOTDIR) and a
+    /// state folder this user cannot search (EACCES; skipped as root, who searches any) are
+    /// all off. A missing state folder is on.
+    #[test]
+    fn the_gate_fails_toward_off() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::testutil::TempDir::new("chipserve-gate");
+        let state = d.path().join("state");
+        assert_eq!(marker(&state), Marker::Absent, "no state folder");
+        std::fs::create_dir(&state).unwrap();
+        let m = state.join(OFF_MARKER);
+        assert_eq!(marker(&state), Marker::Absent, "no marker");
+        assert!(marker(&state).on());
+        std::fs::write(&m, b"").unwrap();
+        assert_eq!(marker(&state), Marker::File);
+        std::fs::remove_file(&m).unwrap();
+        std::fs::create_dir(&m).unwrap();
+        assert_eq!(marker(&state), Marker::Other, "a folder");
+        std::fs::remove_dir(&m).unwrap();
+        std::fs::write(d.path().join("elsewhere"), b"").unwrap();
+        std::os::unix::fs::symlink(d.path().join("elsewhere"), &m).unwrap();
+        assert_eq!(marker(&state), Marker::Other, "a link to a file");
+        std::fs::remove_file(&m).unwrap();
+        std::os::unix::fs::symlink(d.path().join("nothing"), &m).unwrap();
+        assert_eq!(marker(&state), Marker::Other, "a link to nothing");
+        std::fs::remove_file(&m).unwrap();
+        let file_state = d.path().join("a-file");
+        std::fs::write(&file_state, b"").unwrap();
+        assert!(matches!(marker(&file_state), Marker::Unknown(_)), "a state path that is a file");
+        // SAFETY: plain syscall.
+        if unsafe { libc::geteuid() } != 0 {
+            std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let shut = marker(&state);
+            std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(shut, Marker::Unknown(std::io::ErrorKind::PermissionDenied), "a state folder this user cannot search");
+        }
+        for off in [Marker::File, Marker::Other, Marker::Unknown(std::io::ErrorKind::PermissionDenied)] {
+            assert!(!off.on(), "{off:?}");
+        }
+    }
+
+    /// Only a read that asks may start a helper, and never as root.
+    #[test]
+    fn root_never_starts_a_helper() {
+        assert!(may_start(true, 501));
+        assert!(!may_start(false, 501), "a hidden operation");
+        assert!(!may_start(true, 0), "root");
+        assert!(!may_start(false, 0));
     }
 
     #[test]

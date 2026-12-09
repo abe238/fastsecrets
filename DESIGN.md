@@ -368,7 +368,8 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   variables pass through as they are, so the bash side's refusals in an agent shell (`rm`, `login rm`,
   `purge`, `edit --reencrypt`, an interactive `edit`, `export`, `recovery init`, and `set` or `login set`
   after a machine was removed from `recipients/` and before a re-encrypt) hold through the front door. No command the binary answers itself deletes anything, except `chip-helper off`,
-  which removes only the option's own files (section 10).
+  which removes only the helper's own files, and `chip-helper on`, which removes only the off marker
+  (section 10).
 - `setup-libexec` writes the bash side, embedded in the binary at build time, to that folder (each file to
   a temp name, then renamed into place). It exists for `cargo install`, which installs only `bin/`.
 - Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/fastsecrets-<command>`,
@@ -380,18 +381,61 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   destructive commands refused with `FASTSECRETS_AGENT=1` or `CLAUDECODE=1` while `set` still works, except
   after a machine was removed from the recipients list).
 
-## 10. Fast chip reads: a helper that stays running (an option, off by default)
-- The setting is one marker file, `chip-helper.on`, a regular file in the state folder
-  (`FASTSECRETS_STATE_DIR`). It belongs to one user on one Mac and never goes into the store. With it
-  off nothing in this section runs or listens; a read only looks for the marker. `fastsecrets
-  chip-helper on|off|status` is answered by the binary (`src/chiphelper.rs`). `on` needs a chip key on
-  this Mac: with a file key, and on Linux, it says there is no chip key here and changes nothing. `on`
-  and `off` refuse in a recognized agent shell (an environment check, a guardrail). `status` writes,
-  removes and starts nothing, and never makes the state folder.
+## 10. Fast chip reads: a helper that stays running (on by default for a chip key)
+- The setting is one marker, `chip-helper.off`, in the state folder (`FASTSECRETS_STATE_DIR`). It
+  belongs to one user on one Mac and never goes into the store. The gate (`chipserve::marker`, the one
+  function a read, `on`, `off` and `status` use) is an `lstat` of the marker's path: "not found" means
+  on, the default; anything there (a regular file, a folder, a link, never followed) and any other
+  `lstat` result (EACCES, ELOOP, ENOTDIR) means off, so the gate fails toward off. A wiped state
+  folder turns fast chip reads on again (the default). With them off nothing in this section runs or
+  listens; a read only looks at the marker's path. `fastsecrets chip-helper on|off|status` is answered
+  by the binary (`src/chiphelper.rs`).
+- `off` makes the state folder if it is missing (0700; an existing folder, or a link to one, used as it
+  is), then the marker (`O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600; anything already at the path, of any
+  type, counts as made), then does what the "What `off` removes" item below says. If the folder or the
+  marker cannot be made, it exits 1 with one line naming the path and changes nothing else. It does
+  this on every system and with any key: on Linux, or on a Mac with a file key, it writes the marker
+  and prints its line. `on` needs a chip key on this Mac: with a file key, and on Linux, it says there
+  is no chip key here and changes nothing. With one, it removes the marker (`unlink` for anything but
+  a folder, a link as a link; `rmdir` for an empty folder; never recursive), then checks the path
+  again with the gate: anything left, or an `lstat` that fails, is exit 1 with one line naming the
+  path, and no "on" text. With no marker, `on` changes nothing and makes nothing. `on` and `off`
+  refuse in a recognized agent shell (an environment check, a guardrail). `status` writes, removes
+  and starts nothing, and never makes the state folder; it checks for a chip key first (as `on`
+  does), and with none says fast chip reads do not apply here and shows neither the on nor the off
+  text. With a chip key it says on (the default) or off, and when the gate reads off from something
+  `off` did not make (not a regular file, or an `lstat` that failed), it names the path and says to
+  run `chip-helper on`, or to remove it by hand if that fails.
+- Where a user sees it: `key new` and `init`, when they make a chip key, say on standard error (never
+  standard output, which holds the public key alone) that chip reads use a helper that stays running
+  for the user and exits after 10 minutes without a read, and how to turn it off; with the marker
+  already there, they say fast chip reads are off on this Mac instead.
+- Who may start one: only a native `get` or `run` (`src/lib.rs`, the backend's "may start" flag). In
+  the `run` folder's "missing" case only, such a read makes the state folder (as `off` does) and
+  `run`, then starts the helper; a read with `run` present makes nothing. A hidden operation
+  (`_decrypt`, which the sync job, `load`, `export`, `verify`, `list`, `edit`, `login`, `rm`, `purge`,
+  the bash `get --copy` and the bash `run` with a login spec use) never starts a helper: it connects
+  only when `run` passes its check and a socket is there, otherwise goes per-read, and never makes the
+  state folder or `run`, never opens the lock file, never removes a socket and writes no
+  `last-fallback`. On the chip-read path, a read with an effective user id of 0 is such a read too,
+  native or not: its chip read never makes the state folder or `run` (a root-owned `run` would push
+  the user's later reads per-read). The access log is separate and not covered by this rule: it is
+  written to the state folder, made if missing, by any read that prints a name (section 2), so a root
+  read can still leave a root-owned state folder, and the user's gate then reads off (its `lstat`
+  fails), which `status` names. A read in an agent shell starts a helper like any other native
+  `get` or `run`.
+- The race with `off`: a read looks at the gate once, before it connects, so `off` can make the marker
+  after that look. A read about to start a helper therefore looks at the gate again, fresh, right after
+  it took the lock (both start paths: no socket, and a refused socket with the lock free); if the
+  marker is there now, it frees the lock, starts nothing, leaves the socket for `off` and goes
+  per-read. `off` makes the marker before it probes the lock, and the read took the lock before that
+  second look, so either the read sees the marker or `off` finds the lock held, then stops that helper
+  within its 2 seconds or says one is still running. This costs one more `lstat`, only on a read that is about to start a helper: an
+  accepted departure from "a read with `run` present gains no system call".
 - What runs: the chip helper (`_fastsecrets-chip`, the same program as the per-read helper, in its
-  version folder) started with `serve` by a chip read that finds none, fully detached (double fork, a
-  session of its own, `/dev/null` for its standard files). No login item, no launchd job, so `off`
-  leaves nothing installed. A read never waits for it to come up: that read goes the per-read way. The
+  version folder) started with `serve` by a native chip read that finds none, fully detached (double
+  fork, a session of its own, `/dev/null` for its standard files). No login item, no launchd job, so
+  `off` leaves nothing installed. A read never waits for it to come up: that read goes the per-read way. The
   helper holds loaded handles for at most 4 wrapped ML-KEM keys that callers presented (the private
   halves never leave the chip); no file key, no value, no log. It exits after 10 minutes without a read
   (a connection that asks for no read, such as `status`'s probe, does not restart that clock), on an
@@ -411,27 +455,34 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 - The fallback rule: any doubt sends that read the per-read way, unchanged, and a read never fails or
   returns a different value because of the helper. Left alone: a slow answer (over 250 ms, or a quarter
   of what `--deadline-ms` leaves), a connection closed with no answer, a refused connection while the
-  lock is held, and a failure of the binary's own P-256 step. The socket is removed, so the next read
-  starts a fresh helper: garbage, an answer that fails a check, another user's helper, and a stale
-  socket (refused, lock free). The reason word and the time go to `run/last-fallback`, except for a
+  lock is held, and a failure of the binary's own P-256 step. The socket is removed (by a read that may
+  start a helper), so the next read starts a fresh helper: garbage, an answer that fails a check,
+  another user's helper, and a stale socket (refused, lock free). The reason word and the time go to
+  `run/last-fallback` (by a read that may start a helper), except for a
   `run` folder that fails its check, and a socket path that is too long while there is no `run` folder
   (a read does not make one for it); `status` works those two out itself. `status` shows the last reason (a word outside
   the fixed list is not shown).
-- What `off` removes: the marker first. Then, when `run` passes its check, it asks this version's helper
+- What `off` removes, after it made the marker: when `run` passes its check, it asks this version's helper
   to exit (the helper removes its socket before it answers), waits up to 2 seconds for the lock to free,
   and removes the socket, `last-fallback`, the lock file and `run`. Another version's socket goes too,
   and its lock file when no helper holds it. A file `off` does not know stays, and `run` with it. A
   `run` that is a link or fails its check is left as it is, and `off` says so. A helper that does not
-  answer (stopped as a whole process) keeps its lock: `off` removes the marker, the socket and
+  answer (stopped as a whole process) keeps its lock: `off` makes the marker, removes the socket and
   `last-fallback`, leaves the lock file and `run`, and says a helper is still running. Once continued,
   that helper exits within 10 seconds (its socket is gone), and `off` again removes the rest. Something
   at the lock path that is not a regular file this user can read (a link, a folder) is no lock a new
   helper can take: `off` does not wait for it, leaves it and `run`, and says so; `status` says so too.
-- Limits, said plainly: a read process that checked the marker before `off` removed it can still, after
-  `off` returns, write `last-fallback` or start a helper (which exits after 10 minutes without a read,
-  or within 10 seconds once its socket is gone). Running `off` again clears what is left. The tests do
-  not claim otherwise.
-- Tests: `tests/cli.rs` (usage, the agent shell, nothing made by `off` or `status`, a marker that is a
-  link or a folder, `on` with a chip key), `tests/frontdoor.rs` (the binary answers `chip-helper` and
-  its help), and set B in `tests/chip_served.rs` with the test-keys helper (a live helper, a stopped
-  one, the folder checks, other files in `run`, the idle clock).
+- Limits, said plainly: a read process that checked the marker before `off` made it can still, after
+  `off` returns, write `last-fallback`, or make `run` and its lock file (a read that takes the lock as
+  `off` finishes; the second look at the gate keeps it from starting a helper). Running `off` again
+  clears what is left. The tests do not claim otherwise.
+- Tests: the gate and the root rule as units (`src/chipserve.rs`, `src/chipserve_macos.rs`, which also
+  shows a read that may not start a helper makes nothing, and that a read which takes the lock after
+  the marker was made starts nothing); `tests/cli.rs` (usage, the agent shell, `off`
+  making the folder and the marker or failing to, `status` with no chip key, a marker that is a link
+  or a folder, `on` with a chip key removing a file, a link and an empty folder and refusing a folder
+  that is not empty, a state folder that cannot be searched); `tests/frontdoor.rs` (the binary answers
+  `chip-helper` and its help); `tests/key.rs` and `tests/chip_testkeys.rs` (what `key new` and `init`
+  say, with and without the marker); and set B in `tests/chip_served.rs` with the test-keys helper (a
+  hidden read that starts nothing and removes nothing, a native read that starts the helper, a live
+  helper, a stopped one, the folder checks, other files in `run`, the idle clock).
