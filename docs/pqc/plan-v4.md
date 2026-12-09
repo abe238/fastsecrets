@@ -574,12 +574,18 @@ Sixteenth update, 2026-12-09 (UTC). Four things, the bad ones first:
    traced sessions on the M5 (`evidence/t16-diag/`) show where a post-quantum chip read
    spends its time. A helper started per read costs about 8.5 ms to start and exit on its
    own (5.0 for `/usr/bin/true`), and waiting for its exit in 1 ms steps adds about 1.1 ms.
-   The no-prompt context on the P-256 key adds about 2.1 ms per read, on each side. The
+   The no-prompt context on the P-256 key adds about 2.1 ms per read in the binary
+   (measured); the helper loads its ML-KEM key with the same kind of context, whose cost
+   there is not measured (creating the context adds about 1.4 ms to a bare start). The
    timing mode costs nothing measurable, and the chip runs the two steps better side by
    side than one after the other. Even with the exit wait fixed, the per-read default stays
    about 6.6 ms slower than 0.6.0. The owner was asked to choose: A, the helper that stays
    running (5.9) becomes the default (3.8 ms slower today), or B, keep the per-read default
-   and accept a bigger gap than 4 ms. This blocks the release candidate only.
+   and accept a bigger gap than 4 ms. This blocks the release candidate only. A's margin
+   (0.19 ms) comes from one run, and W6 adds one file open to every read, so the gating
+   rerun is done once, on the binary after W6. If A is picked, the sleep and restart cases
+   of T24 with the running helper (W9 today) gate the release candidate, and the T16 row's
+   gating cell and the default in 3.4 and 5.9 change.
 1. **My first report to the owner tonight said the safe speedups would help both options.**
    Measured, the one that works (the exit wait) helps only the per-read path. The second
    report corrected it.

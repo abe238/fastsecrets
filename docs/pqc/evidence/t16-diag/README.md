@@ -42,8 +42,9 @@ creating the no-prompt `LAContext` adds about 1.4).
 - Waiting for the helper's exit in 1 ms steps costs about 1.1 ms per read with the option
   off.
 - The chip runs the two steps better side by side than one after the other.
-- The no-prompt context on the P-256 key costs about 2.1 ms per read (loading the key goes
-  from about 1.1 to 2.9 ms). The helper loads its ML-KEM key with the same kind of context.
+- The no-prompt context on the P-256 key costs about 2.1 ms per read in the binary (loading
+  the key goes from about 1.1 to 2.9 ms). The helper loads its ML-KEM key with the same kind
+  of context; its cost there was not measured.
   The context is a review fix (plan, sixth to eighth updates; 5.2): a key that needs Touch
   ID or a passcode must fail at once instead of holding a read on a prompt, and a running
   helper must never serve later callers on one approval. It stays unless the owner says
