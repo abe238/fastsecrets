@@ -64,12 +64,14 @@ self_test() {
   mkdir "$t/base"
   (cd "$src" && git ls-files --cached --others --exclude-standard | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done) >"$t/list"
   (cd "$src" && tar -cf - -T "$t/list") | (cd "$t/base" && tar -xf -) || { echo "docs-check: cannot copy the tree" >&2; return 1; }
-  # case NAME WANT FILE TEXT [EXPECT]: a fresh copy, TEXT added to FILE (or VERSION set, for
-  # the file VERSION), then the check, which must exit WANT (0 or 1). WANT 1 needs EXPECT, a
-  # fixed text that one of the check's FAIL lines must hold.
+  # case NAME WANT FILE TEXT [EXPECT [VERSION]]: a fresh copy, TEXT added to FILE (or VERSION
+  # set, for the file VERSION), then the check, which must exit WANT (0 or 1). WANT 1 needs
+  # EXPECT, a fixed text that one of the check's FAIL lines must hold. VERSION, when given,
+  # is written to the copy first, so a case does not depend on the tree's own version.
   case_() {
-    local name="$1" want="$2" file="$3" text="${4:-}" expect="${5:-}" rc
+    local name="$1" want="$2" file="$3" text="${4:-}" expect="${5:-}" version="${6:-}" rc
     rm -rf "$t/c"; cp -R "$t/base" "$t/c"
+    [ -z "$version" ] || printf '%s\n' "$version" >"$t/c/libexec/fastsecrets/VERSION"
     if [ "$file" = VERSION ]; then printf '%s\n' "$text" >"$t/c/libexec/fastsecrets/VERSION"
     elif [ "$file" = Q2 ]; then sed 's/no further 0\.x releases are planned/no further 0.x release is planned/' "$t/c/README.md" >"$t/c/x" && mv "$t/c/x" "$t/c/README.md"
     elif [ -n "$file" ]; then printf '\n%s\n' "$text" >>"$t/c/$file"; fi
@@ -84,7 +86,8 @@ self_test() {
     fi
   }
   case_ "the tree as it is" 0 "" ""
-  case_ "a release candidate with markers" 1 VERSION 1.0.0-rc.1 'a marker in version 1.0.0-rc.1: [[MEASURE: '
+  case_ "a marker before the release" 0 README.md '[[MEASURE: a number ; a brief]]' '' 0.6.0
+  case_ "a release candidate with markers" 1 README.md '[[MEASURE: a number ; a brief]]' 'a marker in version 1.0.0-rc.1: [[MEASURE: a number ; a brief]]' 1.0.0-rc.1
   case_ "an old name" 1 README.md 'Set SECRETS_DIR first.' 'a 0.x name: Set SECRETS_DIR first.'
   case_ "a 1.0 name that holds an old one" 0 README.md 'Set FASTSECRETS_DIR first.'
   case_ "an old internal name" 1 llms.txt 'Then _SECRETS_OP is read.' 'a 0.x name: Then _SECRETS_OP is read.'
@@ -106,7 +109,8 @@ self_test() {
   case_ "a dead raw link" 1 README.md '<img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/no-such.webp">' 'links .github/assets/no-such.webp, which is not in the tree'
   case_ "a dead anchor" 1 README.md '[x](#no-such-heading)' 'links README.md#no-such-heading, which is not a heading there'
   case_ "a dead README anchor from another file" 1 docs/upgrade-from-0.x.md '[x](https://github.com/abe238/fastsecrets#no-such-heading)' 'links README.md#no-such-heading, which is not a heading there'
-  case_ "a docs/pqc link before the release" 0 README.md '[x](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t99/)'
+  case_ "a docs/pqc link before the release" 0 README.md '[x](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t99/)' '' 0.6.0
+  case_ "a docs/pqc link after the release" 1 README.md '[x](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t99/)' 'links docs/pqc/evidence/t99, which is not in the tree' 1.0.0-rc.1
   case_ "a malformed marker" 1 README.md '[[MEASURE: no evidence named]]' 'a malformed marker: [[MEASURE: no evidence named]]'
   case_ "a marker with a bar" 1 README.md '[[MEASURE: a | b ; brief]]' 'a malformed marker: [[MEASURE: a | b ; brief]]'
   case_ "the Q2 sentence changed" 1 Q2 "" 'README.md does not hold the 0.x notice sentence (Q2) verbatim'
