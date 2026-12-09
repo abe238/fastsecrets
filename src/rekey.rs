@@ -433,5 +433,16 @@ mod tests {
         std::fs::write(store.join("recipients/d.txt"), "not a recipient\n").unwrap();
         let why = read_scopes(store, &mine).err().unwrap();
         assert!(why[0].starts_with("recipients/d.txt: line 1: not a post-quantum recipient"), "{why:?}");
+        // A list or store file whose scope part is not a scope name (B8) stops it before any
+        // list is read: each is named, and the store file with no list too.
+        std::fs::write(store.join("recipients/Prod.txt"), format!("{mine}\n")).unwrap();
+        std::fs::write(store.join("store/CON.env.age"), b"x").unwrap();
+        std::fs::write(store.join("store/con.logins.age"), b"x").unwrap();
+        let why = read_scopes(store, &mine).err().unwrap();
+        let tail = "not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)";
+        assert_eq!(
+            why,
+            [format!("recipients/Prod.txt: {tail}"), format!("store/CON.env.age: {tail}"), format!("store/con.logins.age: {tail}")]
+        );
     }
 }

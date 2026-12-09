@@ -15,6 +15,17 @@ pub fn valid_name(name: &[u8]) -> bool {
         && name.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+/// SCOPE (B8): one or more of a-z, 0-9, `_` and `-`, and not a Windows device name (con,
+/// prn, aux, nul, com0-com9, lpt0-lpt9). Capitals are refused: on a file system that
+/// ignores case, `Prod` and `prod` would be one file, and a store checked out there would
+/// lose a scope. `_scope_name_ok` in `_fastsecrets-lib` is the same rule; tests/scope_names.rs
+/// runs one table through both.
+pub fn scope_name_ok(name: &[u8]) -> bool {
+    let device = matches!(name, b"con" | b"prn" | b"aux" | b"nul")
+        || matches!(name, [b'c', b'o', b'm', d] | [b'l', b'p', b't', d] if d.is_ascii_digit());
+    !name.is_empty() && !device && name.iter().all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 /// Scope files: entries of `dir` whose name ends in `.env.age` and does not start with `.`,
 /// byte-sorted (bash glob order in the C locale). Directories match too, as with the glob;
 /// they then fail to read and count as unreadable.
@@ -462,6 +473,22 @@ mod tests {
         let s = names_in(b"A=1\nB=\n#C=x\n1D=x\nA=2\n  E=3\nF\n");
         let v: Vec<&[u8]> = s.iter().map(|x| x.as_slice()).collect();
         assert_eq!(v, vec![b"A".as_slice(), b"B"]);
+    }
+
+    /// The scope-name rule (B8), row by row. tests/scope_names.rs runs the same names
+    /// through the bash function too.
+    #[test]
+    fn scope_names() {
+        for ok in ["a", "all", "mac", "prod-2", "my_scope", "0", "9lives", "-", "_", "a-b_c", "com", "com10", "lpt", "conx", "xcon", "nul0"] {
+            assert!(scope_name_ok(ok.as_bytes()), "{ok:?} refused");
+        }
+        for bad in [
+            "", "Prod", "CON", "A", "aB", "con", "prn", "aux", "nul", "com0", "com9", "lpt0", "lpt9", "a.b", "a b", "a/b", ".a",
+            "é", "a\n", "\0",
+        ] {
+            assert!(!scope_name_ok(bad.as_bytes()), "{bad:?} accepted");
+        }
+        assert!(!scope_name_ok(&[0xff]));
     }
 
     #[test]

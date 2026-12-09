@@ -329,6 +329,40 @@ fn the_header_limit_is_checked_before_any_key() {
     assert!(!file.exists() && !t.dir().join("recovery.pub").exists());
 }
 
+/// The scope-name rule (B8): a recipients list or a store file whose scope part breaks it
+/// stops the run before any key or file exists, and before any prompt; each is named.
+#[test]
+fn a_name_that_is_not_a_scope_name_stops_it_before_any_key() {
+    let t = T::new("names");
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    t.publish();
+    let file = t.s.root.join("rk.age");
+    let tail = "not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)";
+    for (list, store_file) in [(Some("Prod"), None), (None, Some("CON.env.age")), (Some("con"), Some("Prod.logins.age"))] {
+        if let Some(l) = list {
+            std::fs::write(t.list(l), format!("# me\n{}\n", t.me)).unwrap();
+        }
+        if let Some(f) = store_file {
+            std::fs::write(t.file(f), encrypt_to(&[&t.me], "A=1\n")).unwrap();
+        }
+        let before = t.state();
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[]);
+        assert_eq!(code, 1, "{out}");
+        for n in list.map(|l| format!("recipients/{l}.txt")).into_iter().chain(store_file.map(|f| format!("store/{f}"))) {
+            assert!(out.contains(&format!("{n}: {tail}")), "{n} not named: {out}");
+        }
+        assert!(out.contains("nothing was made") && !out.contains("passphrase"), "{out}");
+        assert!(!file.exists() && !t.dir().join("recovery.pub").exists());
+        assert!(t.state() == before, "the store changed");
+        if let Some(l) = list {
+            std::fs::remove_file(t.list(l)).unwrap();
+        }
+        if let Some(f) = store_file {
+            std::fs::remove_file(t.file(f)).unwrap();
+        }
+    }
+}
+
 /// The table of a repeated run (plan 5.5 item 6), with files locked here: FILE there and
 /// no recovery.pub finishes the work; FILE there and recovery.pub the same key finishes
 /// only the scope whose file does not open (a failed edit left its list changed); another

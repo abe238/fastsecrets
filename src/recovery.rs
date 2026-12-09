@@ -448,17 +448,33 @@ fn keep_line(file: &Path) -> String {
 pub(crate) fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
     let dir = store.join("recipients");
     let names = sorted_names(&dir, b".txt").map_err(|e| vec![format!("cannot read {}: {}", dir.display(), e.kind())])?;
+    // The scope-name rule (B8), on every list and every store file, before anything is
+    // read: each file whose scope part breaks it is named.
+    let files_dir = store.join("store");
+    let files = sorted_names(&files_dir, b".age").map_err(|e| vec![format!("cannot read {}: {}", files_dir.display(), e.kind())])?;
+    let mut bad = Vec::new();
+    for (folder, n, scope) in names
+        .iter()
+        .map(|n| ("recipients", n, n.as_bytes().strip_suffix(b".txt")))
+        .chain(files.iter().map(|n| {
+            let b = n.as_bytes();
+            ("store", n, b.strip_suffix(b".env.age").or_else(|| b.strip_suffix(b".logins.age")))
+        }))
+    {
+        if scope.is_some_and(|s| !crate::store::scope_name_ok(s)) {
+            bad.push(format!(
+                "{folder}/{}: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)",
+                String::from_utf8_lossy(&util::sanitize(n.as_bytes()))
+            ));
+        }
+    }
+    if !bad.is_empty() {
+        return Err(bad);
+    }
     let mut out = Vec::new();
     for n in names {
         let b = n.as_bytes();
-        let name = &b[..b.len() - 4];
-        if name.is_empty() || !name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-') {
-            return Err(vec![format!(
-                "recipients/{}: not a scope name (letters, digits, _ and - only)",
-                String::from_utf8_lossy(&util::sanitize(b))
-            )]);
-        }
-        let name = String::from_utf8_lossy(name).into_owned();
+        let name = String::from_utf8_lossy(&b[..b.len() - 4]).into_owned();
         let list = dir.join(&n);
         let text = std::fs::read(&list).map_err(|e| vec![format!("cannot read {}: {}", list.display(), e.kind())])?;
         let r = pq::parse_recipients(&text).map_err(|why| vec![format!("recipients/{name}.txt: {why}")])?;

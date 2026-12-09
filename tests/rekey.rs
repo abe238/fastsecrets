@@ -349,6 +349,48 @@ fn a_refused_push_of_the_recovery_key_commit_is_undone() {
     assert_eq!(t.state(), before);
 }
 
+/// The scope-name rule (B8): a recipients list or a store file whose scope part breaks it
+/// stops the run before any scope is touched, each named; exit 1, nothing changed.
+#[test]
+fn a_name_that_is_not_a_scope_name_stops_the_run() {
+    let t = T::new("names");
+    std::fs::write(t.list("one"), format!("# this machine\n{}\n", t.me)).unwrap();
+    std::fs::write(t.file("one.env.age"), encrypt_to(&[&t.me], ONE)).unwrap();
+    t.publish();
+    let tail = "not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)";
+    for (list, store_file) in [(Some("Prod"), None), (None, Some("CON.env.age")), (Some("prn"), Some("Prod.logins.age"))] {
+        if let Some(l) = list {
+            std::fs::write(t.list(l), format!("# this machine\n{}\n", t.me)).unwrap();
+        }
+        if let Some(f) = store_file {
+            std::fs::write(t.file(f), encrypt_to(&[&t.me], ONE)).unwrap();
+        }
+        t.git(&["add", "-A"]);
+        t.git(&["commit", "-q", "-m", "a name by hand"]);
+        t.git(&["push", "-q"]);
+        let (before, files) = (t.state(), store_files(&t));
+        let (code, out, err) = rekey(&t);
+        assert_eq!((code, out.as_str()), (1, ""), "{err}");
+        let want: Vec<String> = list.map(|l| format!("recipients/{l}.txt")).into_iter().chain(store_file.map(|f| format!("store/{f}"))).collect();
+        let mut lines: Vec<String> = want.iter().map(|n| format!("fastsecrets rekey: {n}: {tail}\n")).collect();
+        if let Some(l) = lines.last_mut() {
+            l.insert_str(l.len() - 1, "; no scope was touched");
+        }
+        assert_eq!(err, lines.concat());
+        assert_eq!(t.state(), before);
+        assert!(store_files(&t) == files, "a store file changed");
+        for p in list.map(|l| t.list(l)).into_iter().chain(store_file.map(|f| t.file(f))) {
+            std::fs::remove_file(p).unwrap();
+        }
+        t.git(&["add", "-A"]);
+        t.git(&["commit", "-q", "-m", "gone"]);
+        t.git(&["push", "-q"]);
+    }
+    let (code, _, err) = rekey(&t);
+    assert_eq!(code, 0, "{err}");
+    has(&err, "fastsecrets rekey: scope one: moved\n");
+}
+
 /// Lists, and none with this machine's key: one line, exit 1, nothing changed. With one
 /// list of this machine's beside it, the scope it cannot read is named and the run passes.
 #[test]
