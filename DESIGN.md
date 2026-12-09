@@ -307,7 +307,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 - Handed to the bash side: every other command in a fixed list (`init set rm list edit purge login load
   sync verify export log update help`), `get` with `--copy`, and a `run` with a website login SPEC
   (`VAR=login:SITE[:FIELD]`). The program is `<dir of the canonicalized current executable>/../libexec/
-  fastsecrets/fastsecrets-<command>`, started with `execve` and the arguments after the command, never
+  fastsecrets/<version>/fastsecrets-<command>` (the binary's own version folder), started with `execve` and the arguments after the command, never
   looked up on PATH (the same rule as section 4). A name outside the list is a usage error (exit 2), so a
   command name never becomes a path. A missing script: exit 1 and a message naming the folder and how to
   install it. The script gets the caller's environment (macOS: the caller's own `__CF_USER_TEXT_ENCODING`
@@ -323,7 +323,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   (section 10).
 - `setup-libexec` writes the bash side, embedded in the binary at build time, to that folder (each file to
   a temp name, then renamed into place). It exists for `cargo install`, which installs only `bin/`.
-- Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/fastsecrets-<command>`,
+- Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/<version>/fastsecrets-<command>`,
   `_fastsecrets-lib` (sourced), `_fastsecrets-apply`, `_fastsecrets-export-write` and `VERSION`, which
   equals the crate version (unit test).
 - Tests: `tests/frontdoor.rs` (a copied binary in a temp prefix with stand-in scripts: arguments, a
