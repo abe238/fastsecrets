@@ -386,6 +386,10 @@ standin_rel() {
   (cd "$x" && tar -czf "$1/fastsecrets-$T.tar.gz" "fastsecrets-$T")
   sums "$1"; rm -rf "$x"
 }
+# (f) and (g) need the installer to ask the installed binary, which it never does as root.
+if [ "$(id -u)" = 0 ]; then
+  SKIPS="$SKIPS (f)(g)version-ask-time-outs(root never asks the installed binary)"
+else
 # (f) The installed binary (the version in use until now) does not answer in time: the
 # install goes on and exits 0, and no folder is removed, not even a never-used leftover:
 # which version is in use is not known.
@@ -418,6 +422,7 @@ grep -q -F "the old helper folders in $H/libexec/fastsecrets are kept: $H/bin/fa
   && ok || bad "(g) the kept folders were not reported: $(cat "$W/g.err")"
 [ "$(folders "$H")" = "0.0.1 0.0.2 0.0.3 " ] && ok || bad "(g) a folder was removed after a time-out: $(folders "$H")"
 echo "install-local: ran (g) a new binary that hangs once in place: exit nonzero in $dt seconds, folders now $(folders "$H")"
+fi
 # (h) The release's binary is killed by something else (exit 137 at once): that is "did not
 # run", not a time-out, so the installer also asks a copy next to the prefix, then refuses.
 standin_rel "$W/rel-selfkill" 0.0.2 selfkill
