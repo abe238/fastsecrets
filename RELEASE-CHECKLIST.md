@@ -124,8 +124,9 @@ checked only when it is done for the release at hand.
       After set B and set C, no served test helper and no `/tmp/fsc.*`, `/tmp/fsu.*` or
       `/tmp/fst16.*` folder may be left:
       `pgrep -fl '_fastsecrets-chip serve /tmp/(fsc|fsu|fst16)\.'` prints nothing and
-      `find /tmp -maxdepth 1 \( -name 'fsc.*' -o -name 'fsu.*' -o -name 'fst16.*' \)` prints nothing (CI's step `no helper or served test folder is left`
-      checks the same).
+      `find -H /tmp -maxdepth 1 \( -name 'fsc.*' -o -name 'fsu.*' -o -name 'fst16.*' \)` prints nothing (CI's step `no helper or served test folder is left`
+      checks the same). On a Mac `/tmp` is a link: without `-H`, `find` does not go into it
+      and prints nothing whatever is there.
       Match only that pattern, never any `_fastsecrets-chip serve`, which would also match
       the owner's own helper.
       The release's Mac tarballs hold the chip build of the helper, never the test one
