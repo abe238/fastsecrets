@@ -649,7 +649,7 @@ tests/bash/run-all.sh
 FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh
 # reader vs bash, byte for byte
 tests/harness/differential.sh target/debug/fastsecrets
-# the docs: markers, old names, links
+# the docs: markers, old names, links (--self-test proves each check can fail)
 tests/docs-check.sh
 # the upgrade page's commands against a 0.6.0 test store (stock age, tag v0.6.0)
 FASTSECRETS_TEST_STOCK_BIN=/folder/with/stock/age tests/upgrade-page.sh target/debug/fastsecrets
