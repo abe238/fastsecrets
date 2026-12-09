@@ -184,4 +184,52 @@ fi
 hasnt "sync status no longer names a 0.x job" "$(PATH="$REC:$PATH" S sync status 2>&1)" "0.x job"
 hasnt "nor does verify" "$(PATH="$REC:$PATH" S verify 2>&1)" "0.x job"
 rm -f "$PLIST" "$T/crontab.txt"
+
+# ---- the paths in the job, escaped or refused ----
+# mk_prefix DIR: an installed copy at DIR (helpers in DIR/libexec/fastsecrets/VER, a binary
+# that runs at DIR/bin/fastsecrets); prints the helpers folder.
+mk_prefix() {
+  mkdir -p "$1/bin" "$1/libexec/fastsecrets/$VER"; cp "$BIN"/* "$1/libexec/fastsecrets/$VER/"
+  printf '#!/bin/sh\nexit 0\n' >"$1/bin/fastsecrets"; chmod 755 "$1/bin/fastsecrets"
+  printf '%s' "$1/libexec/fastsecrets/$VER"
+}
+# refused DESC HELPERS STATE_DIR: install refused with one line that says why, and nothing
+# written. (A file system that cannot make the folder would refuse too, with another line.)
+refused() {
+  local before out r; before="$(job)"
+  out="$(SI "$2" "$3" 2>&1)"; r=$?
+  eq "$1: exit 1" "$r" "1"
+  eq "$1: one line" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "1"
+  has "$1: that the job's file cannot carry it" "$out" "cannot carry; nothing was installed"
+  eq "$1: the job is as it was" "$(job)" "$before"
+  no "$1: no state dir was made" test -e "$3"
+}
+if is_mac; then
+  # The plist is XML: & < > " ' as entities, read back by plutil as the path itself.
+  PX="$T/odd &<>\"' prefix"; HX="$(mk_prefix "$PX")"; SX="$T/odd &<>\"' state"
+  rc "install from a prefix with & < > \" ': exit 0" 0 SI "$HX" "$SX"
+  yes "the plist is well-formed" plutil -lint "$PLIST"
+  eq "the job runs that path" "$(plutil -extract ProgramArguments.0 raw -o - "$PLIST")" "$PX/bin/fastsecrets"
+  eq "its log is in that state dir" "$(plutil -extract StandardOutPath raw -o - "$PLIST")" "$SX/sync.launchd.log"
+  eq "the label as before" "$(plutil -extract Label raw -o - "$PLIST")" "com.fastsecrets.sync"
+  rm -f "$PLIST"
+  # A control character, or bytes that are not UTF-8, cannot go into a plist.
+  refused "a tab in the prefix" "$(mk_prefix "$T/tab$(printf '\t')prefix")" "$T/tab-state"
+  refused "a state dir that is not UTF-8" "$H" "$T/bad$(printf '\377')state"
+else
+  # cron: a plain path as before (pinned above), any other in single quotes, and the marker
+  # still at the end. Another job in the crontab stays.
+  printf '5 4 * * * echo another job\n' >"$T/crontab.txt"
+  PX="$T/sp ace"; HX="$(mk_prefix "$PX")"
+  rc "install from a prefix with a space: exit 0" 0 SI "$HX" "$T/sp-state"
+  has "the path is quoted" "$(job)" "17 * * * * '$PX/bin/fastsecrets' sync run >/dev/null 2>&1 # fastsecrets-sync"
+  eq "one marker line" "$(grep -c '# fastsecrets-sync$' "$T/crontab.txt")" "1"
+  has "another job is kept" "$(job)" "5 4 * * * echo another job"
+  # cron reads % as a newline, and ' cannot sit inside the quotes: refused, as is a control
+  # character, with the crontab as it was.
+  refused "a % in the prefix" "$(mk_prefix "$T/pc%prefix")" "$T/pc-state"
+  refused "a ' in the prefix" "$(mk_prefix "$T/q'prefix")" "$T/q-state"
+  refused "a tab in the prefix" "$(mk_prefix "$T/tab$(printf '\t')prefix")" "$T/tab-state"
+fi
+rm -f "$PLIST" "$T/crontab.txt"
 finish
