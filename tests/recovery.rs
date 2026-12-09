@@ -442,6 +442,34 @@ fn init_on_an_empty_store_then_test() {
     assert!(hits.is_empty(), "the passphrase was written to {hits:?}");
 }
 
+/// T8 on a store that `fastsecrets init` made (W6): its format file passes the check, and
+/// `recovery init` and `recovery test` work on it as on a store built by hand.
+#[test]
+fn init_and_test_on_a_store_that_init_made() {
+    let t = T::new("made");
+    // Not the store T builds by hand: init makes it, reusing this machine's key.
+    std::fs::remove_dir_all(t.dir()).unwrap();
+    let o = t.cmd(&["init", "--file"]).stdin(Stdio::null()).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read(t.dir().join("format")).unwrap(), b"1\n");
+    let origin = t.s.root.join("origin.git");
+    let o = Command::new(real_git()).args(["init", "-q", "--bare", "--initial-branch=main"]).arg(&origin).env_clear().output().unwrap();
+    assert!(o.status.success());
+    t.git(&["remote", "add", "origin", origin.to_str().unwrap()]);
+    t.git(&["push", "-q", "-u", "origin", "main"]);
+    let file = t.s.root.join("rk.age");
+    let (code, out) = t.typed(&["recovery", "init", "--own-passphrase", "--out", file.to_str().unwrap()], &[OWN, OWN, OWN]);
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    assert!(out.contains("enrolled in: all"), "{}", last_lines(&out));
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    let (code, out) = t.typed(&["recovery", "test", file.to_str().unwrap()], &[OWN]);
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    for want in ["recovery.pub: records this key", "recipients/all.txt: holds this key", "no store files yet"] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+}
+
 /// T8: two scopes with logins and a scope this machine cannot read, with --own-passphrase.
 /// Each scope it reads is re-encrypted by `edit --reencrypt` and opens with the recovery
 /// key; the other is named and left alone. Then the one-step stock command (plan 5.5 item

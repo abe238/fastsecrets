@@ -502,6 +502,9 @@ fn init_then_set_then_get_on_a_fresh_home() {
     let key = std::fs::read_to_string(home.join(".fastsecrets/key.txt")).unwrap();
     assert!(key.contains("AGE-SECRET-KEY-"), "a software key");
     assert_eq!(std::fs::metadata(home.join(".fastsecrets/key.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+    // The format file (plan D9): exactly "1\n", committed by the first commit with the rest.
+    assert_eq!(std::fs::read(store.join("format")).unwrap(), b"1\n");
+    assert_committed(&store, &gitconfig, &["fastsecrets init: all scope"]);
 
     let o = fs(&["set", "DEMO_TOKEN"], Some("dummy-value-for-tests"));
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
@@ -753,7 +756,301 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     assert_eq!(s(&o.stdout).trim(), pubkey);
     let head = Command::new("git").arg("-C").arg(&store).args(["log", "--format=%s"]).env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert_eq!(s(&head.stdout).trim(), "fastsecrets init: all scope");
+    assert_committed(&store, &withid, &["fastsecrets init: all scope"]);
     no_decoy_started(&decoys);
+}
+
+/// The store at `dir` as a finished init leaves it (plan D9): the commits are `subjects`
+/// (newest first), HEAD holds exactly .gitignore, format ("1\n") and recipients/all.txt,
+/// nothing is left uncommitted, and the binary's check reads the store (`_store` 0).
+fn assert_committed(dir: &Path, gitconfig: &Path, subjects: &[&str]) {
+    let git = |args: &[&str]| {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?} in {}: {}", dir.display(), s(&o.stderr));
+        s(&o.stdout)
+    };
+    let d = dir.display();
+    assert_eq!(git(&["log", "--format=%s"]), subjects.iter().map(|l| format!("{l}\n")).collect::<String>(), "{d}");
+    assert_eq!(git(&["show", "HEAD:format"]), "1\n", "{d}");
+    assert_eq!(git(&["ls-tree", "-r", "--name-only", "HEAD"]), ".gitignore\nformat\nrecipients/all.txt\n", "{d}");
+    assert_eq!(git(&["status", "--porcelain", "--untracked-files=all"]), "", "{d}");
+    let o = Command::new(env!("CARGO_BIN_EXE_fastsecrets")).arg("_store").env_clear().env("FASTSECRETS_DIR", dir).output().unwrap();
+    assert_eq!((o.status.code(), s(&o.stderr)), (Some(0), String::new()), "{d}");
+}
+
+/// What `init_finishes_what_a_stopped_init_left` and the tests after it share: a prefix with
+/// the helper scripts installed, a git identity, decoys for stock age, a key made once, and
+/// `init --file` run with any store folder, key and git.
+struct InitBox {
+    p: Prefix,
+    gitconfig: PathBuf,
+    decoys: PathBuf,
+    key: PathBuf,
+    pubkey: String,
+}
+
+impl InitBox {
+    fn new(tag: &str) -> InitBox {
+        let p = Prefix::new(tag);
+        assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
+        let gitconfig = p.root.join("gitconfig");
+        std::fs::write(&gitconfig, "[user]\n\tname = t\n\temail = t@example.invalid\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n")
+            .unwrap();
+        let decoys = decoys(&p.root);
+        let key = p.root.join("key.txt");
+        let o = p.cmd(&p.bin()).args(["key", "new", "--file"]).env("FASTSECRETS_KEY", &key).stdin(Stdio::null()).output().unwrap();
+        assert!(o.status.success(), "{}", s(&o.stderr));
+        let pubkey = s(&o.stdout).trim().to_string();
+        InitBox { p, gitconfig, decoys, key, pubkey }
+    }
+
+    /// `fastsecrets init --file` on `dir` with the key at `key`; `git_front` goes before
+    /// /usr/bin on PATH (a git that fails on purpose).
+    fn init(&self, dir: &Path, key: &Path, git_front: Option<&Path>) -> Output {
+        let front = git_front.map(|d| format!("{}:", d.display())).unwrap_or_default();
+        let mut c = self.p.cmd(&self.p.bin());
+        c.args(["init", "--file"])
+            .env("PATH", format!("{}:{front}/usr/bin:/bin", self.decoys.display()))
+            .env("FASTSECRETS_DIR", dir)
+            .env("FASTSECRETS_KEY", key)
+            .env("FASTSECRETS_BACKEND", "age")
+            .env("GIT_CONFIG_GLOBAL", &self.gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null());
+        retry_busy(|| c.output())
+    }
+
+    /// git, run by the test on `dir`.
+    fn git(&self, dir: &Path, args: &[&str]) {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", &self.gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", s(&o.stderr));
+    }
+
+    /// A folder holding a git that fails when its arguments include `word`, and otherwise
+    /// runs the real one.
+    fn failing_git(&self, word: &str) -> PathBuf {
+        let d = self.p.root.join(format!("git-fails-at-{word}"));
+        std::fs::create_dir_all(&d).unwrap();
+        let real = ["/usr/bin/git", "/bin/git"].iter().map(PathBuf::from).find(|p| p.is_file()).expect("git");
+        let f = d.join("git");
+        std::fs::write(
+            &f,
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = {word} ] && {{ echo 'git: stopped by the test' >&2; exit 1; }}; done\nexec '{}' \"$@\"\n",
+                real.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        d
+    }
+}
+
+/// W6 section 2: init writes the store folder, its format file, the key, the recipients
+/// file, .gitignore, the repository and the first commit, in that order. A run stopped after
+/// any of those (each built here by hand, or by a git that fails) is finished by the next
+/// run, with format committed. A store init made before format existed (committed, without
+/// it) gets format in a commit of its own. Finished, init again changes nothing.
+#[test]
+fn init_finishes_what_a_stopped_init_left() {
+    let b = InitBox::new("partial");
+    let rcpt = format!("# this machine\n{}\n", b.pubkey);
+    let at = |name: &str| {
+        let d = b.p.root.join("cases").join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    };
+    let first = "fastsecrets init: all scope";
+
+    // Stopped at the key: the folder and format are there, nothing else.
+    let d = at("key-failed");
+    let nokey = b.p.root.join("a-file/key.txt");
+    std::fs::write(b.p.root.join("a-file"), "x").unwrap();
+    let o = b.init(&d, &nokey, None);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    let err = s(&o.stderr);
+    assert!(
+        err.contains("could not create this machine's key; so far only the store folder and its format file exist: run fastsecrets init again to finish"),
+        "{err}"
+    );
+    assert!(!err.contains("nothing changed"), "{err}");
+    let mut names: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["format"]);
+    assert_eq!(std::fs::read(d.join("format")).unwrap(), b"1\n");
+    let newkey = b.p.root.join("new-key.txt");
+    let o = b.init(&d, &newkey, None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("created a file key"), "{}", s(&o.stderr));
+    assert_committed(&d, &b.gitconfig, &[first]);
+
+    // A key that does not read: the same, from the other key line.
+    let d = at("key-unreadable");
+    let badkey = b.p.root.join("bad-key.txt");
+    std::fs::write(&badkey, "not a key\n").unwrap();
+    let o = b.init(&d, &badkey, None);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    assert!(
+        s(&o.stderr).contains("so far only the store folder and its format file exist: run fastsecrets init again once the key is fixed"),
+        "{}",
+        s(&o.stderr)
+    );
+    let o = b.init(&d, &b.key, None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_committed(&d, &b.gitconfig, &[first]);
+
+    // Built by hand: each step's files, in init's order.
+    let steps: [(&str, &dyn Fn(&Path)); 5] = [
+        ("the folder", &|_: &Path| {}),
+        ("and format", &|d: &Path| std::fs::write(d.join("format"), "1\n").unwrap()),
+        ("and the recipients file", &|d: &Path| {
+            std::fs::create_dir_all(d.join("recipients")).unwrap();
+            std::fs::create_dir_all(d.join("store")).unwrap();
+            std::fs::write(d.join("recipients/all.txt"), &rcpt).unwrap();
+        }),
+        ("and .gitignore", &|d: &Path| std::fs::write(d.join(".gitignore"), "key.txt\n.edit.lock\n").unwrap()),
+        ("and the repository, with no commit", &|d: &Path| b.git(d, &["init", "-q"])),
+    ];
+    for n in 0..steps.len() {
+        let d = at(&format!("by-hand-{n}"));
+        for (_, make) in &steps[..=n] {
+            make(&d);
+        }
+        let o = b.init(&d, &b.key, None);
+        assert_eq!(o.status.code(), Some(0), "{}: {}", steps[n].0, s(&o.stderr));
+        assert_eq!(s(&o.stdout).trim(), b.pubkey, "{}", steps[n].0);
+        assert_committed(&d, &b.gitconfig, &[first]);
+    }
+
+    // Stopped by git: at `git init`, and at the first commit.
+    for word in ["init", "commit"] {
+        let d = at(&format!("git-fails-at-{word}"));
+        let o = b.init(&d, &b.key, Some(&b.failing_git(word)));
+        assert_eq!(o.status.code(), Some(1), "{word}: {}", s(&o.stderr));
+        assert_eq!(std::fs::read(d.join("format")).unwrap(), b"1\n", "{word}");
+        let o = b.init(&d, &b.key, None);
+        assert_eq!(o.status.code(), Some(0), "{word}: {}", s(&o.stderr));
+        assert_committed(&d, &b.gitconfig, &[first]);
+    }
+
+    // A store init made before format existed: committed, no format. Then the same store
+    // with format written but its commit not made (the next run stopped there).
+    for written in [false, true] {
+        let d = at(&format!("before-format-{written}"));
+        steps[2].1(&d);
+        steps[3].1(&d);
+        b.git(&d, &["init", "-q"]);
+        b.git(&d, &["add", ".gitignore", "recipients/all.txt"]);
+        b.git(&d, &["commit", "-q", "-m", first]);
+        if written {
+            std::fs::write(d.join("format"), "1\n").unwrap();
+        }
+        let o = b.init(&d, &b.key, None);
+        assert_eq!(o.status.code(), Some(0), "written {written}: {}", s(&o.stderr));
+        assert!(s(&o.stderr).contains("committed its format file"), "{}", s(&o.stderr));
+        assert_committed(&d, &b.gitconfig, &["fastsecrets init: format file", first]);
+        // Finished: init again changes nothing.
+        let o = b.init(&d, &b.key, None);
+        assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+        assert!(s(&o.stderr).contains("already set up") && s(&o.stderr).contains("nothing changed"), "{}", s(&o.stderr));
+        assert_committed(&d, &b.gitconfig, &["fastsecrets init: format file", first]);
+    }
+    no_decoy_started(&b.decoys);
+}
+
+/// W6 section 2: a format file this version does not read is never written over. init stops
+/// with the binary's line and leaves the folder byte for byte: a format of another version,
+/// beside a repository or alone, and a format that is a link (never followed).
+#[test]
+fn init_never_writes_over_a_format_it_does_not_read() {
+    let b = InitBox::new("newer");
+    let target = b.p.root.join("link-target");
+    for case in ["alone", "with a repository", "a link"] {
+        let d = b.p.root.join("cases").join(case.replace(' ', "-"));
+        std::fs::create_dir_all(&d).unwrap();
+        match case {
+            "alone" => std::fs::write(d.join("format"), "2\n").unwrap(),
+            "with a repository" => {
+                std::fs::write(d.join("format"), "2\n").unwrap();
+                b.git(&d, &["init", "-q"]);
+            }
+            _ => std::os::unix::fs::symlink(&target, d.join("format")).unwrap(),
+        }
+        let before = listing(&d);
+        let newkey = b.p.root.join(format!("key-{}.txt", case.replace(' ', "-")));
+        let o = b.init(&d, &newkey, None);
+        assert_eq!(o.status.code(), Some(1), "{case}: {}", s(&o.stderr));
+        assert_eq!(
+            s(&o.stderr),
+            format!("fastsecrets: {}/format is not one this version reads (a newer fastsecrets made it, or it is damaged)\n", d.display()),
+            "{case}"
+        );
+        assert!(o.stdout.is_empty(), "{case}");
+        assert_eq!(listing(&d), before, "{case}");
+        if case != "a link" {
+            assert_eq!(std::fs::read(d.join("format")).unwrap(), b"2\n", "{case}");
+        }
+        assert!(!newkey.exists(), "{case}: a key was made");
+    }
+    assert!(!target.exists(), "init wrote through the link");
+    no_decoy_started(&b.decoys);
+}
+
+/// W6 section 2: a clone of an empty remote (a folder with only .git) is a store init
+/// finishes; a store init made, cloned with `git clone`, passes the check.
+#[test]
+fn init_takes_an_empty_clone_and_its_store_clones_readable() {
+    let b = InitBox::new("clone");
+    let origin = b.p.root.join("origin.git");
+    let o = Command::new("git").args(["init", "-q", "--bare"]).arg(&origin).env("GIT_CONFIG_GLOBAL", &b.gitconfig).output().unwrap();
+    assert!(o.status.success());
+    let store = b.p.root.join("store");
+    let o = Command::new("git")
+        .arg("clone")
+        .arg("-q")
+        .arg(&origin)
+        .arg(&store)
+        .env("GIT_CONFIG_GLOBAL", &b.gitconfig)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", s(&o.stderr));
+    let names: Vec<String> = std::fs::read_dir(&store).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, [".git"]);
+    let o = b.init(&store, &b.key, None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_committed(&store, &b.gitconfig, &["fastsecrets init: all scope"]);
+    b.git(&store, &["push", "-q", "origin", "HEAD:main"]);
+    let copy = b.p.root.join("copy");
+    let o = Command::new("git")
+        .arg("clone")
+        .arg("-q")
+        .arg("--branch=main")
+        .arg(&origin)
+        .arg(&copy)
+        .env("GIT_CONFIG_GLOBAL", &b.gitconfig)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", s(&o.stderr));
+    assert_eq!(std::fs::read(copy.join("format")).unwrap(), b"1\n");
+    let o = Command::new(env!("CARGO_BIN_EXE_fastsecrets")).arg("_store").env_clear().env("FASTSECRETS_DIR", &copy).output().unwrap();
+    assert_eq!((o.status.code(), s(&o.stderr)), (Some(0), String::new()));
+    no_decoy_started(&b.decoys);
 }
 
 // ---- the store check (plan D9) ----------------------------------------------------------

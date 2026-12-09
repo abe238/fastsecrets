@@ -59,6 +59,7 @@ VER="$(cat "$R/libexec/fastsecrets/VERSION")"
 [ -x "$F" ] && [ -x "$W/prefix/libexec/fastsecrets/$VER/fastsecrets-init" ] && ok || bad "the layout is not bin/ + libexec/fastsecrets/$VER/"
 [ "$(ls "$W/prefix/libexec/fastsecrets")" = "$VER" ] && ok || bad "libexec/fastsecrets holds more than the version folder: $(ls "$W/prefix/libexec/fastsecrets" | tr '\n' ' ')"
 "${E[@]}" "$F" init --file >/dev/null 2>"$W/init.err" && ok || bad "init: $(tail -1 "$W/init.err")"
+[ "$(git -C "$W/home/.fastsecrets/store" show HEAD:format 2>/dev/null)" = 1 ] && ok || bad "init did not commit the format file (plan D9)"
 printf 'dummy-install-value' | "${E[@]}" "$F" set DEMO_TOKEN 2>"$W/set.err" && ok || bad "set: $(tail -1 "$W/set.err")"
 [ "$("${E[@]}" "$F" get DEMO_TOKEN 2>/dev/null)" = dummy-install-value ] && ok || bad "get did not read back the value"
 # shellcheck disable=SC2016
