@@ -24,16 +24,25 @@ yes "git reads it: no text attribute on a store file" test "$(D check-attr text 
 rc "init again: nothing to do" 0 S init --file
 eq "and it changed nothing" "$(D log --format=%s | tr '\n' ';')" "fastsecrets init: all scope;"
 
-# A prepared repository (no commit yet) with its own .gitattributes: init keeps the file as
-# it is and commits it, as it does a prepared repository's own .gitignore.
+# A prepared repository (no commit yet) with its own .gitattributes: refused, as before
+# plan D11, and the file left as it is. A store without `* -text` is the one a
+# core.autocrlf=true clone cannot read.
 P="$T/prepared"; mkdir -p "$P"; git -C "$P" init -q
 printf '*.md text\n' >"$P/.gitattributes"; cp "$P/.gitattributes" "$T/own-attrs"
-rc "init on a prepared repository with its own .gitattributes" 0 \
-  env FASTSECRETS_DIR="$P" FASTSECRETS_KEY="$T/p.key" FASTSECRETS_STATE_DIR="$T/p-state" "$FS" init --file
-yes "keeps that file byte for byte" cmp -s "$T/own-attrs" "$P/.gitattributes"
-git -C "$P" show HEAD:.gitattributes >"$T/own-attrs.committed" 2>/dev/null
-yes "and commits it as it is" cmp -s "$T/own-attrs" "$T/own-attrs.committed"
-eq "nothing left uncommitted there" "$(git -C "$P" status --porcelain --untracked-files=all)" ""
+out="$(env FASTSECRETS_DIR="$P" FASTSECRETS_KEY="$T/p.key" FASTSECRETS_STATE_DIR="$T/p-state" "$FS" init --file 2>&1)"; r=$?
+eq "init on a prepared repository with its own .gitattributes: refused" "$r" "1"
+has "as a folder init did not start" "$out" "already holds a store or other files"
+yes "the file is as it was" cmp -s "$T/own-attrs" "$P/.gitattributes"
+no "and nothing was committed" git -C "$P" rev-parse --verify -q HEAD
+# The first commit holds init's own files and nothing else: a file staged in a prepared
+# repository and then deleted from the folder (init refuses while it is there) used to go
+# into that commit, plaintext and all.
+P2="$T/prepared-staged"; mkdir -p "$P2"; git -C "$P2" init -q
+printf 'not-a-real-token\n' >"$P2/creds.txt"; git -C "$P2" add creds.txt; rm -f "$P2/creds.txt"
+rc "init on a prepared repository with a staged, deleted file" 0 \
+  env FASTSECRETS_DIR="$P2" FASTSECRETS_KEY="$T/p2.key" FASTSECRETS_STATE_DIR="$T/p2-state" "$FS" init --file
+eq "its first commit holds init's files only" "$(git -C "$P2" ls-tree -r --name-only HEAD | tr '\n' ' ')" ".gitattributes .gitignore format recipients/all.txt "
+no "the staged file is not in it" git -C "$P2" cat-file -e HEAD:creds.txt
 # A .gitattributes that is a link is never written through. A link to a file: the folder
 # is not one init started (as before). A link to nothing: init goes on without the file.
 for kind in file nothing; do
