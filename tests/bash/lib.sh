@@ -10,6 +10,8 @@
 #     PATH by stubs that fail, so a path that would reach the login session, the
 #     keychain, the clipboard or root cannot (the one absolute path, /usr/bin/dscl in
 #     'export', sits behind a terminal check that no test passes);
+#   - age, age-keygen and age-plugin-se are decoys first on PATH that log each start, and
+#     finish() fails the test file if one started: no helper runs stock age;
 #   - the tests that need the real keychain search list, the real clipboard or the
 #     Secure Enclave chip are skipped unless FASTSECRETS_TEST_SYSTEM=1;
 #   - traps (plan T9): a made-up 0.x store, key and state sit at the old default folders
@@ -96,13 +98,23 @@ git config --global init.defaultBranch main
 # install guard in fastsecrets-sync ever broke, a test would unload the real hourly job or
 # rewrite the real crontab. Inside the sandbox both commands simply fail.
 system_tests() { [ "${FASTSECRETS_TEST_SYSTEM:-}" = 1 ]; }
+# Each stub writes its name (never its arguments) to $T/stubs.log.
 mkdir -p "$T/nope"
-printf '#!/bin/sh\nexit 1\n' >"$T/nope/launchctl"
+printf '#!/bin/sh\nprintf "%%s\\n" "${0##*/}" >>"%s/stubs.log"\nexit 1\n' "$T" >"$T/nope/launchctl"
 stubs="crontab sudo"
 system_tests || stubs="$stubs security osascript pbcopy pbpaste"
 for c in $stubs; do cp "$T/nope/launchctl" "$T/nope/$c"; done
 chmod +x "$T/nope"/*
 export PATH="$T/nope:$PATH"
+# No helper runs stock age (W5): decoys named age, age-keygen and age-plugin-se come first
+# on PATH and write each start, with its arguments, to $T/decoys.log; finish() fails the
+# file if there is a line in it.
+mkdir -p "$T/decoys"
+for c in age age-keygen age-plugin-se; do
+  printf '#!/bin/sh\nprintf "%%s\\n" "${0##*/} $*" >>"%s/decoys.log"\nexit 1\n' "$T" >"$T/decoys/$c"
+done
+chmod +x "$T/decoys"/*
+export PATH="$T/decoys:$PATH"
 case "$HOME" in "$T"/*) ;; *) echo "lib.sh: HOME is not inside the sandbox; refusing to run" >&2; exit 1 ;; esac
 
 # The built binary, for the commands it answers itself (`key`, `recovery`) and for helpers that call it
@@ -163,6 +175,7 @@ _cleanup_hooks=""
 finish() {
   eval "$_cleanup_hooks"
   _check_traps
+  if [ -s "$T/decoys.log" ]; then fail "stock age was run: $(head -3 "$T/decoys.log" | tr '\n' ';')"; else pass; fi
   [ -n "${FASTSECRETS_KEYCHAIN:-}" ] && security delete-keychain "$FASTSECRETS_KEYCHAIN" >/dev/null 2>&1
   rm -rf "${T:?}"
   echo "$TEST_NAME: $PASS passed, $FAIL failed"
