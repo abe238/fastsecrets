@@ -1,0 +1,13 @@
+# Run B: tag v0.0.2-rc.1 (a candidate), tap secret set to a placeholder
+
+release: success
+  build (aarch64-apple-darwin, macos-26): success | 
+  build (aarch64-unknown-linux-musl, ubuntu-24.04-arm): success | 
+  build (x86_64-unknown-linux-musl, ubuntu-24.04): success | 
+  build (x86_64-apple-darwin, macos-26-intel): success | 
+  release: success | GitHub Release=success; Update the Homebrew tap (through the contents API, no git identity needed)=skipped
+  crates-io: skipped | 
+
+releases after the run:
+[{"isDraft":false,"isLatest":false,"isPrerelease":true,"tagName":"v0.0.2-rc.1"},{"isDraft":false,"isLatest":true,"isPrerelease":false,"tagName":"v0.0.1"}]
+

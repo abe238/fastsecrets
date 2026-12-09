@@ -1,0 +1,73 @@
+# Run C: tag v0.0.3 (a plain version), tap secret set to a placeholder
+
+JOB build (x86_64-apple-darwin, macos-26-intel) = success
+   Set up job = success
+   Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   The tag matches the version = success
+   Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca = success
+   musl tools = skipped
+   Build = success
+   Smoke test (targets this runner can execute) = skipped
+   Package = success
+   Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 = success
+   Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   Complete job = success
+JOB build (aarch64-apple-darwin, macos-26) = success
+   Set up job = success
+   Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   The tag matches the version = success
+   Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca = success
+   musl tools = skipped
+   Build = success
+   Smoke test (targets this runner can execute) = success
+   Package = success
+   Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 = success
+   Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   Complete job = success
+JOB build (x86_64-unknown-linux-musl, ubuntu-24.04) = success
+   Set up job = success
+   Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   The tag matches the version = success
+   Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca = success
+   musl tools = success
+   Build = success
+   Smoke test (targets this runner can execute) = success
+   Package = success
+   Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 = success
+   Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   Complete job = success
+JOB build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) = success
+   Set up job = success
+   Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   The tag matches the version = success
+   Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca = success
+   musl tools = success
+   Build = success
+   Smoke test (targets this runner can execute) = success
+   Package = success
+   Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 = success
+   Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   Complete job = success
+JOB release = failure
+   Set up job = success
+   Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 = success
+   SHA256SUMS = success
+   Homebrew formula = success
+   GitHub Release = success
+   Update the Homebrew tap (through the contents API, no git identity needed) = failure
+   Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262 = success
+   Complete job = success
+JOB crates-io = skipped
+
+why the tap step failed (the placeholder is not a token):
+  gh: Bad credentials (HTTP 401)
+    "message": "Bad credentials",
+    "status": "401"
+
+releases after the run:
+  v0.0.3 prerelease=false draft=false
+  v0.0.2-rc.1 prerelease=true draft=false
+  v0.0.1 prerelease=false draft=false
+
+releases/latest (API): v0.0.3

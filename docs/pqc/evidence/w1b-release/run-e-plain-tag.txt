@@ -1,0 +1,76 @@
+Run E: tag v0.0.5 (plain), scratch commit 6d377a8, workflow of fastsecrets commit b995ea6
+Tap secret: placeholder (set). Crate: publish = false. crates.io answered 404 for fastsecrets 0.0.5
+before the tag was pushed. Run 47990090307, 2026-12-08.
+
+Jobs and steps (set-up and clean-up steps left out):
+  build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+    The tag matches the version: success
+    Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+    musl tools: success
+    Build: success
+    The chip helper (Mac targets): skipped
+    Package: success
+    Check the tarball: success
+  preflight failure
+    Is this version already on crates.io (published by hand)?: success
+    Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: failure
+    crates.io handed out a publish token: skipped
+    No tap token: skipped
+    The tap token reaches the tap (reads only): failure
+  build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+    The tag matches the version: success
+    Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+    musl tools: success
+    Build: success
+    The chip helper (Mac targets): skipped
+    Package: success
+    Check the tarball: success
+  build (aarch64-apple-darwin, macos-26, yes) success
+    The tag matches the version: success
+    Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+    musl tools: skipped
+    Build: success
+    The chip helper (Mac targets): success
+    Package: success
+    Check the tarball: success
+  build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+    The tag matches the version: success
+    Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca: success
+    musl tools: skipped
+    Build: success
+    The chip helper (Mac targets): success
+    Package: success
+    Check the tarball: success
+  release skipped
+  crates-io skipped
+
+Preflight, the decisive lines:
+  Retrieved JWT token successfully
+  ##[error]Failed to retrieve token from Cargo registry. Status: 400. Error: No Trusted Publishing config found for repository `<the scratch repository>`.
+  GET repos/abe238/homebrew-tap: HTTP/2.0 401 Unauthorized
+  gh: Bad credentials (HTTP 401)
+  the tap token cannot read the tap
+  No token to revoke
+
+Package checks:
+  check-package: aarch64-unknown-linux-musl: ok: layout, version folder 0.0.5
+  check-package: aarch64-unknown-linux-musl: ok: no chip helper
+  check-package: aarch64-unknown-linux-musl: ok: bin/fastsecrets version: fastsecrets 0.0.5
+  check-package: aarch64-apple-darwin: ok: layout, version folder 0.0.5
+  check-package: aarch64-apple-darwin: ok: chip helper: signed, x86_64 arm64, minimum system 14.0 for both, not the test-keys build
+  check-package: aarch64-apple-darwin: ok: bin/fastsecrets version: fastsecrets 0.0.5
+  check-package: aarch64-apple-darwin: _chip answered: yes (exit 0)
+  check-package: aarch64-apple-darwin: ok: _chip answer starts with 'yes'
+  check-package: x86_64-unknown-linux-musl: ok: layout, version folder 0.0.5
+  check-package: x86_64-unknown-linux-musl: ok: no chip helper
+  check-package: x86_64-unknown-linux-musl: ok: bin/fastsecrets version: fastsecrets 0.0.5
+  check-package: x86_64-apple-darwin: ok: layout, version folder 0.0.5
+  check-package: x86_64-apple-darwin: ok: chip helper: signed, x86_64 arm64, minimum system 14.0 for both, not the test-keys build
+  check-package: x86_64-apple-darwin: ok: bin/fastsecrets version: fastsecrets 0.0.5
+  check-package: x86_64-apple-darwin: _chip answered: no: no Secure Enclave (exit 0)
+  check-package: x86_64-apple-darwin: ok: _chip answer starts with 'no: no Secure Enclave'
+
+After the run:
+  gh release view v0.0.5: release not found
+  releases/latest (API): v0.0.3
+  crates.io fastsecrets 0.0.5: HTTP 404

@@ -1,0 +1,6 @@
+afu-probe: access control: ok
+afu-probe: make P-256: ok
+afu-probe: make ML-KEM-768: ok
+chip keys made: 2 (one P-256, one ML-KEM-768; one key pair in the product's terms)
+afu-probe: P-256 reload and exchange: ok, secrets match
+afu-probe: ML-KEM-768 reload and step: ok, secrets match

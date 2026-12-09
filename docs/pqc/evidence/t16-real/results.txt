@@ -1,0 +1,100 @@
+fastsecrets chip-read timing, plan T16 (tests/chip_speed.rs)
+
+mode: real chip
+run: valid
+machine: Mac17,9, Apple M5 Pro
+macOS: ProductName: macOS ProductVersion: 27.2.1 BuildVersion: 26B131
+__CF_USER_TEXT_ENCODING: present in the harness's environment; given to rows 1 3 4 7 8 11 12 13 (set), left out of rows 2 5 6 9 10 (missing); its value is never written
+keys: 1 key request: 2 Secure Enclave keys
+store: one secret in one scope file per row (<run>/rN/dir/store/t16.env.age), two entries each:
+  rows 3 to 10: the post-quantum chip key, then an age1pq1 recovery recipient (the age crate)
+  rows 11 to 13: the post-quantum file key, then the same age1pq1 recovery recipient; the same file bytes in each
+  rows 1 and 2: two p256tag entries (0.6.0's tag rule, written by the harness): the classic chip key (the P-256 half of the key above), then a throwaway software P-256 key made in memory, which stands in for the classic recovery key
+reads: a fresh process per read, the key file over a pipe on standard input; back to back 306 per row in six rounds, the row order shuffled each round (seed 20261208); after rest 156 rounds of one read per row, 2000 ms of rest before each, the row order shuffled each round (seed 20261207), six blocks
+a row gives no verdict when fewer of its reads succeeded than the plan's minimum (300 back to back, 150 after rest; the defaults take 306 and 156), when more than 1% of its reads failed (up to 1% are left out of the numbers and named), when its phase is busy, when it was not served, or when the run is not valid
+
+load average, 1 minute (a phase whose start or end is above 9 is busy: does not count):
+  run: start 3.50, end 1.90
+  back to back: start 3.50, end 3.35
+  after rest: start 3.24, end 1.81
+
+back to back (ms)
+row  binary           key                    option variable    n fail     p50      p5     p95     p99    mean  labels
+  1  0.6.0 baseline   classic chip key       n/a    set       306    0    8.52    7.79    9.27    9.56    8.52  
+  2  0.6.0 baseline   classic chip key       n/a    missing   306    0    9.03    8.54    9.79   10.86    9.08  
+  3  default build    post-quantum chip key  off    set       306    0   16.22   15.47   17.24   17.91   16.25  
+  4  default build    post-quantum chip key  on     set       306    0   12.33   11.71   13.28   13.92   12.40  served
+  5  default build    post-quantum chip key  off    missing   306    0   17.63   16.80   18.64   19.39   17.65  
+  6  default build    post-quantum chip key  on     missing   306    0   13.48   12.82   14.47   18.15   13.59  served
+  7  on-demand build  post-quantum chip key  off    set       306    0   16.03   15.35   16.88   17.63   16.07  
+  8  on-demand build  post-quantum chip key  on     set       306    0   11.78   11.15   12.68   13.71   11.88  served
+  9  on-demand build  post-quantum chip key  off    missing   306    0   16.15   15.47   17.09   17.53   16.21  
+ 10  on-demand build  post-quantum chip key  on     missing   306    0   11.68   11.00   12.59   13.15   11.71  served
+ 11  0.6.0 baseline   post-quantum file key  n/a    set       306    0    2.68    2.29    3.22    3.38    2.68  
+ 12  default build    post-quantum file key  n/a    set       306    0    2.87    2.50    3.43    3.63    2.90  
+ 13  on-demand build  post-quantum file key  n/a    set       306    0    1.82    1.65    2.18    2.39    1.87  
+
+after rest (ms)
+row  binary           key                    option variable    n fail     p50      p5     p95     p99    mean  labels
+  1  0.6.0 baseline   classic chip key       n/a    set       156    0   14.91   10.85   17.05   17.44   14.81  
+  3  default build    post-quantum chip key  off    set       156    0   22.19   18.75   26.30   27.36   22.34  
+  4  default build    post-quantum chip key  on     set       156    0   17.73   14.01   20.54   21.14   17.76  served
+  7  on-demand build  post-quantum chip key  off    set       156    0   21.91   19.19   25.47   26.36   22.10  
+  8  on-demand build  post-quantum chip key  on     set       156    0   17.67   13.68   19.60   22.76   17.54  served
+ 11  0.6.0 baseline   post-quantum file key  n/a    set       156    0    7.63    3.82    9.15   10.13    7.48  
+ 12  default build    post-quantum file key  n/a    set       156    0    7.90    4.13    9.29   10.35    7.77  
+ 13  on-demand build  post-quantum file key  n/a    set       156    0    5.89    2.94    7.37    8.66    5.76  
+
+gate lines (printed and written, never asserted):
+  gate, chip, back to back, default build: row 3 p50 minus row 1 p50 = 7.70 ms (limit 4.0 ms): does not meet
+  gate, chip, back to back, on-demand build: row 7 p50 minus row 1 p50 = 7.51 ms (limit 4.0 ms): does not meet
+  after rest, chip, default build (recorded): row 3 p50 minus row 1 p50 = 7.28 ms (limit 4.0 ms): goes to the owner
+  after rest, chip, on-demand build (recorded): row 7 p50 minus row 1 p50 = 7.00 ms (limit 4.0 ms): goes to the owner
+  gate, file key, back to back: row 12 p50 minus row 11 p50 = 0.19 ms (limit 1.0 ms): meets
+  gate, file key, back to back: row 12 p50 = 2.87 ms (under 10 ms): meets
+
+the helper that stays running (rows 4, 6, 8, 10; recorded, none gates): "served" when at every block boundary the row's helper is the same single process (found by its run folder) and no last-fallback appeared, and every positive proof (a traced read before and after each phase: served: read, no helper start) passed
+  row 4: served; back to back: 0 blocks with a fallback, 0 helper changes; after rest: 0 blocks with a fallback, 0 helper changes
+    row 4, before the phase back to back: served: read, no helper start
+    row 4, after the phase back to back: served: read, no helper start
+    row 4, before the phase after rest: served: read, no helper start
+    row 4, after the phase after rest: served: read, no helper start
+  row 6: served; back to back: 0 blocks with a fallback, 0 helper changes
+    row 6, before the phase back to back: served: read, no helper start
+    row 6, after the phase back to back: served: read, no helper start
+  row 8: served; back to back: 0 blocks with a fallback, 0 helper changes; after rest: 0 blocks with a fallback, 0 helper changes
+    row 8, before the phase back to back: served: read, no helper start
+    row 8, after the phase back to back: served: read, no helper start
+    row 8, before the phase after rest: served: read, no helper start
+    row 8, after the phase after rest: served: read, no helper start
+  row 10: served; back to back: 0 blocks with a fallback, 0 helper changes
+    row 10, before the phase back to back: served: read, no helper start
+    row 10, after the phase back to back: served: read, no helper start
+
+the 0.6.0 chip path, proved without timing:
+  the tag of tests/fixtures/p256tag-go-age-1.3.2.age, recomputed from its share and its .recipient with the harness's tag rule: equal
+  a 0.6.0 chip store written as rows 1 and 2's, to two software keys: its second entry opens with p256tag::unwrap_body and that key's scalar, and the age crate reads the file with that file key: ok
+
+builds (labeled by their build-info.txt, never by version):
+  default build, build-info.txt:
+    commit: 0a451dfdf3eeb4369290c018c505325e9903fbcb (clean)
+    build: MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked --target aarch64-apple-darwin
+    features: default (prelink-frameworks)
+    helper: chip build (scripts/build-chip-helper.sh)
+    sha256:
+    7067a686791499971813cfc21cfc342806066881f7d3343bf73464da0dee9779  bin/fastsecrets
+    be40f409d6f9ce4af79a006c5e83c59a1a3e4e38aa54a89535a45020ad5b9a63  libexec/fastsecrets/0.6.0/_fastsecrets-chip
+  on-demand build, build-info.txt:
+    commit: 0a451dfdf3eeb4369290c018c505325e9903fbcb (clean)
+    build: MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked --target aarch64-apple-darwin --no-default-features
+    features: none (--no-default-features)
+    helper: chip build (scripts/build-chip-helper.sh)
+    sha256:
+    1c58106854b872f19306cab8d6b584c1eb6ab7846071f23db9c5d6bc6e2c9d23  bin/fastsecrets
+    be40f409d6f9ce4af79a006c5e83c59a1a3e4e38aa54a89535a45020ad5b9a63  libexec/fastsecrets/0.6.0/_fastsecrets-chip
+  0.6.0 baseline: sha256 5cdd4b3b5db9e093ce54c758c1ac259a40b8b6488fe2f67cc242a36f989e5dc7 at the start, 5cdd4b3b5db9e093ce54c758c1ac259a40b8b6488fe2f67cc242a36f989e5dc7 at the end
+
+not measured here:
+  T16's cold reads, reads near the size limit and the Linux gates: tests/harness/bench.sh and W8's measured numbers
+  a like-for-like on-demand 0.6.0 baseline: T16 compares against the released 0.6.0 binary, which is the default build
+  retries inside a read (0.6.0 and the new reader retry a failed key exchange once after 30 ms and still exit 0) are not visible to timed reads; they can only make a read slower

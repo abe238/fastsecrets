@@ -1,0 +1,76 @@
+diff --git a/src/chip_macos.rs b/src/chip_macos.rs
+index 111c8b8..390335f 100644
+--- a/src/chip_macos.rs
++++ b/src/chip_macos.rs
+@@ -281,7 +281,9 @@ impl Running {
+                 return Err(Fault::ExitedWithError);
+             }
+             self.left_ms().ok_or(Fault::Timeout)?;
+-            std::thread::sleep(std::time::Duration::from_millis(1));
++            // DIAG ONLY, never merged.
++            let us = if std::env::var("FASTSECRETS_DIAG_EXIT").as_deref() == Ok("spin") { 50 } else { 1000 };
++            std::thread::sleep(std::time::Duration::from_micros(us));
+         }
+     }
+ }
+diff --git a/src/chipread.rs b/src/chipread.rs
+index 441a179..3d6c365 100644
+--- a/src/chipread.rs
++++ b/src/chipread.rs
+@@ -376,6 +376,14 @@ impl<'k, B: Backend> ChipIdentity<'k, B> {
+     ) -> Result<FileKey, (Fault, Step)> {
+         // The P-256 step while the helper starts. Its public half is checked before the key
+         // exchange, so no secret of a key that is not the key file's is ever made.
++        // DIAG ONLY, never merged: FASTSECRETS_DIAG_ORDER=answer-first waits for the ML-KEM
++        // answer before the P-256 step.
++        let mut answer = Some(answer);
++        let mut early = None;
++        if std::env::var("FASTSECRETS_DIAG_ORDER").as_deref() == Ok("answer-first") {
++            early = Some((answer.take().unwrap())().map_err(|f| (f, Step::Answer))?);
++            crate::trace::mark("ML-KEM: answer in (first)");
++        }
+         let p256 = self.backend.p256(self.key.p256_blob()).map_err(|f| (f, Step::P256))?;
+         crate::trace::mark("P-256: key loaded");
+         let ours = p256.public_x963().map_err(|e| (p256_fault(e), Step::P256))?;
+@@ -385,7 +393,10 @@ impl<'k, B: Backend> ChipIdentity<'k, B> {
+         crate::trace::mark("P-256: public half checked");
+         let ss_t = p256_step(&*p256, entries).map_err(|f| (f, Step::P256))?;
+         crate::trace::mark("P-256: exchange done");
+-        let answer = answer().map_err(|f| (f, Step::Answer))?;
++        let answer = match early {
++            Some(a) => a,
++            None => (answer.take().unwrap())().map_err(|f| (f, Step::Answer))?,
++        };
+         crate::trace::mark("ML-KEM: answer in");
+         if answer.build != expected_build() {
+             return Err((Fault::WrongBuild, Step::Checks));
+diff --git a/src/se_macos.rs b/src/se_macos.rs
+index 6d9e270..5ee8049 100644
+--- a/src/se_macos.rs
++++ b/src/se_macos.rs
+@@ -450,6 +450,25 @@ impl SeKey {
+     /// kSecUseAuthenticationContext: a context that forbids prompts})` (`Auth`).
+     pub fn load(handle: &[u8]) -> Result<SeKey, EcdhError> {
+         let a = api()?;
++        // DIAG ONLY, never merged: FASTSECRETS_DIAG_NOCTX=1 loads the key without the context.
++        if std::env::var("FASTSECRETS_DIAG_NOCTX").as_deref() == Ok("1") {
++            let h = data(a, handle).ok_or("CFDataCreate failed")?;
++            // SAFETY: constant byte string.
++            let toid = Cf::new(unsafe { (a.CFStringCreateWithBytes)(ptr::null(), b"toid".as_ptr(), 4, UTF8, 0) })
++                .ok_or("CFString failed")?;
++            let attrs = dict(
++                a,
++                &[a.kSecAttrKeyType, a.kSecAttrKeyClass, a.kSecAttrTokenID, toid.0],
++                &[a.kSecAttrKeyTypeECSECPrimeRandom, a.kSecAttrKeyClassPrivate, a.kSecAttrTokenIDSecureEnclave, h.0],
++            )
++            .ok_or("CFDictionaryCreate failed")?;
++            let mut err: CFTypeRef = ptr::null();
++            // SAFETY: as below.
++            let k = unsafe { (a.SecKeyCreateWithData)(h.0, attrs.0, &mut err) };
++            let Some(key) = Cf::new(k) else { return Err(cause(a, err, "SecKeyCreateWithData failed")) };
++            drop_err(err);
++            return Ok(SeKey { key, _no_prompt: None });
++        }
+         let ctx = no_prompt_context(auth()?).ok_or("cannot make a context that forbids prompts")?;
+         let h = data(a, handle).ok_or("CFDataCreate failed")?;
+         // SAFETY: constant byte string.

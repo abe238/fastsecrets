@@ -1,0 +1,12 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running tests/chip_real.rs (target/debug/deps/chip_real-76732792910671f8)
+
+running 1 test
+_chip answered: yes (exit Some(0))
+chip-prompt-key: made with the flag userPresence
+control: still blocked when killed after 3 s (exit None, 3.002853916s)
+chip keys made in this test: 1
+test a_key_that_needs_a_prompt_fails_at_once ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 3.79s
+

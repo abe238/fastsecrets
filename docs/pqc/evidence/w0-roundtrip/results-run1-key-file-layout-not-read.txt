@@ -1,0 +1,28 @@
+stock age v1.4.0, plugin v0.3.0, plugin on the test PATH is the scratch copy: True
+plugin key file: 5112 bytes, 6 lines, comment lines ['# created', '# access control', '# public key', '# public key (post-quantum)'], 1 identity line(s), 1 public key comment(s)
+ok     plugin `recipients --pq` gives one age1tagpq1 recipient
+FAILED the recipient equals the key file's public key comment
+ok     recipient decodes to 1249 bytes (ML-KEM-768 1184, then P-256 65)
+ok     plugin identity has the shape the spike reads (length, P-256 blob, length, ML-KEM blob) | 1817 bytes = 2 + 324 + 2 + 1489
+machine: Version 27.2.1 (Build 26B131)
+ok     plugin derives the same recipient from a key file we composed
+ok     control: stock age writes, stock age + plugin 0.3.0 reads (plugin key)
+   stock file, as age-inspect sees it: {     "version": "age-encryption.org/v1",     "postquantum": "yes",     "armor": false,     "stanza_types": [         "mlkem768p256tagv2"     ],     "sizes": {         "header": 1681,         "armor": 0,         "overhead": 32,         "min_payload": 36,         "max_payload": 36,         "min_padding": 0,         "max_padding": 0     } }
+FAILED stock age writes, the reader opens it with the chip (plugin key) | write 0  / read 1 fastsecrets get: 'DEMO_TOKEN': not read: the identity file /dev/stdin cannot be used natively (post-quantum Secure Enclave identity). Nothing is answered from a store this tool cannot fully read. Set SECRETS_FAST_AGE to the absolute path of an age binary to hand such files to it
+FAILED stock age writes (armored), the reader opens it with the chip (plugin key) | write 0  / read 1 fastsecrets get: 'DEMO_TOKEN': not read: the identity file /dev/stdin cannot be used natively (post-quantum Secure Enclave identity). Nothing is answered from a store this tool cannot fully read. Set SECRETS_FAST_AGE to the absolute path of an age binary to hand such files to it
+FAILED stock age writes for a file key and the chip key, the reader opens it with the chip (plugin key) | write 0  / read 1 fastsecrets get: 'DEMO_TOKEN': not read: the identity file /dev/stdin cannot be used natively (post-quantum Secure Enclave identity). Nothing is answered from a store this tool cannot fully read. Set SECRETS_FAST_AGE to the absolute path of an age binary to hand such files to it
+ok       and with the file key (plugin key)
+FAILED   same stock file through backend helper-both (plugin key) | 1 fastsecrets get: 'DEMO_TOKEN': not read: the identity file /dev/stdin cannot be used natively (post-quantum Secure Enclave identity). Nothing is answered from a store this tool cannot fully read. Set SECRETS_FAST_AGE to the absolute path of an age binary to hand such files to it
+ok     stock age writes, the reader opens it with the chip (our key)
+ok     stock age writes (armored), the reader opens it with the chip (our key)
+ok     stock age writes for a file key and the chip key, the reader opens it with the chip (our key)
+ok       and with the file key (our key)
+ok       same stock file through backend helper-both (our key)
+ok     the pinned age crate writes, stock age + plugin 0.3.0 reads (plugin key)
+FAILED   and the reader opens the same file (plugin key) | 1 fastsecrets get: 'DEMO_TOKEN': not read: the identity file /dev/stdin cannot be used natively (post-quantum Secure Enclave identity). Nothing is answered from a store this tool cannot fully read. Set SECRETS_FAST_AGE to the absolute path of an age binary to hand such files to it
+ok     the pinned age crate writes, stock age + plugin 0.3.0 reads (our key)
+ok       and the reader opens the same file (our key)
+ok     a file for the plugin key does not open with the other chip key | exit 1
+ok       and stock age + plugin refuse it with the other key too | exit 1
+
+22 checks, 6 failed. Chip keys made in this run: 2 identities (4 chip keys: P-256 and ML-KEM-768 for each), plus one unused software key.

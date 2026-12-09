@@ -1,0 +1,34 @@
+# Run A: tag v0.0.1 (a plain version), no tap secret set
+
+build (aarch64-unknown-linux-musl, ubuntu-24.04-arm): success
+build (x86_64-unknown-linux-musl, ubuntu-24.04): success
+build (x86_64-apple-darwin, macos-26-intel): success
+build (aarch64-apple-darwin, macos-26): success
+release: success
+crates-io: failure
+
+release job steps:
+  Set up job=success
+  Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262=success
+  Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093=success
+  SHA256SUMS=success
+  Homebrew formula=success
+  GitHub Release=success
+  Update the Homebrew tap (through the contents API, no git identity needed)=skipped
+  Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262=success
+  Complete job=success
+
+crates-io job steps:
+  Set up job=success
+  Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262=success
+  Skip if this version is already on crates.io (published by hand)=success
+  Run dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca=success
+  Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9=failure
+  cargo publish=skipped
+  Post Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9=success
+  Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262=success
+  Complete job=success
+
+releases after the run:
+[{"isDraft":false,"isLatest":true,"isPrerelease":false,"tagName":"v0.0.1"}]
+

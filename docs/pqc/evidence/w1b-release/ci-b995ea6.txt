@@ -1,0 +1,62 @@
+CI on fastsecrets commit b995ea6 (branch claude/pqc-w1b-workflows), run 47988260646, 2026-12-08.
+
+Jobs:
+  core (ubuntu-24.04-arm) success
+  core (macos-26) success
+  core (ubuntu-24.04) success
+  chip (macos-26, aarch64-apple-darwin, yes) success
+  test (macos-15, v1.4.0) success
+  test (macos-15, v1.3.2) success
+  core (windows-2025) success
+  test (ubuntu-24.04, v1.4.0) success
+  test (ubuntu-24.04, v1.3.2) success
+  assurance (macos-26) success
+  assurance (ubuntu-24.04) success
+  chip (macos-26-intel, x86_64-apple-darwin, no: no Secure Enclave) success
+  test (macos-26, v1.4.0) success
+  test (macos-26, v1.3.2) success
+  chip-old-macos (macos-15-intel, x86_64-apple-darwin) success
+  chip-old-macos (macos-15, aarch64-apple-darwin) success
+
+chip (macos-26, Apple silicon): the package as release.yml builds it, then checked:
+  check-package: aarch64-apple-darwin: ok: layout, version folder 0.6.0
+  check-package: aarch64-apple-darwin: ok: chip helper: signed, x86_64 arm64, minimum system 14.0 for both, not the test-keys build
+  check-package: aarch64-apple-darwin: ok: bin/fastsecrets version: fastsecrets 0.6.0
+  check-package: aarch64-apple-darwin: _chip answered: yes (exit 0)
+  check-package: aarch64-apple-darwin: ok: _chip answer starts with 'yes'
+chip (macos-26-intel):
+  check-package: x86_64-apple-darwin: ok: layout, version folder 0.6.0
+  check-package: x86_64-apple-darwin: ok: chip helper: signed, x86_64 arm64, minimum system 14.0 for both, not the test-keys build
+  check-package: x86_64-apple-darwin: ok: bin/fastsecrets version: fastsecrets 0.6.0
+  check-package: x86_64-apple-darwin: _chip answered: no: no Secure Enclave (exit 0)
+  check-package: x86_64-apple-darwin: ok: _chip answer starts with 'no: no Secure Enclave'
+
+chip-old-macos (macos-15-intel), the package from the chip job, on macOS 15:
+  check-package: x86_64-apple-darwin: ok: layout, version folder 0.6.0
+  check-package: x86_64-apple-darwin: ok: chip helper: signed, x86_64 arm64, minimum system 14.0 for both, not the test-keys build
+  check-package: x86_64-apple-darwin: ok: bin/fastsecrets version: fastsecrets 0.6.0
+  check-package: x86_64-apple-darwin: _chip answered: no: macOS older than 26 (exit 0)
+  check-package: x86_64-apple-darwin: ok: _chip answer starts with 'no: macOS older than 26'
+chip-old-macos (macos-15, Apple silicon):
+  check-package: aarch64-apple-darwin: ok: layout, version folder 0.6.0
+  check-package: aarch64-apple-darwin: ok: chip helper: signed, x86_64 arm64, minimum system 14.0 for both, not the test-keys build
+  check-package: aarch64-apple-darwin: ok: bin/fastsecrets version: fastsecrets 0.6.0
+  check-package: aarch64-apple-darwin: _chip answered: no: macOS older than 26 (exit 0)
+  check-package: aarch64-apple-darwin: ok: _chip answer starts with 'no: macOS older than 26'
+
+Set C on macos-26 (Apple silicon), with stock age 1.4.0 and age-plugin-se 0.3.0 checked by SHA-256:
+  age.tar.gz: OK
+  se.zip: OK
+  test chip_round_trip_failures_and_halves ... _chip answered: yes (exit Some(0))
+  chip keys made in this test: 2
+  test stock_round_trip ... _chip answered: yes (exit Some(0))
+  chip keys made in this test: 2
+  test the_real_helper_refuses_a_software_key ... ok
+  test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 46.52s
+
+The prompt test, same job:
+  chip-prompt-key: made with the flag userPresence
+  control: still blocked when killed after 3 s (exit None, 3.039044417s)
+  chip keys made in this test: 1
+  test a_key_that_needs_a_prompt_fails_at_once ... ok
+  test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 3.47s

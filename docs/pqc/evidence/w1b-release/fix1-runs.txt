@@ -1,0 +1,196 @@
+W1b fix round 1 (fastsecrets commit 8bf6dc8): the release workflow in the private scratch repository, 2026-12-08.
+Each scratch commit is the tree of 8bf6dc8 with the version set, publish = false, no ci or audit workflow.
+
+Run D2: tag v0.0.6-rc.1 (candidate), scratch commit 20b08c1, run 47993837213. Placeholder tap secret set.
+  build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+      The tag matches the version: success
+      The chip helper (Mac targets): success
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (aarch64-apple-darwin, macos-26, yes) success
+      The tag matches the version: success
+      The chip helper (Mac targets): success
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  release success
+      Preflight ran in this attempt of the run: skipped
+      SHA256SUMS: success
+      Homebrew formula: success
+      GitHub Release: success
+  preflight skipped
+  tap skipped
+  crates-io skipped
+  GitHub release: v0.0.6-rc.1, prerelease=true
+
+Run E2: tag v0.0.7 (plain, not on crates.io), scratch commit 9cb9b58, run 47993843588. Placeholder tap secret set.
+  build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+      The tag matches the version: success
+      The chip helper (Mac targets): success
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (aarch64-apple-darwin, macos-26, yes) success
+      The tag matches the version: success
+      The chip helper (Mac targets): success
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  preflight failure
+      The run attempt this preflight runs in: success
+      Is this version already on crates.io (published by hand)?: success
+      Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: failure
+      crates.io handed out a publish token: skipped
+      No tap token: skipped
+      The tap token reaches the tap (reads only): failure
+  release skipped
+  crates-io skipped
+  tap skipped
+  GitHub release v0.0.7: release not found
+
+Run F: tag v0.6.0 (plain, already on crates.io), scratch commit 95715c4, run 47994445063. The placeholder
+tap secret was deleted before this run: no tap token. One scratch-only step added to the build job:
+the x86_64-unknown-linux-musl leg fails on run attempt 1.
+
+Attempt 1 (the tag push):
+  build (x86_64-unknown-linux-musl, ubuntu-24.04) failure
+      Scratch only, test F, this leg fails on the first attempt: failure
+      The tag matches the version: skipped
+      The chip helper (Mac targets): skipped
+      Check the tarball: skipped
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: skipped
+  build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) cancelled
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: skipped
+      The chip helper (Mac targets): skipped
+      Check the tarball: skipped
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: skipped
+  build (aarch64-apple-darwin, macos-26, yes) cancelled
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: skipped
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: skipped
+  build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) cancelled
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: skipped
+      The chip helper (Mac targets): skipped
+      Check the tarball: skipped
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: skipped
+  preflight skipped
+  release skipped
+  tap skipped
+  crates-io skipped
+
+Attempt 2 ("Re-run failed jobs"): preflight, skipped in attempt 1, runs again as a dependent of the build:
+  build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (aarch64-apple-darwin, macos-26, yes) success
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): success
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): success
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  preflight success
+      The run attempt this preflight runs in: success
+      Is this version already on crates.io (published by hand)?: success
+      Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+      crates.io handed out a publish token: skipped
+      No tap token: success
+      The tap token reaches the tap (reads only): skipped
+  release success
+      Preflight ran in this attempt of the run: success
+      SHA256SUMS: success
+      Homebrew formula: success
+      GitHub Release: success
+  tap success
+      No tap token: success
+      The formula attached to the release: skipped
+      Update the Homebrew tap (through the contents API, no git identity needed): skipped
+  crates-io success
+      Skip if this version is already on crates.io (published by hand): success
+      Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+      cargo publish: skipped
+  GitHub release: v0.6.0 prerelease=false assets=7; scratch latest: v0.6.0
+
+Attempt 3 (the release job alone re-run). The build and preflight jobs listed here were not run
+again: their start and end times are attempt 2's (build 05:29:06 to 05:31:21 UTC, preflight
+05:31:24 to 05:31:29 UTC); the release job started at 05:32:26 UTC.
+  release failure
+      Preflight ran in this attempt of the run: failure
+      SHA256SUMS: skipped
+      Homebrew formula: skipped
+      GitHub Release: skipped
+  build (x86_64-unknown-linux-musl, ubuntu-24.04) success
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  preflight success
+      The run attempt this preflight runs in: success
+      Is this version already on crates.io (published by hand)?: success
+      Run rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9: skipped
+      crates.io handed out a publish token: skipped
+      No tap token: success
+      The tap token reaches the tap (reads only): skipped
+  build (aarch64-unknown-linux-musl, ubuntu-24.04-arm) success
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): skipped
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (aarch64-apple-darwin, macos-26, yes) success
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): success
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  build (x86_64-apple-darwin, macos-26-intel, no: no Secure Enclave) success
+      Scratch only, test F, this leg fails on the first attempt: skipped
+      The tag matches the version: success
+      The chip helper (Mac targets): success
+      Check the tarball: success
+      Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02: success
+  tap skipped
+  crates-io skipped
+  The release job's first step said:
+    preflight ran in attempt 2, not in this attempt (3): use "Re-run all jobs" (or "Re-run failed jobs" after a build or preflight failure)
+
+After all three runs (checked 2026-12-08):
+  the real repository: latest release v0.6.0 (2026-12-06), newest tag v0.6.0
+  the Homebrew tap's formula: last commit 2026-12-04, "fastsecrets 0.5.0"
+  crates.io: max version 0.6.0, updated 2026-12-06

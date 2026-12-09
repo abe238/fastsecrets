@@ -1,0 +1,35 @@
+series: begin at 2026-12-07 15:38:57 UTC, 104 s used by the smoke run
+series: start results/timing-linux-2026-12-07-1.txt at 15:38:57 UTC, load 0.70, waited 0 s for load, 7096 s of the two hours left
+record-timing: timing mode (DIT): not available on this machine, measured without it
+record-timing: recorded run exit: 0
+series: end results/timing-linux-2026-12-07-1.txt rc=0 at 15:45:29 UTC, load 1.60, wall 392 s, steal ticks 17781, used 496 of 7200 s
+series: start results/timing-linux-2026-12-07-2.txt at 15:45:29 UTC, load 1.60, waited 0 s for load, 6704 s of the two hours left
+record-timing: timing mode (DIT): not available on this machine, measured without it
+record-timing: recorded run exit: 0
+series: end results/timing-linux-2026-12-07-2.txt rc=0 at 15:51:59 UTC, load 2.52, wall 390 s, steal ticks 16641, used 886 of 7200 s
+series: start results/timing-linux-2026-12-07-3.txt at 15:51:59 UTC, load 2.52, waited 0 s for load, 6314 s of the two hours left
+record-timing: timing mode (DIT): not available on this machine, measured without it
+record-timing: recorded run exit: 0
+series: end results/timing-linux-2026-12-07-3.txt rc=0 at 15:58:28 UTC, load 1.83, wall 389 s, steal ticks 15305, used 1275 of 7200 s
+series: start results/timing-linux-2026-12-07-4.txt at 15:58:28 UTC, load 1.83, waited 0 s for load, 5925 s of the two hours left
+record-timing: timing mode (DIT): not available on this machine, measured without it
+record-timing: recorded run exit: 0
+series: end results/timing-linux-2026-12-07-4.txt rc=0 at 16:05:26 UTC, load 4.44, wall 418 s, steal ticks 45147, used 1693 of 7200 s
+series: start results/timing-linux-2026-12-07-5.txt at 16:05:56 UTC, load 3.22, waited 30 s for load, 5507 s of the two hours left
+record-timing: timing mode (DIT): not available on this machine, measured without it
+record-timing: recorded run exit: 0
+series: end results/timing-linux-2026-12-07-5.txt rc=0 at 16:12:46 UTC, load 3.91, wall 410 s, steal ticks 36229, used 2103 of 7200 s
+series: start results/timing-linux-2026-12-07-10m.txt at 16:12:46 UTC, load 3.91, waited 0 s for load, 5097 s of the two hours left
+record-timing: timing mode (DIT): not available on this machine, measured without it
+record-timing: recorded run exit: 0
+series: end results/timing-linux-2026-12-07-10m.txt rc=0 at 17:17:14 UTC, load 2.32, wall 3868 s, steal ticks 243547, used 5971 of 7200 s
+series: budget: 1229 s left, results/diagnose-linux-2026-12-07-arms-1.txt needs about 4990 s: not started
+series: arms run not made: it waits for more time
+series: recorded runs: none at or above the threshold
+series: complete
+series: start results/timing-linux-2026-12-07-4-repeat-1.txt at 17:21:19 UTC, load 1.26, waited 0 s for load, 1229 s of the two hours left
+series: end results/timing-linux-2026-12-07-4-repeat-1.txt rc=0 at 17:27:47 UTC, load 4.15, wall 388 s, steal ticks 15165, used 6359 of 7200 s
+series: repeat over
+series: start results/timing-linux-2026-12-07-4-repeat-2.txt at 17:31:45 UTC, load 1.70, waited 0 s for load, 841 s of the two hours left
+series: end results/timing-linux-2026-12-07-4-repeat-2.txt rc=0 at 17:38:27 UTC, load 3.85, wall 402 s, steal ticks 41480, used 6761 of 7200 s
+series: repeat over

@@ -1,0 +1,8 @@
+build profile: release
+measurements kept per comparison: 100000 (warm-up discarded: 10000, batch: 10000, crops: 100)
+threshold: max |t| < 4.5 (dudect reading, needs at least 1000000 measurements)
+timing mode (DIT): not available on this machine, measured without it
+mode: positive control (early-exit byte compare, must be detected)
+control: fixed vs random, leaky compare: class0 49696 class1 50304 | raw t = 109.477 | max |t| = 1194.561 (crop 11) | AT OR ABOVE THRESHOLD
+elapsed: 5.4 s
+control verdict: leak seen, harness works
