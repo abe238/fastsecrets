@@ -27,9 +27,9 @@
 - The helper scripts install into `<prefix>/libexec/fastsecrets/<version>/`. 0.x installed
   them flat in `libexec/fastsecrets/`. Installing 1.0.0 with the install script or
   `setup-libexec` leaves those files in place; a Homebrew upgrade removes them.
-- With no store, a usage error in a command that reads or changes the store (`set`, `rm`,
-  `list`, `load`, `verify` and the like) now exits 1 with the one line that says there is no
-  store. It used to exit 2 with the usage text.
+- With no store, a usage error in a command handed to the bash scripts that reads or changes
+  the store (`set`, `rm`, `list`, `edit`, `purge`, `login`, `load`, `verify`, `export`,
+  `log seal` and `log verify`) now exits 1 with the one line that says there is no store. It used to exit 2 with the usage text.
 - Chip keys are made by fastsecrets' own helper and need macOS 26 or newer and a Secure
   Enclave. Elsewhere `key new` makes a key file and says why. macOS 15 is the oldest system
   tested.
@@ -46,8 +46,8 @@
 
 - `fastsecrets rekey`: re-encrypts every scope this machine reads to its current recipients
   list, one commit per store file. For the person only: refused in an agent's shell. When no
-  recovery key is recorded and it leaves scopes that only a chip key reads, it warns on
-  standard error; the exit code does not change.
+  recovery key is recorded and a recipients list it re-encrypted holds a chip key, it warns
+  on standard error; the exit code does not change.
 - Fast chip reads, `fastsecrets chip-helper on|off|status`: with a chip key, a helper that
   stays running for the user and exits after 10 minutes without a read. On by default;
   `chip-helper off` writes the marker `chip-helper.off` in the state folder, and
@@ -59,9 +59,10 @@
   the processor has it: Apple silicon, and arm64 Linux where the kernel reports it.
 - `sync status` and `verify` name a 0.x hourly job until `fastsecrets sync install` replaces
   it.
-- `verify` fails a store that has a chip key and no recovery key, and a recipients list that
-  lacks the recorded recovery key. It cleans control bytes out of the file names it prints,
-  and names a recipients list whose name is not a scope name.
+- `verify` fails in two new cases: no recovery key is recorded and a recipients list holds a
+  chip key; or a recovery key is recorded and a recipients list lacks it. It prints each
+  control byte in a file name as `?`, and names a recipients list whose name is not a scope
+  name.
 
 ### Changed
 

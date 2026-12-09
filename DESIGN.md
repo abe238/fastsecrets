@@ -2,9 +2,9 @@
 
 The `fastsecrets` binary reads one or more secrets from the store (`get`, sections 1 to 5) and starts
 a command with them (`run`, section 8). Every store file is an [age](https://github.com/FiloSottile/age)
-file (age is a small, widely used open-source file encryption format) encrypted with one of two
-post-quantum hybrids: ML-KEM-768 with X25519 for a key file, ML-KEM-768 with P-256 for a Mac chip key
-(section 3). The binary is also the front door for every other command, which it hands to the bash
+file (age is a small, widely used open-source file encryption format) whose entries each use one of
+two post-quantum hybrids: ML-KEM-768 with X25519 for a key file, ML-KEM-768 with P-256 for a Mac chip
+key (section 3); one file can hold both kinds. The binary is also the front door for every other command, which it hands to the bash
 side in `libexec/fastsecrets/` (section 9), and the bash side reads and writes store files through
 the binary's hidden operations (`_decrypt`, `_encrypt`). The bash side remains the source of truth
 for behavior. `get` and `run` never touch the macOS keychain or git, and only read the store files.
@@ -119,12 +119,14 @@ binary. Both are gone: fastsecrets runs no `age` program and no plugin, from PAT
 - A key file this tool cannot use (section 3), or one that does not parse: **nothing is read**. Exit 1,
   nothing on stdout, one stderr line that says why.
 - A store file the policy refuses (section 3): the read stops. Exit 1, one line naming the file.
+- A chip read that fails (the chip, the helper, or a check on its answer; `src/chipread.rs`): the read
+  stops. Exit 1, nothing on stdout, one stderr line per name that names the scope and the reason.
 - A store file that is not an age file, or is damaged (truncated, changed header, MAC or payload):
   unreadable, skipped, exactly as bash skips a scope `_decrypt` cannot read. Other scopes still answer.
   Such a store is never cached in the index.
 - `$STATE_DIR/fast.log` gets one line per event: `refused SCOPE: reason`, `chip read failed SCOPE:
-  reason`, `unreadable SCOPE: reason`, and `slow read` for a read over 50 ms (time, duration ms,
-  names; never a value).
+  reason`, `unreadable SCOPE: reason`, and `slow read` for a read over 50 ms (time, reason,
+  duration in ms, names; never a value).
 - Bash for the same inputs: `libexec/fastsecrets/fastsecrets-get` reads each store file through the
   binary's `_decrypt`, so it reads what this tool reads and runs no `age` program.
 
@@ -143,7 +145,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   - NAME in two or more scopes: exit 1 (duplicate), zero SE requests.
   - NAME in no scope: exit 1 (not found), zero SE requests.
 - Cold or mismatched: full scan of every scope, answer from it, then rewrite the index ONLY if every scope
-  either decrypted cleanly or definitively had no stanza for our identities. Any SE error, unreadable
+  either decrypted cleanly or definitively had no entry for this key. Any SE error, unreadable
   scope or I/O error: do not write the index (a transient failure is never cached as absence).
 - The header needs the canonical store path. Where it cannot be resolved (a sandbox that denies reading
   the parent directories) there is no index: every read is a full scan, silently.
@@ -174,7 +176,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   (MACOSX_DEPLOYMENT_TARGET=14.0), `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`.
 
 ## 7. Verification and gates
-1. Unit tests: name check, bech32, stanza pre-pass, tag derivation, expiry parsing, index
+1. Unit tests: name check, bech32, the store file policy, expiry parsing, index
    read/write/invalidate, unique temp files. Mutations (`src/kat.rs`): the post-quantum files the real Go age CLIs
    wrote (`tests/fixtures`, made by `tests/harness/make-vectors.sh`), read with the committed test key.
    The core's tests cover single byte flips and cuts of the same files; `src/kat.rs` adds deleted,
@@ -317,15 +319,15 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   after a machine was removed from `recipients/` and before a re-encrypt) hold through the front door.
   `rekey` is the binary's own (`src/rekey.rs`) and refuses in a recognized agent shell itself, before its
   key check and the store lock: re-encrypting is how a machine is cut off, so the person runs it in
-  their own terminal, on a machine whose key is on the lists (a list without it is refused, as `edit`
-  refuses it). It re-encrypts each scope through `fastsecrets-edit --reencrypt`. No command the binary answers itself deletes anything, except `chip-helper off`,
+  their own terminal, on a machine that reads the scopes to move and is still on their lists (a list that drops this
+  machine's key is refused, as `edit` refuses it). It re-encrypts each scope through `fastsecrets-edit --reencrypt`. No command the binary answers itself deletes anything, except `chip-helper off`,
   which removes only the helper's own files, and `chip-helper on`, which removes only the off marker
   (section 10).
 - `setup-libexec` writes the bash side, embedded in the binary at build time, to that folder (each file to
   a temp name, then renamed into place). It exists for `cargo install`, which installs only `bin/`.
 - Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/<version>/fastsecrets-<command>`,
-  `_fastsecrets-lib` (sourced), `_fastsecrets-apply`, `_fastsecrets-export-write` and `VERSION`, which
-  equals the crate version (unit test).
+  `_fastsecrets-lib` (sourced), `_fastsecrets-apply`, `_fastsecrets-export-write`, `_fastsecrets-old-job`,
+  on a Mac the chip helper `_fastsecrets-chip`, and `VERSION`, which equals the crate version (unit test).
 - Tests: `tests/frontdoor.rs` (a copied binary in a temp prefix with stand-in scripts: arguments, a
   symlinked binary, a missing folder with a decoy on PATH, unknown names, SIGPIPE, `setup-libexec`, and
   `init`, `set`, `get`, `run` and a login `run` on a fresh temp HOME with a software key, and the

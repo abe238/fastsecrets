@@ -460,12 +460,13 @@ that folder first, open to other users, `key new` tightens it and says so.
 A server can pull with a read-only deploy key; it can then read but never rewrite the store.
 
 **Removing a machine:** delete its lines from `recipients/*.txt` and run
-`fastsecrets edit --reencrypt <scope>` for each scope, or `fastsecrets rekey` for all of them,
+`fastsecrets edit --reencrypt <scope>` for each scope, or `fastsecrets rekey` for every scope
+this machine reads (it names any scope it cannot read: finish those from a machine that can),
 in your own terminal (an agent's shell refuses both). It already read the current values,
 and git history keeps every old ciphertext, so rotate the secrets at their source too.
 
 **Changing keys (`rekey`):** the person runs `fastsecrets rekey` in their own terminal, on a
-machine whose key is on the lists; an agent's shell refuses it. It re-encrypts every scope
+machine that reads the scopes to move and is still on their lists; an agent's shell refuses it. It re-encrypts every scope
 this machine can read to the current recipients lists, in one step, and names each scope
 moved, failed, not readable here, or changed during the run. A scope this machine cannot
 read is finished from a machine that can, with `fastsecrets edit --reencrypt <scope>`.
@@ -476,9 +477,9 @@ read is finished from a machine that can, with `fastsecrets edit --reencrypt <sc
 - The limit: `rekey` does not protect what was already encrypted and pushed. Old files stay
   in the git history and on the remote under the old keys. If a value is believed exposed,
   replace it at its provider.
-- When no recovery key is recorded and it leaves scopes that only a chip key reads, it
-  warns on standard error, and the exit code does not change:
-  `a chip key has no recovery key: if this Mac is lost, so is every scope it alone reads (fastsecrets recovery init)`.
+- When no recovery key is recorded and a recipients list it re-encrypted holds a chip key,
+  it warns on standard error, and the exit code does not change:
+  `fastsecrets rekey: warning: a chip key has no recovery key: if this Mac is lost, so is every scope it alone reads (fastsecrets recovery init)`.
 - To change this machine's own key, run it twice. First add the new key to the lists, then
   `rekey`. Then switch the key file to the new key, remove the old key from the lists, and
   `rekey` again. A write never leaves a scope that this machine's current key cannot read,
@@ -498,8 +499,9 @@ scope this machine can read, which are re-encrypted and pushed. A scope it canno
 named: finish it from a machine that can, with `fastsecrets edit --reencrypt <scope>`. From
 then on every write keeps the recovery key on the list. Keep the file and the passphrase in
 two different places. `fastsecrets recovery test FILE` proves they
-still open every scope. `fastsecrets verify` fails a store that has a chip key and no
-recovery key, and a recipients list that lacks the recorded recovery key. With only the file, the
+still open every scope. `fastsecrets verify` fails when no recovery key is recorded
+and a recipients list holds a chip key, and when a recovery key is recorded and a recipients
+list lacks it (the lists of scopes this machine cannot read included). With only the file, the
 passphrase and a copy of the store, stock age opens a scope (it asks for the passphrase):
 
 ```bash
