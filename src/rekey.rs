@@ -11,7 +11,8 @@
 //! say which scopes moved. Nothing here undoes a scope another `edit` finished.
 //!
 //! git: the caller's, found on PATH (as `recovery init` runs it). The commands this binary
-//! runs itself: `rev-parse --git-dir` and `remote get-url origin` (is the store a repository,
+//! runs itself: `--version` (is git there and working, before the lock), `rev-parse
+//! --git-dir` and `remote get-url origin` (is the store a repository,
 //! with a remote); for the one commit that adds the recovery key to lists with no store file
 //! (`recovery::publish`), `rev-parse -q --verify HEAD`, `add`, `commit`, `pull --rebase
 //! --autostash`, `ls-files -u` and `push`, and to undo that commit, `rebase --abort`, `log -1`,
@@ -124,6 +125,16 @@ fn run() -> i32 {
         Ok(k) => k.recipient().to_string(),
         Err(code) => return code,
     };
+    // A git that is missing, or there and failing, stops the run before the lock and before
+    // any list is touched, as it stops `recovery init`: the commit of lists with no store file
+    // and every `edit` need it.
+    let git = Git(store);
+    if let Err(lines) = git.working() {
+        for l in &lines {
+            errln!("{REKEY}: {l}");
+        }
+        return 1;
+    }
 
     // Step 4: the store lock, held until the report (each `edit` inherits it), and signals
     // noted, as `recovery init` has them while it drives `edit`: a signal stops the wait
@@ -223,7 +234,6 @@ fn run() -> i32 {
     // or undone (as `recovery init` adds it to them), so that `verify` finds it on every
     // list. A list without this machine's key too: with no file, adding a key locks no one
     // out and reads nothing.
-    let git = Git(store);
     let to_add: Vec<&Scope> = match &rk {
         Some(k) => before.iter().filter(|s| s.files.is_empty() && !holds_key(s, k)).collect(),
         None => Vec::new(),

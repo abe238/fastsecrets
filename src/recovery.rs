@@ -1320,7 +1320,7 @@ impl Git<'_> {
 
     /// `_require_working_git`: a git that is missing, or there and failing, stops the run
     /// before anything changes. A real case: an Xcode license prompt made every git call fail.
-    fn working(&self) -> Result<(), Vec<String>> {
+    pub(crate) fn working(&self) -> Result<(), Vec<String>> {
         match Command::new("git").arg("--version").stdin(Stdio::null()).output() {
             Ok(o) if o.status.success() => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(vec!["git is not installed; cannot sync the store".into()]),

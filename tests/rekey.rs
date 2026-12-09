@@ -931,6 +931,47 @@ fn the_lock_held_by_another_process() {
     drop(held);
 }
 
+/// A git that is there and fails (as an Xcode license prompt makes every git call exit 69),
+/// and no git at all: rekey stops before the lock and before any list is touched, as
+/// `recovery init` does, exit 1, nothing changed. The store has a list with no store file
+/// and a recorded recovery key, the one case where rekey writes a list itself.
+#[test]
+fn a_git_that_fails_or_is_missing_stops_it_before_anything() {
+    let t = T::new("badgit");
+    let (c, rk) = (other(&t, "c"), other(&t, "rk"));
+    std::fs::write(t.dir().join("recovery.pub"), format!("{}\n", rk.r)).unwrap();
+    std::fs::write(t.list("aa"), format!("# this machine\n{}\n", t.me)).unwrap();
+    std::fs::write(t.list("one"), format!("# this machine\n{}\n# recovery\n{}\n", t.me, rk.r)).unwrap();
+    std::fs::write(t.file("one.env.age"), encrypt_to(&[&t.me, &rk.r], ONE)).unwrap();
+    t.publish();
+    std::fs::write(t.list("one"), format!("# this machine\n{}\n# c\n{}\n# recovery\n{}\n", t.me, c.r, rk.r)).unwrap();
+    let bad = t.s.root.join("badgit");
+    std::fs::create_dir_all(&bad).unwrap();
+    exec_file(&bad.join("git"), "#!/bin/sh\necho 'xcode license stub' >&2\nexit 69\n");
+    let none = t.s.root.join("nogit");
+    std::fs::create_dir_all(&none).unwrap();
+    let (before, files) = (t.state(), store_files(&t));
+    // The failing git first on PATH; for no git, the empty folder alone (/usr/bin has one).
+    let failing = format!("{}:{}:{}:/usr/bin:/bin", bad.display(), t.s.root.join("decoys").display(), t.s.root.join("stubs").display());
+    for (what, path, want) in [
+        (
+            "a failing git",
+            failing,
+            "fastsecrets rekey: git is installed but not working; refusing to change the store until git works\n\
+             fastsecrets rekey:   xcode license stub\n",
+        ),
+        ("no git", none.display().to_string(), "fastsecrets rekey: git is not installed; cannot sync the store\n"),
+    ] {
+        let mut cmd = t.cmd(&["rekey"]);
+        cmd.env("PATH", path);
+        let (code, out, err) = run_cmd(&t, cmd);
+        assert_eq!((code, out.as_str()), (1, ""), "{what}: {err}");
+        assert_eq!(err, want, "{what}");
+        assert_eq!(t.state(), before, "{what}");
+        assert!(store_files(&t) == files, "{what}: a store file changed");
+    }
+}
+
 /// In an AI agent's shell rekey is refused, one line, before anything else; nothing changed.
 #[test]
 fn an_agents_shell_is_refused() {
