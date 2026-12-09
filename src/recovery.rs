@@ -451,7 +451,7 @@ pub(crate) fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<Stri
     // The scope-name rule (B8), on every list and every store file, before anything is
     // read: each file whose scope part breaks it is named.
     let files_dir = store.join("store");
-    let files = sorted_names(&files_dir, b".age").map_err(|e| vec![format!("cannot read {}: {}", files_dir.display(), e.kind())])?;
+    let files = sorted_names(&files_dir, b".age").map_err(|e| vec![format!("cannot look at {}: {}", files_dir.display(), e.kind())])?;
     let mut bad = Vec::new();
     for (folder, n, scope) in names
         .iter()
