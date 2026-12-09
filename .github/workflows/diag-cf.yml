@@ -1,0 +1,35 @@
+# Throwaway diagnosis, never merged: which libraries the on-demand build links at launch
+# with the CI toolchain (stable) against rustc 1.97.1, and the release build's links.
+name: diag-cf
+on:
+  push:
+    branches: ["claude/pqc-diag-cf"]
+permissions:
+  contents: read
+jobs:
+  diag:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
+        with:
+          toolchain: stable
+      - name: stable, debug
+        run: |
+          rustc -V
+          cargo build --locked
+          otool -L target/debug/fastsecrets
+          DYLD_PRINT_LIBRARIES=1 target/debug/fastsecrets --version 2>&1 | grep -E "framework|libSystem|dylib" || true
+      - name: stable, release as release.yml builds it
+        run: |
+          MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked --target aarch64-apple-darwin
+          otool -L target/aarch64-apple-darwin/release/fastsecrets
+      - name: rustc 1.97.1, debug
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          CARGO_TARGET_DIR=target197 cargo +1.97.1 build --locked
+          otool -L target197/debug/fastsecrets
