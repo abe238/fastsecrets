@@ -234,7 +234,8 @@ pub fn parse_recipients(text: &[u8]) -> Result<Recipients, String> {
             return Err(format!("line {n}: not a post-quantum recipient: {}", shown(line, 12)));
         };
         let r = parsed.map_err(|_| format!("line {n}: not a valid post-quantum recipient: {}", shown(line, 12)))?;
-        // bech32 is case-insensitive: compare the re-encoded form.
+        // Compare the re-encoded form, the one `contains` compares. An upper-case line
+        // never gets here: the age crate refuses it (test an_upper_case_recipient_is_refused).
         let canon = r.to_string();
         if let Some((_, _, first)) = out.iter().find(|(_, c, _)| *c == canon) {
             return Err(format!("line {n}: the same recipient as line {first}: {}", shown(line, 12)));
@@ -945,6 +946,18 @@ mod tests {
         let got: Vec<String> = list.canonical().collect();
         assert_eq!(got, [a, chip.to_string(), b]);
         assert!(got.iter().all(|r| list.contains(r)));
+    }
+
+    /// Today an upper-case recipient line is refused, file key and chip key alike: the
+    /// age crate compares the bech32 prefix with its case kept. A refused line fails
+    /// closed, so this pins the behavior rather than calling it wrong.
+    #[test]
+    fn an_upper_case_recipient_is_refused() {
+        let (_, file) = generate_key();
+        for line in [file.to_ascii_uppercase(), CHIP_EXAMPLE.trim().to_ascii_uppercase()] {
+            let e = parse_recipients(format!("{line}\n").as_bytes()).err().expect("refused");
+            assert!(e.starts_with("line 1: not a valid post-quantum recipient: "), "{e}");
+        }
     }
 
     #[test]
