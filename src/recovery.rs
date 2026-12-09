@@ -191,14 +191,16 @@ pub fn main(args: &[OsString]) -> i32 {
 
 // ---- init -------------------------------------------------------------------------------
 
-/// A scope, as `recipients/<name>.txt` names it.
-struct Scope {
-    name: String,
-    list: PathBuf,
+/// A scope, as `recipients/<name>.txt` names it. Shared with `rekey` (src/rekey.rs).
+pub(crate) struct Scope {
+    pub(crate) name: String,
+    pub(crate) list: PathBuf,
+    /// The list's bytes, as read and parsed here.
+    pub(crate) text: Vec<u8>,
     /// This machine's key is on the list: it can read and re-encrypt the scope's files.
-    mine: bool,
+    pub(crate) mine: bool,
     /// Its store files that exist, env first.
-    files: Vec<PathBuf>,
+    pub(crate) files: Vec<PathBuf>,
 }
 
 /// What steps 4 and 5 need from step 1.
@@ -443,7 +445,7 @@ fn keep_line(file: &Path) -> String {
 /// store file that cannot be looked at: only "not there" means not there, or a scope with
 /// a file would be taken for an empty one, listed and never re-encrypted. The lines say
 /// what failed; the caller says what that leaves.
-fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
+pub(crate) fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
     let dir = store.join("recipients");
     let names = sorted_names(&dir, b".txt").map_err(|e| vec![format!("cannot read {}: {}", dir.display(), e.kind())])?;
     let mut out = Vec::new();
@@ -469,7 +471,7 @@ fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
                 Err(e) => return Err(vec![format!("cannot look at {}: {}", p.display(), e.kind())]),
             }
         }
-        out.push(Scope { mine: r.contains(me), name, list, files });
+        out.push(Scope { mine: r.contains(me), name, list, text, files });
     }
     Ok(out)
 }
@@ -1203,7 +1205,7 @@ fn test(cfg: &Config, file: &Path) -> i32 {
 /// glob order in the C locale). A folder that is not there has none; any other error (a
 /// folder that cannot be listed, an entry that cannot be read) is returned, never taken
 /// for an empty folder.
-fn sorted_names(dir: &Path, suffix: &[u8]) -> std::io::Result<Vec<OsString>> {
+pub(crate) fn sorted_names(dir: &Path, suffix: &[u8]) -> std::io::Result<Vec<OsString>> {
     let mut v: Vec<OsString> = match std::fs::read_dir(dir) {
         Ok(rd) => rd.map(|e| e.map(|e| e.file_name())).collect::<std::io::Result<_>>()?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -1218,13 +1220,13 @@ fn sorted_names(dir: &Path, suffix: &[u8]) -> std::io::Result<Vec<OsString>> {
 
 /// The store lock, held for as long as this value lives (the kernel drops it when the
 /// process dies, however it dies). See the module comment.
-struct StoreLock(std::fs::File);
+pub(crate) struct StoreLock(pub(crate) std::fs::File);
 
 impl StoreLock {
     /// `_lock_acquire`: one try, then the "waiting" line and one try a second for
     /// FASTSECRETS_LOCK_WAIT seconds (default 120), then the "giving up" line. None after
     /// a line that says why.
-    fn take(store: &Path, who: &str) -> Option<StoreLock> {
+    pub(crate) fn take(store: &Path, who: &str) -> Option<StoreLock> {
         let path = store.join(".edit.lock");
         // A directory here is a lock left by version 1 (bash: `[ -d ] && rm -rf`, which
         // removes a link to one, not what it leads to).
@@ -1264,10 +1266,10 @@ impl StoreLock {
 }
 
 /// The caller's git on the store (`git -C <store>`), standard input closed.
-struct Git<'a>(&'a Path);
+pub(crate) struct Git<'a>(pub(crate) &'a Path);
 
 impl Git<'_> {
-    fn cmd(&self, args: &[&str]) -> Command {
+    pub(crate) fn cmd(&self, args: &[&str]) -> Command {
         let mut c = Command::new("git");
         c.arg("-C").arg(self.0).args(args).stdin(Stdio::null());
         c
@@ -1284,7 +1286,7 @@ impl Git<'_> {
     }
 
     /// Its standard output, when it succeeded.
-    fn output(&self, args: &[&str]) -> Option<Vec<u8>> {
+    pub(crate) fn output(&self, args: &[&str]) -> Option<Vec<u8>> {
         self.cmd(args).stderr(Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| o.stdout)
     }
 
@@ -1317,12 +1319,12 @@ extern "C" fn note_signal(_: libc::c_int) {
     INTERRUPTED.store(true, Ordering::SeqCst);
 }
 
-fn interrupted() -> bool {
+pub(crate) fn interrupted() -> bool {
     INTERRUPTED.load(Ordering::SeqCst)
 }
 
 #[derive(Clone, Copy)]
-enum Signals {
+pub(crate) enum Signals {
     Default,
     /// Noted, and acted on where nothing is half done. Without SA_RESTART, so a read at a
     /// prompt returns and the terminal's echo is put back. A program this process starts
@@ -1334,7 +1336,7 @@ enum Signals {
 }
 
 /// INT, TERM and HUP.
-fn signals(how: Signals) {
+pub(crate) fn signals(how: Signals) {
     let handler = match how {
         Signals::Default => libc::SIG_DFL,
         Signals::Ignore => libc::SIG_IGN,
