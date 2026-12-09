@@ -568,6 +568,29 @@ Fifteenth update, 2026-12-08 (UTC). Five things, the bad ones first:
    folder only. The owner's words today: "A: Today, when I'm at the Mac", "Let's do it now",
    "Y" (the download), "Just push through", "Do it all".
 
+Sixteenth update, 2026-12-09 (UTC). Four things, the bad ones first:
+
+0. **The default chip read cannot meet the chip gate without dropping a check.** Four
+   traced sessions on the M5 (`evidence/t16-diag/`) show where a post-quantum chip read
+   spends its time. A helper started per read costs about 8.5 ms to start and exit on its
+   own (5.0 for `/usr/bin/true`), and waiting for its exit in 1 ms steps adds about 1.1 ms.
+   The no-prompt context on the P-256 key adds about 2.1 ms per read, on each side. The
+   timing mode costs nothing measurable, and the chip runs the two steps better side by
+   side than one after the other. Even with the exit wait fixed, the per-read default stays
+   about 6.6 ms slower than 0.6.0. The owner was asked to choose: A, the helper that stays
+   running (5.9) becomes the default (3.8 ms slower today), or B, keep the per-read default
+   and accept a bigger gap than 4 ms. This blocks the release candidate only.
+1. **My first report to the owner tonight said the safe speedups would help both options.**
+   Measured, the one that works (the exit wait) helps only the per-read path. The second
+   report corrected it.
+2. **My second report miscounted the chip keys** (5); the count is in item 3.
+3. Chip keys on the owner's Mac today: 6 post-quantum chip keys, each of 2 Secure Enclave
+   keys, all throwaway and gone: one for T24, one for T16, four for the diagnosis. The
+   no-prompt context stays (5.2): it was a review fix, and it is not dropped without the
+   owner. If the owner picks A, a running helper that keeps both chip keys loaded could
+   skip the context's cost on each read; that is an estimate, not measured, and a design
+   change that goes through review.
+
 ## 0. Read this first
 
 **What v3 got wrong (bad news first)**

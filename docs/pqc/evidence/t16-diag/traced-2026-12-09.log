@@ -1,0 +1,3185 @@
+start 00:06:18, load { 3.08 2.79 2.47 }, prefix d122388bf095758bc659b10d09e93db131bd404b (clean)
+chip keys made: 1
+prefix ready
+read off 1 rc=0 ok=yes wall_ms=150.78
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.069 ms  +  0.068  [main] args, hygiene, config
+trace:    0.131 ms  +  0.062  [main] identity read
+trace:    0.494 ms  +  0.363  [main] identity parsed
+trace:    0.574 ms  +  0.081  [main] scopes listed
+trace:    0.628 ms  +  0.054  [main] scopes read
+trace:    0.732 ms  +  0.104  [main] index header (hashes, canonical dir)
+trace:    0.741 ms  +  0.009  [main] warm read not used
+trace:    0.790 ms  +  0.050  [main] chip helper start
+trace:    1.135 ms  +  0.344  [main] chip helper spawned
+trace:    1.144 ms  +  0.009  [main] Security framework ready
+trace:    1.927 ms  +  0.783  [main] LocalAuthentication ready
+trace:    5.483 ms  +  3.557  [main] P-256: key loaded
+trace:    5.492 ms  +  0.009  [main] P-256: public half checked
+trace:    5.509 ms  +  0.017  [main] SE peer point imported
+trace:   10.651 ms  +  5.142  [main] P-256: exchange done
+trace:   13.804 ms  +  3.153  [main] chip helper output closed
+trace:   14.828 ms  +  1.025  [main] chip helper exited
+trace:   14.832 ms  +  0.003  [main] ML-KEM: answer in
+trace:   14.872 ms  +  0.040  [main] age payload decrypted
+trace:   14.881 ms  +  0.009  [main] value written
+trace:   14.905 ms  +  0.024  [main] audit: dir, rotation check, parent name
+trace:   14.948 ms  +  0.043  [main] audit: agent tag, cwd, stamp
+trace:   15.064 ms  +  0.116  [main] access log appended
+trace:   15.211 ms  +  0.147  [main] end
+read on 1 rc=0 ok=yes wall_ms=26.78
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.030  [main] scopes listed
+trace:    0.199 ms  +  0.016  [main] scopes read
+trace:    0.236 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.241 ms  +  0.005  [main] warm read not used
+trace:    1.335 ms  +  1.094  [main] served: helper started
+trace:    1.348 ms  +  0.013  [main] chip helper start
+trace:    1.482 ms  +  0.134  [main] chip helper spawned
+trace:    1.487 ms  +  0.005  [main] Security framework ready
+trace:    1.882 ms  +  0.396  [main] LocalAuthentication ready
+trace:    4.734 ms  +  2.852  [main] P-256: key loaded
+trace:    4.742 ms  +  0.008  [main] P-256: public half checked
+trace:    4.758 ms  +  0.016  [main] SE peer point imported
+trace:   10.323 ms  +  5.565  [main] P-256: exchange done
+trace:   13.519 ms  +  3.196  [main] chip helper output closed
+trace:   14.777 ms  +  1.258  [main] chip helper exited
+trace:   14.779 ms  +  0.002  [main] ML-KEM: answer in
+trace:   14.809 ms  +  0.030  [main] age payload decrypted
+trace:   14.815 ms  +  0.007  [main] value written
+trace:   14.836 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   14.869 ms  +  0.033  [main] audit: agent tag, cwd, stamp
+trace:   14.975 ms  +  0.106  [main] access log appended
+trace:   15.102 ms  +  0.127  [main] end
+read off 2 rc=0 ok=yes wall_ms=25.42
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.127  [main] identity parsed
+trace:    0.189 ms  +  0.035  [main] scopes listed
+trace:    0.208 ms  +  0.018  [main] scopes read
+trace:    0.247 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.263 ms  +  0.016  [main] index read and parsed
+trace:    0.282 ms  +  0.019  [main] chip helper start
+trace:    0.406 ms  +  0.124  [main] chip helper spawned
+trace:    0.410 ms  +  0.004  [main] Security framework ready
+trace:    0.744 ms  +  0.333  [main] LocalAuthentication ready
+trace:    3.608 ms  +  2.864  [main] P-256: key loaded
+trace:    3.617 ms  +  0.009  [main] P-256: public half checked
+trace:    3.635 ms  +  0.018  [main] SE peer point imported
+trace:    9.231 ms  +  5.596  [main] P-256: exchange done
+trace:   12.476 ms  +  3.245  [main] chip helper output closed
+trace:   13.735 ms  +  1.259  [main] chip helper exited
+trace:   13.737 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.764 ms  +  0.027  [main] age payload decrypted
+trace:   13.766 ms  +  0.002  [main] warm read done
+trace:   13.772 ms  +  0.006  [main] value written
+trace:   13.792 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.828 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:   13.896 ms  +  0.068  [main] access log appended
+trace:   13.898 ms  +  0.002  [main] end
+read on 2 rc=0 ok=yes wall_ms=21.73
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.029  [main] scopes listed
+trace:    0.199 ms  +  0.016  [main] scopes read
+trace:    0.235 ms  +  0.036  [main] index header (hashes, canonical dir)
+trace:    0.249 ms  +  0.014  [main] index read and parsed
+trace:    0.288 ms  +  0.039  [main] served: connected
+trace:    0.297 ms  +  0.008  [main] Security framework ready
+trace:    0.627 ms  +  0.331  [main] LocalAuthentication ready
+trace:    3.143 ms  +  2.516  [main] P-256: key loaded
+trace:    3.151 ms  +  0.008  [main] P-256: public half checked
+trace:    3.168 ms  +  0.017  [main] SE peer point imported
+trace:    8.656 ms  +  5.488  [main] P-256: exchange done
+trace:   10.407 ms  +  1.752  [main] served: answer read
+trace:   10.412 ms  +  0.005  [main] ML-KEM: answer in
+trace:   10.425 ms  +  0.013  [main] served: read
+trace:   10.438 ms  +  0.012  [main] age payload decrypted
+trace:   10.440 ms  +  0.002  [main] warm read done
+trace:   10.445 ms  +  0.005  [main] value written
+trace:   10.462 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:   10.500 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:   10.556 ms  +  0.056  [main] access log appended
+trace:   10.559 ms  +  0.003  [main] end
+read off 3 rc=0 ok=yes wall_ms=25.30
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.037 ms  +  0.030  [main] identity read
+trace:    0.166 ms  +  0.129  [main] identity parsed
+trace:    0.197 ms  +  0.031  [main] scopes listed
+trace:    0.214 ms  +  0.018  [main] scopes read
+trace:    0.252 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.269 ms  +  0.017  [main] index read and parsed
+trace:    0.286 ms  +  0.017  [main] chip helper start
+trace:    0.412 ms  +  0.126  [main] chip helper spawned
+trace:    0.417 ms  +  0.005  [main] Security framework ready
+trace:    0.749 ms  +  0.332  [main] LocalAuthentication ready
+trace:    3.428 ms  +  2.679  [main] P-256: key loaded
+trace:    3.437 ms  +  0.009  [main] P-256: public half checked
+trace:    3.455 ms  +  0.017  [main] SE peer point imported
+trace:    8.982 ms  +  5.527  [main] P-256: exchange done
+trace:   12.191 ms  +  3.209  [main] chip helper output closed
+trace:   13.452 ms  +  1.262  [main] chip helper exited
+trace:   13.455 ms  +  0.002  [main] ML-KEM: answer in
+trace:   13.479 ms  +  0.025  [main] age payload decrypted
+trace:   13.481 ms  +  0.002  [main] warm read done
+trace:   13.486 ms  +  0.005  [main] value written
+trace:   13.507 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   13.546 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:   13.605 ms  +  0.059  [main] access log appended
+trace:   13.607 ms  +  0.002  [main] end
+read on 3 rc=0 ok=yes wall_ms=20.82
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.157 ms  +  0.129  [main] identity parsed
+trace:    0.189 ms  +  0.032  [main] scopes listed
+trace:    0.206 ms  +  0.017  [main] scopes read
+trace:    0.246 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.261 ms  +  0.016  [main] index read and parsed
+trace:    0.298 ms  +  0.036  [main] served: connected
+trace:    0.307 ms  +  0.009  [main] Security framework ready
+trace:    0.656 ms  +  0.349  [main] LocalAuthentication ready
+trace:    4.336 ms  +  3.681  [main] P-256: key loaded
+trace:    4.344 ms  +  0.008  [main] P-256: public half checked
+trace:    4.361 ms  +  0.017  [main] SE peer point imported
+trace:    9.398 ms  +  5.037  [main] P-256: exchange done
+trace:    9.401 ms  +  0.002  [main] served: answer read
+trace:    9.402 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.413 ms  +  0.011  [main] served: read
+trace:    9.428 ms  +  0.015  [main] age payload decrypted
+trace:    9.431 ms  +  0.003  [main] warm read done
+trace:    9.437 ms  +  0.006  [main] value written
+trace:    9.452 ms  +  0.015  [main] audit: dir, rotation check, parent name
+trace:    9.491 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:    9.547 ms  +  0.056  [main] access log appended
+trace:    9.549 ms  +  0.002  [main] end
+read off 4 rc=0 ok=yes wall_ms=25.04
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.152 ms  +  0.124  [main] identity parsed
+trace:    0.184 ms  +  0.032  [main] scopes listed
+trace:    0.203 ms  +  0.019  [main] scopes read
+trace:    0.255 ms  +  0.052  [main] index header (hashes, canonical dir)
+trace:    0.273 ms  +  0.018  [main] index read and parsed
+trace:    0.290 ms  +  0.016  [main] chip helper start
+trace:    0.416 ms  +  0.127  [main] chip helper spawned
+trace:    0.422 ms  +  0.006  [main] Security framework ready
+trace:    0.777 ms  +  0.355  [main] LocalAuthentication ready
+trace:    3.526 ms  +  2.749  [main] P-256: key loaded
+trace:    3.534 ms  +  0.009  [main] P-256: public half checked
+trace:    3.551 ms  +  0.017  [main] SE peer point imported
+trace:    9.037 ms  +  5.486  [main] P-256: exchange done
+trace:   12.038 ms  +  3.002  [main] chip helper output closed
+trace:   13.307 ms  +  1.269  [main] chip helper exited
+trace:   13.314 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.369 ms  +  0.055  [main] age payload decrypted
+trace:   13.374 ms  +  0.004  [main] warm read done
+trace:   13.382 ms  +  0.008  [main] value written
+trace:   13.402 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.438 ms  +  0.036  [main] audit: agent tag, cwd, stamp
+trace:   13.491 ms  +  0.053  [main] access log appended
+trace:   13.492 ms  +  0.002  [main] end
+read on 4 rc=0 ok=yes wall_ms=21.66
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.151 ms  +  0.124  [main] identity parsed
+trace:    0.181 ms  +  0.030  [main] scopes listed
+trace:    0.198 ms  +  0.017  [main] scopes read
+trace:    0.260 ms  +  0.062  [main] index header (hashes, canonical dir)
+trace:    0.283 ms  +  0.023  [main] index read and parsed
+trace:    0.323 ms  +  0.040  [main] served: connected
+trace:    0.331 ms  +  0.008  [main] Security framework ready
+trace:    0.680 ms  +  0.349  [main] LocalAuthentication ready
+trace:    4.329 ms  +  3.649  [main] P-256: key loaded
+trace:    4.337 ms  +  0.008  [main] P-256: public half checked
+trace:    4.355 ms  +  0.018  [main] SE peer point imported
+trace:    9.354 ms  +  4.999  [main] P-256: exchange done
+trace:    9.358 ms  +  0.004  [main] served: answer read
+trace:    9.360 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.372 ms  +  0.012  [main] served: read
+trace:    9.388 ms  +  0.016  [main] age payload decrypted
+trace:    9.390 ms  +  0.002  [main] warm read done
+trace:    9.397 ms  +  0.007  [main] value written
+trace:    9.418 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:    9.459 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:    9.526 ms  +  0.067  [main] access log appended
+trace:    9.529 ms  +  0.003  [main] end
+read off 5 rc=0 ok=yes wall_ms=25.58
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.127  [main] identity parsed
+trace:    0.187 ms  +  0.033  [main] scopes listed
+trace:    0.204 ms  +  0.017  [main] scopes read
+trace:    0.243 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.273 ms  +  0.015  [main] chip helper start
+trace:    0.412 ms  +  0.139  [main] chip helper spawned
+trace:    0.417 ms  +  0.005  [main] Security framework ready
+trace:    0.771 ms  +  0.354  [main] LocalAuthentication ready
+trace:    3.725 ms  +  2.954  [main] P-256: key loaded
+trace:    3.734 ms  +  0.009  [main] P-256: public half checked
+trace:    3.752 ms  +  0.018  [main] SE peer point imported
+trace:    9.066 ms  +  5.314  [main] P-256: exchange done
+trace:   12.139 ms  +  3.073  [main] chip helper output closed
+trace:   13.402 ms  +  1.262  [main] chip helper exited
+trace:   13.405 ms  +  0.004  [main] ML-KEM: answer in
+trace:   13.436 ms  +  0.031  [main] age payload decrypted
+trace:   13.438 ms  +  0.002  [main] warm read done
+trace:   13.444 ms  +  0.006  [main] value written
+trace:   13.463 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.500 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:   13.567 ms  +  0.067  [main] access log appended
+trace:   13.569 ms  +  0.002  [main] end
+read on 5 rc=0 ok=yes wall_ms=22.23
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.152 ms  +  0.124  [main] identity parsed
+trace:    0.184 ms  +  0.032  [main] scopes listed
+trace:    0.201 ms  +  0.016  [main] scopes read
+trace:    0.242 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.259 ms  +  0.016  [main] index read and parsed
+trace:    0.297 ms  +  0.039  [main] served: connected
+trace:    0.306 ms  +  0.009  [main] Security framework ready
+trace:    0.661 ms  +  0.356  [main] LocalAuthentication ready
+trace:    4.428 ms  +  3.767  [main] P-256: key loaded
+trace:    4.438 ms  +  0.009  [main] P-256: public half checked
+trace:    4.457 ms  +  0.019  [main] SE peer point imported
+trace:    9.496 ms  +  5.039  [main] P-256: exchange done
+trace:    9.501 ms  +  0.004  [main] served: answer read
+trace:    9.504 ms  +  0.003  [main] ML-KEM: answer in
+trace:    9.517 ms  +  0.014  [main] served: read
+trace:    9.534 ms  +  0.016  [main] age payload decrypted
+trace:    9.536 ms  +  0.002  [main] warm read done
+trace:    9.542 ms  +  0.006  [main] value written
+trace:    9.560 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:    9.602 ms  +  0.042  [main] audit: agent tag, cwd, stamp
+trace:    9.662 ms  +  0.060  [main] access log appended
+trace:    9.664 ms  +  0.003  [main] end
+read off 6 rc=0 ok=yes wall_ms=25.63
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.022  [main] identity read
+trace:    0.156 ms  +  0.126  [main] identity parsed
+trace:    0.191 ms  +  0.035  [main] scopes listed
+trace:    0.208 ms  +  0.018  [main] scopes read
+trace:    0.250 ms  +  0.042  [main] index header (hashes, canonical dir)
+trace:    0.267 ms  +  0.017  [main] index read and parsed
+trace:    0.283 ms  +  0.016  [main] chip helper start
+trace:    0.424 ms  +  0.141  [main] chip helper spawned
+trace:    0.429 ms  +  0.005  [main] Security framework ready
+trace:    0.797 ms  +  0.367  [main] LocalAuthentication ready
+trace:    3.723 ms  +  2.927  [main] P-256: key loaded
+trace:    3.732 ms  +  0.009  [main] P-256: public half checked
+trace:    3.750 ms  +  0.018  [main] SE peer point imported
+trace:    9.245 ms  +  5.496  [main] P-256: exchange done
+trace:   12.401 ms  +  3.155  [main] chip helper output closed
+trace:   13.449 ms  +  1.048  [main] chip helper exited
+trace:   13.452 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.480 ms  +  0.028  [main] age payload decrypted
+trace:   13.482 ms  +  0.002  [main] warm read done
+trace:   13.487 ms  +  0.005  [main] value written
+trace:   13.507 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:   13.550 ms  +  0.043  [main] audit: agent tag, cwd, stamp
+trace:   13.615 ms  +  0.065  [main] access log appended
+trace:   13.618 ms  +  0.003  [main] end
+read on 6 rc=0 ok=yes wall_ms=21.84
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.155 ms  +  0.126  [main] identity parsed
+trace:    0.187 ms  +  0.033  [main] scopes listed
+trace:    0.206 ms  +  0.018  [main] scopes read
+trace:    0.247 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.271 ms  +  0.024  [main] index read and parsed
+trace:    0.328 ms  +  0.056  [main] served: connected
+trace:    0.337 ms  +  0.010  [main] Security framework ready
+trace:    0.724 ms  +  0.387  [main] LocalAuthentication ready
+trace:    4.537 ms  +  3.812  [main] P-256: key loaded
+trace:    4.546 ms  +  0.010  [main] P-256: public half checked
+trace:    4.564 ms  +  0.018  [main] SE peer point imported
+trace:    9.657 ms  +  5.092  [main] P-256: exchange done
+trace:    9.660 ms  +  0.003  [main] served: answer read
+trace:    9.661 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.676 ms  +  0.015  [main] served: read
+trace:    9.692 ms  +  0.016  [main] age payload decrypted
+trace:    9.695 ms  +  0.002  [main] warm read done
+trace:    9.701 ms  +  0.007  [main] value written
+trace:    9.722 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:    9.765 ms  +  0.044  [main] audit: agent tag, cwd, stamp
+trace:    9.833 ms  +  0.068  [main] access log appended
+trace:    9.836 ms  +  0.003  [main] end
+read off 7 rc=0 ok=yes wall_ms=25.55
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.126  [main] identity parsed
+trace:    0.188 ms  +  0.034  [main] scopes listed
+trace:    0.205 ms  +  0.017  [main] scopes read
+trace:    0.242 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.257 ms  +  0.016  [main] index read and parsed
+trace:    0.273 ms  +  0.016  [main] chip helper start
+trace:    0.406 ms  +  0.132  [main] chip helper spawned
+trace:    0.411 ms  +  0.005  [main] Security framework ready
+trace:    0.763 ms  +  0.352  [main] LocalAuthentication ready
+trace:    3.724 ms  +  2.961  [main] P-256: key loaded
+trace:    3.732 ms  +  0.009  [main] P-256: public half checked
+trace:    3.750 ms  +  0.017  [main] SE peer point imported
+trace:    9.182 ms  +  5.432  [main] P-256: exchange done
+trace:   12.309 ms  +  3.127  [main] chip helper output closed
+trace:   13.348 ms  +  1.040  [main] chip helper exited
+trace:   13.351 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.378 ms  +  0.027  [main] age payload decrypted
+trace:   13.380 ms  +  0.002  [main] warm read done
+trace:   13.385 ms  +  0.006  [main] value written
+trace:   13.406 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.445 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:   13.517 ms  +  0.072  [main] access log appended
+trace:   13.520 ms  +  0.003  [main] end
+read on 7 rc=0 ok=yes wall_ms=21.30
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.127  [main] identity parsed
+trace:    0.185 ms  +  0.031  [main] scopes listed
+trace:    0.202 ms  +  0.017  [main] scopes read
+trace:    0.239 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.256 ms  +  0.016  [main] index read and parsed
+trace:    0.293 ms  +  0.038  [main] served: connected
+trace:    0.302 ms  +  0.009  [main] Security framework ready
+trace:    0.653 ms  +  0.351  [main] LocalAuthentication ready
+trace:    4.510 ms  +  3.857  [main] P-256: key loaded
+trace:    4.519 ms  +  0.010  [main] P-256: public half checked
+trace:    4.538 ms  +  0.019  [main] SE peer point imported
+trace:    9.535 ms  +  4.997  [main] P-256: exchange done
+trace:    9.539 ms  +  0.004  [main] served: answer read
+trace:    9.541 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.555 ms  +  0.014  [main] served: read
+trace:    9.571 ms  +  0.016  [main] age payload decrypted
+trace:    9.574 ms  +  0.003  [main] warm read done
+trace:    9.580 ms  +  0.006  [main] value written
+trace:    9.599 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:    9.641 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:    9.712 ms  +  0.071  [main] access log appended
+trace:    9.714 ms  +  0.003  [main] end
+read off 8 rc=0 ok=yes wall_ms=28.04
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.009 ms  +  0.009  [main] args, hygiene, config
+trace:    0.030 ms  +  0.021  [main] identity read
+trace:    0.163 ms  +  0.133  [main] identity parsed
+trace:    0.196 ms  +  0.033  [main] scopes listed
+trace:    0.214 ms  +  0.018  [main] scopes read
+trace:    0.253 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.269 ms  +  0.016  [main] index read and parsed
+trace:    0.285 ms  +  0.015  [main] chip helper start
+trace:    0.444 ms  +  0.159  [main] chip helper spawned
+trace:    0.449 ms  +  0.005  [main] Security framework ready
+trace:    0.805 ms  +  0.356  [main] LocalAuthentication ready
+trace:    3.683 ms  +  2.878  [main] P-256: key loaded
+trace:    3.692 ms  +  0.008  [main] P-256: public half checked
+trace:    3.710 ms  +  0.018  [main] SE peer point imported
+trace:    9.200 ms  +  5.490  [main] P-256: exchange done
+trace:   12.578 ms  +  3.378  [main] chip helper output closed
+trace:   13.839 ms  +  1.261  [main] chip helper exited
+trace:   13.842 ms  +  0.004  [main] ML-KEM: answer in
+trace:   13.877 ms  +  0.035  [main] age payload decrypted
+trace:   13.879 ms  +  0.002  [main] warm read done
+trace:   13.885 ms  +  0.006  [main] value written
+trace:   13.905 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.949 ms  +  0.043  [main] audit: agent tag, cwd, stamp
+trace:   14.034 ms  +  0.085  [main] access log appended
+trace:   14.036 ms  +  0.003  [main] end
+read on 8 rc=0 ok=yes wall_ms=23.22
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.009 ms  +  0.009  [main] args, hygiene, config
+trace:    0.032 ms  +  0.023  [main] identity read
+trace:    0.158 ms  +  0.126  [main] identity parsed
+trace:    0.192 ms  +  0.034  [main] scopes listed
+trace:    0.209 ms  +  0.017  [main] scopes read
+trace:    0.253 ms  +  0.044  [main] index header (hashes, canonical dir)
+trace:    0.269 ms  +  0.016  [main] index read and parsed
+trace:    0.308 ms  +  0.038  [main] served: connected
+trace:    0.316 ms  +  0.009  [main] Security framework ready
+trace:    0.691 ms  +  0.375  [main] LocalAuthentication ready
+trace:    4.764 ms  +  4.072  [main] P-256: key loaded
+trace:    4.773 ms  +  0.009  [main] P-256: public half checked
+trace:    4.793 ms  +  0.020  [main] SE peer point imported
+trace:    9.831 ms  +  5.038  [main] P-256: exchange done
+trace:    9.836 ms  +  0.005  [main] served: answer read
+trace:    9.837 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.850 ms  +  0.013  [main] served: read
+trace:    9.867 ms  +  0.017  [main] age payload decrypted
+trace:    9.869 ms  +  0.002  [main] warm read done
+trace:    9.875 ms  +  0.007  [main] value written
+trace:    9.892 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:    9.925 ms  +  0.033  [main] audit: agent tag, cwd, stamp
+trace:   10.000 ms  +  0.075  [main] access log appended
+trace:   10.003 ms  +  0.002  [main] end
+read off 9 rc=0 ok=yes wall_ms=27.70
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.032 ms  +  0.024  [main] identity read
+trace:    0.161 ms  +  0.129  [main] identity parsed
+trace:    0.196 ms  +  0.035  [main] scopes listed
+trace:    0.213 ms  +  0.017  [main] scopes read
+trace:    0.259 ms  +  0.046  [main] index header (hashes, canonical dir)
+trace:    0.277 ms  +  0.018  [main] index read and parsed
+trace:    0.294 ms  +  0.017  [main] chip helper start
+trace:    0.478 ms  +  0.183  [main] chip helper spawned
+trace:    0.484 ms  +  0.006  [main] Security framework ready
+trace:    0.878 ms  +  0.394  [main] LocalAuthentication ready
+trace:    3.948 ms  +  3.071  [main] P-256: key loaded
+trace:    3.959 ms  +  0.010  [main] P-256: public half checked
+trace:    3.978 ms  +  0.019  [main] SE peer point imported
+trace:    9.369 ms  +  5.391  [main] P-256: exchange done
+trace:   12.641 ms  +  3.272  [main] chip helper output closed
+trace:   13.900 ms  +  1.260  [main] chip helper exited
+trace:   13.907 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.937 ms  +  0.030  [main] age payload decrypted
+trace:   13.939 ms  +  0.002  [main] warm read done
+trace:   13.945 ms  +  0.006  [main] value written
+trace:   13.961 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:   13.986 ms  +  0.025  [main] audit: agent tag, cwd, stamp
+trace:   14.015 ms  +  0.029  [main] access log appended
+trace:   14.017 ms  +  0.002  [main] end
+read on 9 rc=0 ok=yes wall_ms=21.86
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.155 ms  +  0.127  [main] identity parsed
+trace:    0.184 ms  +  0.029  [main] scopes listed
+trace:    0.200 ms  +  0.017  [main] scopes read
+trace:    0.241 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.017  [main] index read and parsed
+trace:    0.294 ms  +  0.037  [main] served: connected
+trace:    0.303 ms  +  0.008  [main] Security framework ready
+trace:    0.656 ms  +  0.353  [main] LocalAuthentication ready
+trace:    4.603 ms  +  3.947  [main] P-256: key loaded
+trace:    4.613 ms  +  0.010  [main] P-256: public half checked
+trace:    4.633 ms  +  0.020  [main] SE peer point imported
+trace:    9.834 ms  +  5.201  [main] P-256: exchange done
+trace:    9.837 ms  +  0.004  [main] served: answer read
+trace:    9.840 ms  +  0.003  [main] ML-KEM: answer in
+trace:    9.855 ms  +  0.015  [main] served: read
+trace:    9.870 ms  +  0.015  [main] age payload decrypted
+trace:    9.872 ms  +  0.002  [main] warm read done
+trace:    9.878 ms  +  0.006  [main] value written
+trace:    9.894 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:    9.922 ms  +  0.028  [main] audit: agent tag, cwd, stamp
+trace:    9.981 ms  +  0.059  [main] access log appended
+trace:    9.984 ms  +  0.002  [main] end
+read off 10 rc=0 ok=yes wall_ms=25.68
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.154 ms  +  0.127  [main] identity parsed
+trace:    0.182 ms  +  0.028  [main] scopes listed
+trace:    0.199 ms  +  0.017  [main] scopes read
+trace:    0.236 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.252 ms  +  0.015  [main] index read and parsed
+trace:    0.267 ms  +  0.015  [main] chip helper start
+trace:    0.393 ms  +  0.126  [main] chip helper spawned
+trace:    0.398 ms  +  0.005  [main] Security framework ready
+trace:    0.741 ms  +  0.343  [main] LocalAuthentication ready
+trace:    3.624 ms  +  2.883  [main] P-256: key loaded
+trace:    3.633 ms  +  0.009  [main] P-256: public half checked
+trace:    3.653 ms  +  0.020  [main] SE peer point imported
+trace:    8.969 ms  +  5.315  [main] P-256: exchange done
+trace:   12.085 ms  +  3.116  [main] chip helper output closed
+trace:   13.348 ms  +  1.263  [main] chip helper exited
+trace:   13.351 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.379 ms  +  0.028  [main] age payload decrypted
+trace:   13.381 ms  +  0.002  [main] warm read done
+trace:   13.386 ms  +  0.005  [main] value written
+trace:   13.405 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:   13.443 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:   13.506 ms  +  0.063  [main] access log appended
+trace:   13.508 ms  +  0.002  [main] end
+read on 10 rc=0 ok=yes wall_ms=21.72
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.156 ms  +  0.128  [main] identity parsed
+trace:    0.183 ms  +  0.027  [main] scopes listed
+trace:    0.199 ms  +  0.016  [main] scopes read
+trace:    0.237 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.253 ms  +  0.016  [main] index read and parsed
+trace:    0.289 ms  +  0.036  [main] served: connected
+trace:    0.296 ms  +  0.007  [main] Security framework ready
+trace:    0.647 ms  +  0.352  [main] LocalAuthentication ready
+trace:    4.503 ms  +  3.856  [main] P-256: key loaded
+trace:    4.512 ms  +  0.009  [main] P-256: public half checked
+trace:    4.529 ms  +  0.018  [main] SE peer point imported
+trace:    9.599 ms  +  5.069  [main] P-256: exchange done
+trace:    9.602 ms  +  0.003  [main] served: answer read
+trace:    9.603 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.615 ms  +  0.012  [main] served: read
+trace:    9.631 ms  +  0.016  [main] age payload decrypted
+trace:    9.634 ms  +  0.003  [main] warm read done
+trace:    9.640 ms  +  0.006  [main] value written
+trace:    9.654 ms  +  0.014  [main] audit: dir, rotation check, parent name
+trace:    9.690 ms  +  0.036  [main] audit: agent tag, cwd, stamp
+trace:    9.749 ms  +  0.060  [main] access log appended
+trace:    9.752 ms  +  0.003  [main] end
+read off 11 rc=0 ok=yes wall_ms=25.56
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.158 ms  +  0.130  [main] identity parsed
+trace:    0.188 ms  +  0.029  [main] scopes listed
+trace:    0.208 ms  +  0.021  [main] scopes read
+trace:    0.248 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.267 ms  +  0.019  [main] index read and parsed
+trace:    0.283 ms  +  0.016  [main] chip helper start
+trace:    0.418 ms  +  0.135  [main] chip helper spawned
+trace:    0.422 ms  +  0.005  [main] Security framework ready
+trace:    0.776 ms  +  0.353  [main] LocalAuthentication ready
+trace:    3.870 ms  +  3.094  [main] P-256: key loaded
+trace:    3.879 ms  +  0.009  [main] P-256: public half checked
+trace:    3.896 ms  +  0.017  [main] SE peer point imported
+trace:    9.435 ms  +  5.539  [main] P-256: exchange done
+trace:   12.629 ms  +  3.194  [main] chip helper output closed
+trace:   13.900 ms  +  1.271  [main] chip helper exited
+trace:   13.907 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.968 ms  +  0.061  [main] age payload decrypted
+trace:   13.971 ms  +  0.002  [main] warm read done
+trace:   13.977 ms  +  0.006  [main] value written
+trace:   13.997 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   14.044 ms  +  0.047  [main] audit: agent tag, cwd, stamp
+trace:   14.114 ms  +  0.070  [main] access log appended
+trace:   14.117 ms  +  0.003  [main] end
+read on 11 rc=0 ok=yes wall_ms=20.87
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.035 ms  +  0.027  [main] identity read
+trace:    0.162 ms  +  0.127  [main] identity parsed
+trace:    0.199 ms  +  0.037  [main] scopes listed
+trace:    0.221 ms  +  0.022  [main] scopes read
+trace:    0.260 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.282 ms  +  0.021  [main] index read and parsed
+trace:    0.320 ms  +  0.039  [main] served: connected
+trace:    0.329 ms  +  0.009  [main] Security framework ready
+trace:    0.672 ms  +  0.343  [main] LocalAuthentication ready
+trace:    4.525 ms  +  3.853  [main] P-256: key loaded
+trace:    4.533 ms  +  0.008  [main] P-256: public half checked
+trace:    4.551 ms  +  0.018  [main] SE peer point imported
+trace:    9.685 ms  +  5.134  [main] P-256: exchange done
+trace:    9.687 ms  +  0.002  [main] served: answer read
+trace:    9.691 ms  +  0.003  [main] ML-KEM: answer in
+trace:    9.701 ms  +  0.010  [main] served: read
+trace:    9.714 ms  +  0.013  [main] age payload decrypted
+trace:    9.716 ms  +  0.002  [main] warm read done
+trace:    9.722 ms  +  0.006  [main] value written
+trace:    9.735 ms  +  0.013  [main] audit: dir, rotation check, parent name
+trace:    9.761 ms  +  0.026  [main] audit: agent tag, cwd, stamp
+trace:    9.794 ms  +  0.033  [main] access log appended
+trace:    9.796 ms  +  0.002  [main] end
+read off 12 rc=0 ok=yes wall_ms=25.92
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.035 ms  +  0.028  [main] identity read
+trace:    0.159 ms  +  0.124  [main] identity parsed
+trace:    0.200 ms  +  0.040  [main] scopes listed
+trace:    0.227 ms  +  0.027  [main] scopes read
+trace:    0.291 ms  +  0.064  [main] index header (hashes, canonical dir)
+trace:    0.321 ms  +  0.030  [main] index read and parsed
+trace:    0.343 ms  +  0.022  [main] chip helper start
+trace:    0.485 ms  +  0.142  [main] chip helper spawned
+trace:    0.490 ms  +  0.005  [main] Security framework ready
+trace:    0.833 ms  +  0.343  [main] LocalAuthentication ready
+trace:    3.536 ms  +  2.704  [main] P-256: key loaded
+trace:    3.545 ms  +  0.009  [main] P-256: public half checked
+trace:    3.564 ms  +  0.019  [main] SE peer point imported
+trace:    9.340 ms  +  5.776  [main] P-256: exchange done
+trace:   12.481 ms  +  3.142  [main] chip helper output closed
+trace:   13.743 ms  +  1.261  [main] chip helper exited
+trace:   13.746 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.777 ms  +  0.031  [main] age payload decrypted
+trace:   13.779 ms  +  0.002  [main] warm read done
+trace:   13.785 ms  +  0.006  [main] value written
+trace:   13.800 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:   13.832 ms  +  0.032  [main] audit: agent tag, cwd, stamp
+trace:   13.897 ms  +  0.065  [main] access log appended
+trace:   13.899 ms  +  0.003  [main] end
+read on 12 rc=0 ok=yes wall_ms=21.81
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.031 ms  +  0.024  [main] identity read
+trace:    0.159 ms  +  0.127  [main] identity parsed
+trace:    0.188 ms  +  0.029  [main] scopes listed
+trace:    0.204 ms  +  0.016  [main] scopes read
+trace:    0.242 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.015  [main] index read and parsed
+trace:    0.293 ms  +  0.035  [main] served: connected
+trace:    0.300 ms  +  0.007  [main] Security framework ready
+trace:    0.642 ms  +  0.342  [main] LocalAuthentication ready
+trace:    4.363 ms  +  3.721  [main] P-256: key loaded
+trace:    4.372 ms  +  0.008  [main] P-256: public half checked
+trace:    4.389 ms  +  0.018  [main] SE peer point imported
+trace:    9.499 ms  +  5.110  [main] P-256: exchange done
+trace:    9.503 ms  +  0.004  [main] served: answer read
+trace:    9.504 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.516 ms  +  0.012  [main] served: read
+trace:    9.531 ms  +  0.014  [main] age payload decrypted
+trace:    9.532 ms  +  0.002  [main] warm read done
+trace:    9.538 ms  +  0.006  [main] value written
+trace:    9.554 ms  +  0.015  [main] audit: dir, rotation check, parent name
+trace:    9.593 ms  +  0.040  [main] audit: agent tag, cwd, stamp
+trace:    9.664 ms  +  0.071  [main] access log appended
+trace:    9.667 ms  +  0.002  [main] end
+read off 13 rc=0 ok=yes wall_ms=24.86
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.152 ms  +  0.124  [main] identity parsed
+trace:    0.181 ms  +  0.029  [main] scopes listed
+trace:    0.197 ms  +  0.016  [main] scopes read
+trace:    0.234 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.251 ms  +  0.016  [main] index read and parsed
+trace:    0.267 ms  +  0.016  [main] chip helper start
+trace:    0.394 ms  +  0.127  [main] chip helper spawned
+trace:    0.399 ms  +  0.005  [main] Security framework ready
+trace:    0.738 ms  +  0.340  [main] LocalAuthentication ready
+trace:    3.500 ms  +  2.762  [main] P-256: key loaded
+trace:    3.508 ms  +  0.008  [main] P-256: public half checked
+trace:    3.526 ms  +  0.017  [main] SE peer point imported
+trace:    8.868 ms  +  5.342  [main] P-256: exchange done
+trace:   11.945 ms  +  3.076  [main] chip helper output closed
+trace:   12.962 ms  +  1.017  [main] chip helper exited
+trace:   12.967 ms  +  0.005  [main] ML-KEM: answer in
+trace:   13.011 ms  +  0.044  [main] age payload decrypted
+trace:   13.014 ms  +  0.003  [main] warm read done
+trace:   13.020 ms  +  0.006  [main] value written
+trace:   13.042 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:   13.083 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:   13.142 ms  +  0.059  [main] access log appended
+trace:   13.145 ms  +  0.003  [main] end
+read on 13 rc=0 ok=yes wall_ms=22.01
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.159 ms  +  0.131  [main] identity parsed
+trace:    0.192 ms  +  0.033  [main] scopes listed
+trace:    0.208 ms  +  0.017  [main] scopes read
+trace:    0.249 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.266 ms  +  0.017  [main] index read and parsed
+trace:    0.304 ms  +  0.038  [main] served: connected
+trace:    0.312 ms  +  0.008  [main] Security framework ready
+trace:    0.658 ms  +  0.346  [main] LocalAuthentication ready
+trace:    4.498 ms  +  3.840  [main] P-256: key loaded
+trace:    4.507 ms  +  0.009  [main] P-256: public half checked
+trace:    4.525 ms  +  0.018  [main] SE peer point imported
+trace:    9.614 ms  +  5.089  [main] P-256: exchange done
+trace:    9.620 ms  +  0.006  [main] served: answer read
+trace:    9.624 ms  +  0.004  [main] ML-KEM: answer in
+trace:    9.636 ms  +  0.012  [main] served: read
+trace:    9.653 ms  +  0.017  [main] age payload decrypted
+trace:    9.655 ms  +  0.002  [main] warm read done
+trace:    9.662 ms  +  0.006  [main] value written
+trace:    9.680 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:    9.726 ms  +  0.045  [main] audit: agent tag, cwd, stamp
+trace:    9.790 ms  +  0.064  [main] access log appended
+trace:    9.792 ms  +  0.003  [main] end
+read off 14 rc=0 ok=yes wall_ms=26.91
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.036 ms  +  0.027  [main] identity read
+trace:    0.167 ms  +  0.131  [main] identity parsed
+trace:    0.204 ms  +  0.037  [main] scopes listed
+trace:    0.221 ms  +  0.018  [main] scopes read
+trace:    0.268 ms  +  0.046  [main] index header (hashes, canonical dir)
+trace:    0.285 ms  +  0.018  [main] index read and parsed
+trace:    0.303 ms  +  0.018  [main] chip helper start
+trace:    0.490 ms  +  0.187  [main] chip helper spawned
+trace:    0.496 ms  +  0.006  [main] Security framework ready
+trace:    0.902 ms  +  0.406  [main] LocalAuthentication ready
+trace:    4.136 ms  +  3.233  [main] P-256: key loaded
+trace:    4.146 ms  +  0.010  [main] P-256: public half checked
+trace:    4.167 ms  +  0.021  [main] SE peer point imported
+trace:    9.353 ms  +  5.186  [main] P-256: exchange done
+trace:   12.526 ms  +  3.173  [main] chip helper output closed
+trace:   13.792 ms  +  1.266  [main] chip helper exited
+trace:   13.796 ms  +  0.004  [main] ML-KEM: answer in
+trace:   13.825 ms  +  0.029  [main] age payload decrypted
+trace:   13.827 ms  +  0.002  [main] warm read done
+trace:   13.834 ms  +  0.006  [main] value written
+trace:   13.854 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   13.899 ms  +  0.045  [main] audit: agent tag, cwd, stamp
+trace:   13.978 ms  +  0.079  [main] access log appended
+trace:   13.981 ms  +  0.003  [main] end
+read on 14 rc=0 ok=yes wall_ms=21.69
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.030 ms  +  0.021  [main] identity read
+trace:    0.155 ms  +  0.125  [main] identity parsed
+trace:    0.187 ms  +  0.032  [main] scopes listed
+trace:    0.203 ms  +  0.017  [main] scopes read
+trace:    0.242 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.296 ms  +  0.038  [main] served: connected
+trace:    0.305 ms  +  0.008  [main] Security framework ready
+trace:    0.657 ms  +  0.353  [main] LocalAuthentication ready
+trace:    4.443 ms  +  3.785  [main] P-256: key loaded
+trace:    4.452 ms  +  0.009  [main] P-256: public half checked
+trace:    4.471 ms  +  0.020  [main] SE peer point imported
+trace:    9.483 ms  +  5.011  [main] P-256: exchange done
+trace:    9.486 ms  +  0.003  [main] served: answer read
+trace:    9.487 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.502 ms  +  0.014  [main] served: read
+trace:    9.517 ms  +  0.015  [main] age payload decrypted
+trace:    9.519 ms  +  0.002  [main] warm read done
+trace:    9.526 ms  +  0.007  [main] value written
+trace:    9.545 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:    9.587 ms  +  0.042  [main] audit: agent tag, cwd, stamp
+trace:    9.655 ms  +  0.068  [main] access log appended
+trace:    9.658 ms  +  0.003  [main] end
+read off 15 rc=0 ok=yes wall_ms=25.82
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.175 ms  +  0.147  [main] identity parsed
+trace:    0.206 ms  +  0.031  [main] scopes listed
+trace:    0.222 ms  +  0.017  [main] scopes read
+trace:    0.260 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.276 ms  +  0.016  [main] index read and parsed
+trace:    0.293 ms  +  0.017  [main] chip helper start
+trace:    0.425 ms  +  0.133  [main] chip helper spawned
+trace:    0.430 ms  +  0.005  [main] Security framework ready
+trace:    0.782 ms  +  0.352  [main] LocalAuthentication ready
+trace:    3.584 ms  +  2.801  [main] P-256: key loaded
+trace:    3.592 ms  +  0.008  [main] P-256: public half checked
+trace:    3.611 ms  +  0.019  [main] SE peer point imported
+trace:    9.501 ms  +  5.890  [main] P-256: exchange done
+trace:   12.585 ms  +  3.084  [main] chip helper output closed
+trace:   13.844 ms  +  1.259  [main] chip helper exited
+trace:   13.847 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.873 ms  +  0.026  [main] age payload decrypted
+trace:   13.875 ms  +  0.002  [main] warm read done
+trace:   13.881 ms  +  0.006  [main] value written
+trace:   13.902 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   13.940 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:   14.006 ms  +  0.066  [main] access log appended
+trace:   14.009 ms  +  0.003  [main] end
+read on 15 rc=0 ok=yes wall_ms=21.58
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.026 ms  +  0.019  [main] identity read
+trace:    0.150 ms  +  0.124  [main] identity parsed
+trace:    0.181 ms  +  0.031  [main] scopes listed
+trace:    0.198 ms  +  0.017  [main] scopes read
+trace:    0.236 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.252 ms  +  0.016  [main] index read and parsed
+trace:    0.290 ms  +  0.038  [main] served: connected
+trace:    0.299 ms  +  0.008  [main] Security framework ready
+trace:    0.642 ms  +  0.343  [main] LocalAuthentication ready
+trace:    4.491 ms  +  3.849  [main] P-256: key loaded
+trace:    4.500 ms  +  0.009  [main] P-256: public half checked
+trace:    4.518 ms  +  0.019  [main] SE peer point imported
+trace:    9.608 ms  +  5.089  [main] P-256: exchange done
+trace:    9.611 ms  +  0.003  [main] served: answer read
+trace:    9.613 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.624 ms  +  0.012  [main] served: read
+trace:    9.640 ms  +  0.016  [main] age payload decrypted
+trace:    9.644 ms  +  0.003  [main] warm read done
+trace:    9.649 ms  +  0.006  [main] value written
+trace:    9.666 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:    9.705 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:    9.759 ms  +  0.054  [main] access log appended
+trace:    9.761 ms  +  0.003  [main] end
+read off 16 rc=0 ok=yes wall_ms=25.86
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.154 ms  +  0.125  [main] identity parsed
+trace:    0.187 ms  +  0.033  [main] scopes listed
+trace:    0.205 ms  +  0.018  [main] scopes read
+trace:    0.244 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.261 ms  +  0.016  [main] index read and parsed
+trace:    0.276 ms  +  0.016  [main] chip helper start
+trace:    0.410 ms  +  0.134  [main] chip helper spawned
+trace:    0.415 ms  +  0.005  [main] Security framework ready
+trace:    0.763 ms  +  0.348  [main] LocalAuthentication ready
+trace:    3.595 ms  +  2.832  [main] P-256: key loaded
+trace:    3.604 ms  +  0.009  [main] P-256: public half checked
+trace:    3.622 ms  +  0.018  [main] SE peer point imported
+trace:    9.169 ms  +  5.547  [main] P-256: exchange done
+trace:   12.383 ms  +  3.213  [main] chip helper output closed
+trace:   13.649 ms  +  1.266  [main] chip helper exited
+trace:   13.652 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.678 ms  +  0.026  [main] age payload decrypted
+trace:   13.680 ms  +  0.002  [main] warm read done
+trace:   13.685 ms  +  0.006  [main] value written
+trace:   13.707 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   13.751 ms  +  0.044  [main] audit: agent tag, cwd, stamp
+trace:   13.811 ms  +  0.061  [main] access log appended
+trace:   13.814 ms  +  0.003  [main] end
+read on 16 rc=0 ok=yes wall_ms=21.94
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.154 ms  +  0.126  [main] identity parsed
+trace:    0.188 ms  +  0.033  [main] scopes listed
+trace:    0.204 ms  +  0.017  [main] scopes read
+trace:    0.245 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.261 ms  +  0.016  [main] index read and parsed
+trace:    0.300 ms  +  0.039  [main] served: connected
+trace:    0.308 ms  +  0.008  [main] Security framework ready
+trace:    0.662 ms  +  0.354  [main] LocalAuthentication ready
+trace:    4.509 ms  +  3.846  [main] P-256: key loaded
+trace:    4.517 ms  +  0.009  [main] P-256: public half checked
+trace:    4.537 ms  +  0.020  [main] SE peer point imported
+trace:    9.688 ms  +  5.151  [main] P-256: exchange done
+trace:    9.692 ms  +  0.004  [main] served: answer read
+trace:    9.693 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.707 ms  +  0.014  [main] served: read
+trace:    9.725 ms  +  0.018  [main] age payload decrypted
+trace:    9.728 ms  +  0.003  [main] warm read done
+trace:    9.734 ms  +  0.006  [main] value written
+trace:    9.753 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:    9.793 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:    9.854 ms  +  0.061  [main] access log appended
+trace:    9.857 ms  +  0.003  [main] end
+read off 17 rc=0 ok=yes wall_ms=25.90
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.033 ms  +  0.025  [main] identity read
+trace:    0.161 ms  +  0.128  [main] identity parsed
+trace:    0.194 ms  +  0.033  [main] scopes listed
+trace:    0.211 ms  +  0.017  [main] scopes read
+trace:    0.251 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.266 ms  +  0.016  [main] index read and parsed
+trace:    0.282 ms  +  0.015  [main] chip helper start
+trace:    0.429 ms  +  0.147  [main] chip helper spawned
+trace:    0.434 ms  +  0.005  [main] Security framework ready
+trace:    0.799 ms  +  0.365  [main] LocalAuthentication ready
+trace:    3.527 ms  +  2.728  [main] P-256: key loaded
+trace:    3.536 ms  +  0.009  [main] P-256: public half checked
+trace:    3.554 ms  +  0.018  [main] SE peer point imported
+trace:    9.318 ms  +  5.764  [main] P-256: exchange done
+trace:   12.659 ms  +  3.341  [main] chip helper output closed
+trace:   13.731 ms  +  1.072  [main] chip helper exited
+trace:   13.733 ms  +  0.002  [main] ML-KEM: answer in
+trace:   13.761 ms  +  0.028  [main] age payload decrypted
+trace:   13.763 ms  +  0.002  [main] warm read done
+trace:   13.769 ms  +  0.005  [main] value written
+trace:   13.788 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.829 ms  +  0.040  [main] audit: agent tag, cwd, stamp
+trace:   13.892 ms  +  0.063  [main] access log appended
+trace:   13.895 ms  +  0.003  [main] end
+read on 17 rc=0 ok=yes wall_ms=21.94
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.156 ms  +  0.127  [main] identity parsed
+trace:    0.188 ms  +  0.033  [main] scopes listed
+trace:    0.205 ms  +  0.016  [main] scopes read
+trace:    0.244 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.260 ms  +  0.016  [main] index read and parsed
+trace:    0.298 ms  +  0.038  [main] served: connected
+trace:    0.306 ms  +  0.008  [main] Security framework ready
+trace:    0.657 ms  +  0.350  [main] LocalAuthentication ready
+trace:    4.433 ms  +  3.777  [main] P-256: key loaded
+trace:    4.442 ms  +  0.008  [main] P-256: public half checked
+trace:    4.460 ms  +  0.019  [main] SE peer point imported
+trace:    9.486 ms  +  5.026  [main] P-256: exchange done
+trace:    9.491 ms  +  0.004  [main] served: answer read
+trace:    9.492 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.505 ms  +  0.013  [main] served: read
+trace:    9.520 ms  +  0.016  [main] age payload decrypted
+trace:    9.522 ms  +  0.002  [main] warm read done
+trace:    9.531 ms  +  0.008  [main] value written
+trace:    9.552 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:    9.596 ms  +  0.044  [main] audit: agent tag, cwd, stamp
+trace:    9.660 ms  +  0.065  [main] access log appended
+trace:    9.663 ms  +  0.002  [main] end
+read off 18 rc=0 ok=yes wall_ms=25.31
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.030  [main] scopes listed
+trace:    0.199 ms  +  0.016  [main] scopes read
+trace:    0.236 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.252 ms  +  0.015  [main] index read and parsed
+trace:    0.267 ms  +  0.016  [main] chip helper start
+trace:    0.402 ms  +  0.135  [main] chip helper spawned
+trace:    0.408 ms  +  0.005  [main] Security framework ready
+trace:    0.751 ms  +  0.343  [main] LocalAuthentication ready
+trace:    3.538 ms  +  2.787  [main] P-256: key loaded
+trace:    3.547 ms  +  0.009  [main] P-256: public half checked
+trace:    3.565 ms  +  0.018  [main] SE peer point imported
+trace:    8.930 ms  +  5.365  [main] P-256: exchange done
+trace:   12.092 ms  +  3.162  [main] chip helper output closed
+trace:   13.365 ms  +  1.272  [main] chip helper exited
+trace:   13.372 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.428 ms  +  0.056  [main] age payload decrypted
+trace:   13.430 ms  +  0.002  [main] warm read done
+trace:   13.435 ms  +  0.006  [main] value written
+trace:   13.457 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:   13.497 ms  +  0.040  [main] audit: agent tag, cwd, stamp
+trace:   13.563 ms  +  0.067  [main] access log appended
+trace:   13.566 ms  +  0.003  [main] end
+read on 18 rc=0 ok=yes wall_ms=20.88
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.026 ms  +  0.019  [main] identity read
+trace:    0.150 ms  +  0.124  [main] identity parsed
+trace:    0.181 ms  +  0.031  [main] scopes listed
+trace:    0.197 ms  +  0.016  [main] scopes read
+trace:    0.235 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.250 ms  +  0.015  [main] index read and parsed
+trace:    0.288 ms  +  0.038  [main] served: connected
+trace:    0.297 ms  +  0.009  [main] Security framework ready
+trace:    0.640 ms  +  0.343  [main] LocalAuthentication ready
+trace:    4.335 ms  +  3.695  [main] P-256: key loaded
+trace:    4.344 ms  +  0.008  [main] P-256: public half checked
+trace:    4.361 ms  +  0.017  [main] SE peer point imported
+trace:    9.652 ms  +  5.291  [main] P-256: exchange done
+trace:    9.655 ms  +  0.004  [main] served: answer read
+trace:    9.657 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.669 ms  +  0.012  [main] served: read
+trace:    9.683 ms  +  0.014  [main] age payload decrypted
+trace:    9.686 ms  +  0.003  [main] warm read done
+trace:    9.692 ms  +  0.006  [main] value written
+trace:    9.709 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:    9.747 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:    9.816 ms  +  0.069  [main] access log appended
+trace:    9.818 ms  +  0.002  [main] end
+read off 19 rc=0 ok=yes wall_ms=24.96
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.026 ms  +  0.019  [main] identity read
+trace:    0.155 ms  +  0.128  [main] identity parsed
+trace:    0.183 ms  +  0.028  [main] scopes listed
+trace:    0.199 ms  +  0.016  [main] scopes read
+trace:    0.235 ms  +  0.036  [main] index header (hashes, canonical dir)
+trace:    0.250 ms  +  0.015  [main] index read and parsed
+trace:    0.267 ms  +  0.016  [main] chip helper start
+trace:    0.387 ms  +  0.120  [main] chip helper spawned
+trace:    0.392 ms  +  0.005  [main] Security framework ready
+trace:    0.717 ms  +  0.325  [main] LocalAuthentication ready
+trace:    3.474 ms  +  2.757  [main] P-256: key loaded
+trace:    3.482 ms  +  0.008  [main] P-256: public half checked
+trace:    3.499 ms  +  0.016  [main] SE peer point imported
+trace:    9.061 ms  +  5.562  [main] P-256: exchange done
+trace:   12.247 ms  +  3.186  [main] chip helper output closed
+trace:   13.520 ms  +  1.273  [main] chip helper exited
+trace:   13.527 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.583 ms  +  0.056  [main] age payload decrypted
+trace:   13.585 ms  +  0.002  [main] warm read done
+trace:   13.590 ms  +  0.005  [main] value written
+trace:   13.609 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:   13.644 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:   13.702 ms  +  0.059  [main] access log appended
+trace:   13.705 ms  +  0.003  [main] end
+read on 19 rc=0 ok=yes wall_ms=20.79
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.030  [main] scopes listed
+trace:    0.199 ms  +  0.016  [main] scopes read
+trace:    0.238 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.254 ms  +  0.016  [main] index read and parsed
+trace:    0.293 ms  +  0.039  [main] served: connected
+trace:    0.300 ms  +  0.008  [main] Security framework ready
+trace:    0.649 ms  +  0.349  [main] LocalAuthentication ready
+trace:    4.372 ms  +  3.723  [main] P-256: key loaded
+trace:    4.381 ms  +  0.009  [main] P-256: public half checked
+trace:    4.398 ms  +  0.017  [main] SE peer point imported
+trace:    9.434 ms  +  5.035  [main] P-256: exchange done
+trace:    9.436 ms  +  0.002  [main] served: answer read
+trace:    9.437 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.449 ms  +  0.011  [main] served: read
+trace:    9.462 ms  +  0.013  [main] age payload decrypted
+trace:    9.464 ms  +  0.002  [main] warm read done
+trace:    9.470 ms  +  0.006  [main] value written
+trace:    9.483 ms  +  0.013  [main] audit: dir, rotation check, parent name
+trace:    9.516 ms  +  0.033  [main] audit: agent tag, cwd, stamp
+trace:    9.577 ms  +  0.061  [main] access log appended
+trace:    9.580 ms  +  0.002  [main] end
+read off 20 rc=0 ok=yes wall_ms=25.05
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.026 ms  +  0.019  [main] identity read
+trace:    0.151 ms  +  0.124  [main] identity parsed
+trace:    0.179 ms  +  0.028  [main] scopes listed
+trace:    0.195 ms  +  0.016  [main] scopes read
+trace:    0.231 ms  +  0.036  [main] index header (hashes, canonical dir)
+trace:    0.246 ms  +  0.015  [main] index read and parsed
+trace:    0.262 ms  +  0.016  [main] chip helper start
+trace:    0.378 ms  +  0.116  [main] chip helper spawned
+trace:    0.383 ms  +  0.005  [main] Security framework ready
+trace:    0.710 ms  +  0.327  [main] LocalAuthentication ready
+trace:    3.398 ms  +  2.687  [main] P-256: key loaded
+trace:    3.407 ms  +  0.009  [main] P-256: public half checked
+trace:    3.424 ms  +  0.017  [main] SE peer point imported
+trace:    9.078 ms  +  5.655  [main] P-256: exchange done
+trace:   12.168 ms  +  3.089  [main] chip helper output closed
+trace:   13.431 ms  +  1.263  [main] chip helper exited
+trace:   13.433 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.460 ms  +  0.026  [main] age payload decrypted
+trace:   13.463 ms  +  0.004  [main] warm read done
+trace:   13.469 ms  +  0.006  [main] value written
+trace:   13.489 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.526 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:   13.591 ms  +  0.065  [main] access log appended
+trace:   13.593 ms  +  0.003  [main] end
+read on 20 rc=0 ok=yes wall_ms=21.65
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.029 ms  +  0.022  [main] identity read
+trace:    0.161 ms  +  0.132  [main] identity parsed
+trace:    0.195 ms  +  0.034  [main] scopes listed
+trace:    0.214 ms  +  0.019  [main] scopes read
+trace:    0.255 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.271 ms  +  0.017  [main] index read and parsed
+trace:    0.309 ms  +  0.038  [main] served: connected
+trace:    0.316 ms  +  0.006  [main] Security framework ready
+trace:    0.664 ms  +  0.348  [main] LocalAuthentication ready
+trace:    4.471 ms  +  3.808  [main] P-256: key loaded
+trace:    4.479 ms  +  0.007  [main] P-256: public half checked
+trace:    4.495 ms  +  0.016  [main] SE peer point imported
+trace:    9.746 ms  +  5.250  [main] P-256: exchange done
+trace:    9.749 ms  +  0.003  [main] served: answer read
+trace:    9.750 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.762 ms  +  0.011  [main] served: read
+trace:    9.776 ms  +  0.014  [main] age payload decrypted
+trace:    9.777 ms  +  0.002  [main] warm read done
+trace:    9.783 ms  +  0.006  [main] value written
+trace:    9.804 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:    9.843 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:    9.895 ms  +  0.052  [main] access log appended
+trace:    9.897 ms  +  0.002  [main] end
+read off 21 rc=0 ok=yes wall_ms=25.32
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.152 ms  +  0.125  [main] identity parsed
+trace:    0.184 ms  +  0.031  [main] scopes listed
+trace:    0.203 ms  +  0.019  [main] scopes read
+trace:    0.255 ms  +  0.052  [main] index header (hashes, canonical dir)
+trace:    0.275 ms  +  0.020  [main] index read and parsed
+trace:    0.293 ms  +  0.017  [main] chip helper start
+trace:    0.418 ms  +  0.126  [main] chip helper spawned
+trace:    0.423 ms  +  0.005  [main] Security framework ready
+trace:    0.750 ms  +  0.327  [main] LocalAuthentication ready
+trace:    3.461 ms  +  2.711  [main] P-256: key loaded
+trace:    3.470 ms  +  0.009  [main] P-256: public half checked
+trace:    3.487 ms  +  0.016  [main] SE peer point imported
+trace:    9.150 ms  +  5.663  [main] P-256: exchange done
+trace:   12.526 ms  +  3.376  [main] chip helper output closed
+trace:   13.789 ms  +  1.263  [main] chip helper exited
+trace:   13.792 ms  +  0.004  [main] ML-KEM: answer in
+trace:   13.825 ms  +  0.033  [main] age payload decrypted
+trace:   13.827 ms  +  0.002  [main] warm read done
+trace:   13.832 ms  +  0.006  [main] value written
+trace:   13.854 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:   13.889 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:   13.939 ms  +  0.049  [main] access log appended
+trace:   13.941 ms  +  0.003  [main] end
+read on 21 rc=0 ok=yes wall_ms=21.30
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.033 ms  +  0.025  [main] identity read
+trace:    0.158 ms  +  0.125  [main] identity parsed
+trace:    0.195 ms  +  0.037  [main] scopes listed
+trace:    0.216 ms  +  0.021  [main] scopes read
+trace:    0.272 ms  +  0.057  [main] index header (hashes, canonical dir)
+trace:    0.291 ms  +  0.019  [main] index read and parsed
+trace:    0.331 ms  +  0.040  [main] served: connected
+trace:    0.339 ms  +  0.007  [main] Security framework ready
+trace:    0.691 ms  +  0.353  [main] LocalAuthentication ready
+trace:    4.355 ms  +  3.664  [main] P-256: key loaded
+trace:    4.363 ms  +  0.008  [main] P-256: public half checked
+trace:    4.379 ms  +  0.016  [main] SE peer point imported
+trace:    9.392 ms  +  5.013  [main] P-256: exchange done
+trace:    9.396 ms  +  0.004  [main] served: answer read
+trace:    9.398 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.408 ms  +  0.010  [main] served: read
+trace:    9.422 ms  +  0.014  [main] age payload decrypted
+trace:    9.423 ms  +  0.002  [main] warm read done
+trace:    9.429 ms  +  0.006  [main] value written
+trace:    9.443 ms  +  0.014  [main] audit: dir, rotation check, parent name
+trace:    9.480 ms  +  0.036  [main] audit: agent tag, cwd, stamp
+trace:    9.542 ms  +  0.062  [main] access log appended
+trace:    9.544 ms  +  0.002  [main] end
+read off 22 rc=0 ok=yes wall_ms=26.33
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.030  [main] scopes listed
+trace:    0.200 ms  +  0.017  [main] scopes read
+trace:    0.238 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.255 ms  +  0.017  [main] index read and parsed
+trace:    0.271 ms  +  0.016  [main] chip helper start
+trace:    0.404 ms  +  0.134  [main] chip helper spawned
+trace:    0.409 ms  +  0.005  [main] Security framework ready
+trace:    0.768 ms  +  0.359  [main] LocalAuthentication ready
+trace:    3.634 ms  +  2.866  [main] P-256: key loaded
+trace:    3.643 ms  +  0.009  [main] P-256: public half checked
+trace:    3.669 ms  +  0.027  [main] SE peer point imported
+trace:    9.191 ms  +  5.522  [main] P-256: exchange done
+trace:   12.658 ms  +  3.467  [main] chip helper output closed
+trace:   13.918 ms  +  1.260  [main] chip helper exited
+trace:   13.921 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.951 ms  +  0.030  [main] age payload decrypted
+trace:   13.953 ms  +  0.002  [main] warm read done
+trace:   13.961 ms  +  0.008  [main] value written
+trace:   13.985 ms  +  0.024  [main] audit: dir, rotation check, parent name
+trace:   14.033 ms  +  0.049  [main] audit: agent tag, cwd, stamp
+trace:   14.100 ms  +  0.067  [main] access log appended
+trace:   14.103 ms  +  0.003  [main] end
+read on 22 rc=0 ok=yes wall_ms=22.37
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.157 ms  +  0.128  [main] identity parsed
+trace:    0.190 ms  +  0.033  [main] scopes listed
+trace:    0.207 ms  +  0.017  [main] scopes read
+trace:    0.248 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.266 ms  +  0.018  [main] index read and parsed
+trace:    0.303 ms  +  0.037  [main] served: connected
+trace:    0.310 ms  +  0.007  [main] Security framework ready
+trace:    0.734 ms  +  0.424  [main] LocalAuthentication ready
+trace:    4.638 ms  +  3.904  [main] P-256: key loaded
+trace:    4.647 ms  +  0.009  [main] P-256: public half checked
+trace:    4.665 ms  +  0.018  [main] SE peer point imported
+trace:    9.686 ms  +  5.020  [main] P-256: exchange done
+trace:    9.689 ms  +  0.004  [main] served: answer read
+trace:    9.691 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.704 ms  +  0.013  [main] served: read
+trace:    9.720 ms  +  0.016  [main] age payload decrypted
+trace:    9.723 ms  +  0.002  [main] warm read done
+trace:    9.729 ms  +  0.006  [main] value written
+trace:    9.750 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:    9.795 ms  +  0.045  [main] audit: agent tag, cwd, stamp
+trace:    9.868 ms  +  0.073  [main] access log appended
+trace:    9.870 ms  +  0.003  [main] end
+read off 23 rc=0 ok=yes wall_ms=25.72
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.031 ms  +  0.023  [main] identity read
+trace:    0.158 ms  +  0.127  [main] identity parsed
+trace:    0.191 ms  +  0.033  [main] scopes listed
+trace:    0.209 ms  +  0.018  [main] scopes read
+trace:    0.249 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.264 ms  +  0.015  [main] index read and parsed
+trace:    0.280 ms  +  0.016  [main] chip helper start
+trace:    0.417 ms  +  0.137  [main] chip helper spawned
+trace:    0.422 ms  +  0.005  [main] Security framework ready
+trace:    0.789 ms  +  0.367  [main] LocalAuthentication ready
+trace:    3.730 ms  +  2.940  [main] P-256: key loaded
+trace:    3.739 ms  +  0.009  [main] P-256: public half checked
+trace:    3.758 ms  +  0.019  [main] SE peer point imported
+trace:    9.250 ms  +  5.492  [main] P-256: exchange done
+trace:   12.390 ms  +  3.140  [main] chip helper output closed
+trace:   13.654 ms  +  1.264  [main] chip helper exited
+trace:   13.657 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.683 ms  +  0.026  [main] age payload decrypted
+trace:   13.685 ms  +  0.002  [main] warm read done
+trace:   13.690 ms  +  0.005  [main] value written
+trace:   13.711 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.756 ms  +  0.045  [main] audit: agent tag, cwd, stamp
+trace:   13.832 ms  +  0.077  [main] access log appended
+trace:   13.835 ms  +  0.002  [main] end
+read on 23 rc=0 ok=yes wall_ms=21.78
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.126  [main] identity parsed
+trace:    0.186 ms  +  0.033  [main] scopes listed
+trace:    0.203 ms  +  0.017  [main] scopes read
+trace:    0.241 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.257 ms  +  0.016  [main] index read and parsed
+trace:    0.295 ms  +  0.038  [main] served: connected
+trace:    0.304 ms  +  0.009  [main] Security framework ready
+trace:    0.652 ms  +  0.348  [main] LocalAuthentication ready
+trace:    4.417 ms  +  3.765  [main] P-256: key loaded
+trace:    4.427 ms  +  0.010  [main] P-256: public half checked
+trace:    4.444 ms  +  0.017  [main] SE peer point imported
+trace:    9.581 ms  +  5.137  [main] P-256: exchange done
+trace:    9.585 ms  +  0.004  [main] served: answer read
+trace:    9.589 ms  +  0.004  [main] ML-KEM: answer in
+trace:    9.601 ms  +  0.012  [main] served: read
+trace:    9.615 ms  +  0.015  [main] age payload decrypted
+trace:    9.617 ms  +  0.002  [main] warm read done
+trace:    9.623 ms  +  0.006  [main] value written
+trace:    9.640 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:    9.679 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:    9.742 ms  +  0.063  [main] access log appended
+trace:    9.744 ms  +  0.002  [main] end
+read off 24 rc=0 ok=yes wall_ms=26.45
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.152 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.031  [main] scopes listed
+trace:    0.200 ms  +  0.017  [main] scopes read
+trace:    0.238 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.254 ms  +  0.016  [main] index read and parsed
+trace:    0.270 ms  +  0.015  [main] chip helper start
+trace:    0.410 ms  +  0.141  [main] chip helper spawned
+trace:    0.416 ms  +  0.005  [main] Security framework ready
+trace:    0.763 ms  +  0.347  [main] LocalAuthentication ready
+trace:    3.998 ms  +  3.235  [main] P-256: key loaded
+trace:    4.007 ms  +  0.009  [main] P-256: public half checked
+trace:    4.025 ms  +  0.018  [main] SE peer point imported
+trace:    9.660 ms  +  5.635  [main] P-256: exchange done
+trace:   12.954 ms  +  3.294  [main] chip helper output closed
+trace:   14.162 ms  +  1.208  [main] chip helper exited
+trace:   14.165 ms  +  0.003  [main] ML-KEM: answer in
+trace:   14.193 ms  +  0.028  [main] age payload decrypted
+trace:   14.195 ms  +  0.002  [main] warm read done
+trace:   14.201 ms  +  0.006  [main] value written
+trace:   14.222 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   14.258 ms  +  0.036  [main] audit: agent tag, cwd, stamp
+trace:   14.322 ms  +  0.064  [main] access log appended
+trace:   14.324 ms  +  0.003  [main] end
+read on 24 rc=0 ok=yes wall_ms=22.03
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.153 ms  +  0.126  [main] identity parsed
+trace:    0.185 ms  +  0.032  [main] scopes listed
+trace:    0.202 ms  +  0.017  [main] scopes read
+trace:    0.241 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.257 ms  +  0.017  [main] index read and parsed
+trace:    0.295 ms  +  0.038  [main] served: connected
+trace:    0.303 ms  +  0.008  [main] Security framework ready
+trace:    0.652 ms  +  0.349  [main] LocalAuthentication ready
+trace:    4.389 ms  +  3.737  [main] P-256: key loaded
+trace:    4.398 ms  +  0.009  [main] P-256: public half checked
+trace:    4.416 ms  +  0.018  [main] SE peer point imported
+trace:    9.553 ms  +  5.137  [main] P-256: exchange done
+trace:    9.557 ms  +  0.004  [main] served: answer read
+trace:    9.559 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.573 ms  +  0.014  [main] served: read
+trace:    9.589 ms  +  0.016  [main] age payload decrypted
+trace:    9.592 ms  +  0.003  [main] warm read done
+trace:    9.598 ms  +  0.006  [main] value written
+trace:    9.618 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:    9.653 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:    9.714 ms  +  0.061  [main] access log appended
+trace:    9.716 ms  +  0.002  [main] end
+read off 25 rc=0 ok=yes wall_ms=25.70
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.156 ms  +  0.127  [main] identity parsed
+trace:    0.188 ms  +  0.031  [main] scopes listed
+trace:    0.204 ms  +  0.017  [main] scopes read
+trace:    0.243 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.260 ms  +  0.017  [main] index read and parsed
+trace:    0.276 ms  +  0.016  [main] chip helper start
+trace:    0.417 ms  +  0.141  [main] chip helper spawned
+trace:    0.422 ms  +  0.006  [main] Security framework ready
+trace:    0.782 ms  +  0.359  [main] LocalAuthentication ready
+trace:    3.772 ms  +  2.990  [main] P-256: key loaded
+trace:    3.780 ms  +  0.009  [main] P-256: public half checked
+trace:    3.809 ms  +  0.029  [main] SE peer point imported
+trace:    9.118 ms  +  5.309  [main] P-256: exchange done
+trace:   12.201 ms  +  3.083  [main] chip helper output closed
+trace:   13.471 ms  +  1.269  [main] chip helper exited
+trace:   13.474 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.501 ms  +  0.028  [main] age payload decrypted
+trace:   13.503 ms  +  0.002  [main] warm read done
+trace:   13.509 ms  +  0.006  [main] value written
+trace:   13.533 ms  +  0.024  [main] audit: dir, rotation check, parent name
+trace:   13.577 ms  +  0.044  [main] audit: agent tag, cwd, stamp
+trace:   13.642 ms  +  0.064  [main] access log appended
+trace:   13.644 ms  +  0.002  [main] end
+read on 25 rc=0 ok=yes wall_ms=22.07
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.126  [main] identity parsed
+trace:    0.185 ms  +  0.031  [main] scopes listed
+trace:    0.201 ms  +  0.016  [main] scopes read
+trace:    0.240 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.256 ms  +  0.016  [main] index read and parsed
+trace:    0.293 ms  +  0.038  [main] served: connected
+trace:    0.302 ms  +  0.008  [main] Security framework ready
+trace:    0.661 ms  +  0.359  [main] LocalAuthentication ready
+trace:    4.569 ms  +  3.908  [main] P-256: key loaded
+trace:    4.579 ms  +  0.010  [main] P-256: public half checked
+trace:    4.599 ms  +  0.020  [main] SE peer point imported
+trace:    9.657 ms  +  5.058  [main] P-256: exchange done
+trace:    9.660 ms  +  0.003  [main] served: answer read
+trace:    9.662 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.676 ms  +  0.014  [main] served: read
+trace:    9.692 ms  +  0.016  [main] age payload decrypted
+trace:    9.694 ms  +  0.002  [main] warm read done
+trace:    9.700 ms  +  0.006  [main] value written
+trace:    9.721 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:    9.765 ms  +  0.044  [main] audit: agent tag, cwd, stamp
+trace:    9.824 ms  +  0.059  [main] access log appended
+trace:    9.826 ms  +  0.002  [main] end
+read off 26 rc=0 ok=yes wall_ms=25.70
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.153 ms  +  0.127  [main] identity parsed
+trace:    0.184 ms  +  0.031  [main] scopes listed
+trace:    0.200 ms  +  0.016  [main] scopes read
+trace:    0.238 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.254 ms  +  0.015  [main] index read and parsed
+trace:    0.269 ms  +  0.016  [main] chip helper start
+trace:    0.406 ms  +  0.137  [main] chip helper spawned
+trace:    0.411 ms  +  0.005  [main] Security framework ready
+trace:    0.758 ms  +  0.347  [main] LocalAuthentication ready
+trace:    3.829 ms  +  3.071  [main] P-256: key loaded
+trace:    3.838 ms  +  0.009  [main] P-256: public half checked
+trace:    3.858 ms  +  0.020  [main] SE peer point imported
+trace:    9.446 ms  +  5.588  [main] P-256: exchange done
+trace:   12.524 ms  +  3.077  [main] chip helper output closed
+trace:   13.535 ms  +  1.011  [main] chip helper exited
+trace:   13.538 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.567 ms  +  0.030  [main] age payload decrypted
+trace:   13.569 ms  +  0.002  [main] warm read done
+trace:   13.575 ms  +  0.006  [main] value written
+trace:   13.595 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.630 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:   13.697 ms  +  0.067  [main] access log appended
+trace:   13.700 ms  +  0.003  [main] end
+read on 26 rc=0 ok=yes wall_ms=22.22
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.186 ms  +  0.033  [main] scopes listed
+trace:    0.202 ms  +  0.016  [main] scopes read
+trace:    0.241 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.257 ms  +  0.016  [main] index read and parsed
+trace:    0.295 ms  +  0.037  [main] served: connected
+trace:    0.301 ms  +  0.007  [main] Security framework ready
+trace:    0.723 ms  +  0.422  [main] LocalAuthentication ready
+trace:    4.618 ms  +  3.895  [main] P-256: key loaded
+trace:    4.628 ms  +  0.010  [main] P-256: public half checked
+trace:    4.646 ms  +  0.018  [main] SE peer point imported
+trace:    9.845 ms  +  5.198  [main] P-256: exchange done
+trace:    9.848 ms  +  0.003  [main] served: answer read
+trace:    9.849 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.862 ms  +  0.013  [main] served: read
+trace:    9.878 ms  +  0.016  [main] age payload decrypted
+trace:    9.880 ms  +  0.002  [main] warm read done
+trace:    9.887 ms  +  0.007  [main] value written
+trace:    9.906 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:    9.945 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:   10.002 ms  +  0.058  [main] access log appended
+trace:   10.005 ms  +  0.003  [main] end
+read off 27 rc=0 ok=yes wall_ms=24.20
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.152 ms  +  0.125  [main] identity parsed
+trace:    0.181 ms  +  0.029  [main] scopes listed
+trace:    0.197 ms  +  0.016  [main] scopes read
+trace:    0.233 ms  +  0.036  [main] index header (hashes, canonical dir)
+trace:    0.249 ms  +  0.015  [main] index read and parsed
+trace:    0.264 ms  +  0.016  [main] chip helper start
+trace:    0.389 ms  +  0.125  [main] chip helper spawned
+trace:    0.394 ms  +  0.005  [main] Security framework ready
+trace:    0.731 ms  +  0.337  [main] LocalAuthentication ready
+trace:    3.693 ms  +  2.962  [main] P-256: key loaded
+trace:    3.702 ms  +  0.009  [main] P-256: public half checked
+trace:    3.720 ms  +  0.018  [main] SE peer point imported
+trace:    9.378 ms  +  5.658  [main] P-256: exchange done
+trace:   12.696 ms  +  3.318  [main] chip helper output closed
+trace:   12.698 ms  +  0.003  [main] chip helper exited
+trace:   12.700 ms  +  0.002  [main] ML-KEM: answer in
+trace:   12.724 ms  +  0.024  [main] age payload decrypted
+trace:   12.726 ms  +  0.002  [main] warm read done
+trace:   12.732 ms  +  0.006  [main] value written
+trace:   12.752 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   12.796 ms  +  0.044  [main] audit: agent tag, cwd, stamp
+trace:   12.868 ms  +  0.072  [main] access log appended
+trace:   12.871 ms  +  0.002  [main] end
+read on 27 rc=0 ok=yes wall_ms=21.66
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.152 ms  +  0.125  [main] identity parsed
+trace:    0.182 ms  +  0.030  [main] scopes listed
+trace:    0.198 ms  +  0.016  [main] scopes read
+trace:    0.234 ms  +  0.036  [main] index header (hashes, canonical dir)
+trace:    0.250 ms  +  0.016  [main] index read and parsed
+trace:    0.286 ms  +  0.036  [main] served: connected
+trace:    0.295 ms  +  0.009  [main] Security framework ready
+trace:    0.642 ms  +  0.348  [main] LocalAuthentication ready
+trace:    4.435 ms  +  3.793  [main] P-256: key loaded
+trace:    4.443 ms  +  0.007  [main] P-256: public half checked
+trace:    4.458 ms  +  0.016  [main] SE peer point imported
+trace:    9.661 ms  +  5.203  [main] P-256: exchange done
+trace:    9.663 ms  +  0.002  [main] served: answer read
+trace:    9.665 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.677 ms  +  0.012  [main] served: read
+trace:    9.691 ms  +  0.014  [main] age payload decrypted
+trace:    9.693 ms  +  0.003  [main] warm read done
+trace:    9.699 ms  +  0.005  [main] value written
+trace:    9.713 ms  +  0.014  [main] audit: dir, rotation check, parent name
+trace:    9.745 ms  +  0.033  [main] audit: agent tag, cwd, stamp
+trace:    9.798 ms  +  0.053  [main] access log appended
+trace:    9.801 ms  +  0.002  [main] end
+read off 28 rc=0 ok=yes wall_ms=24.50
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.152 ms  +  0.125  [main] identity parsed
+trace:    0.182 ms  +  0.030  [main] scopes listed
+trace:    0.199 ms  +  0.017  [main] scopes read
+trace:    0.238 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.254 ms  +  0.016  [main] index read and parsed
+trace:    0.270 ms  +  0.017  [main] chip helper start
+trace:    0.397 ms  +  0.127  [main] chip helper spawned
+trace:    0.402 ms  +  0.005  [main] Security framework ready
+trace:    0.736 ms  +  0.334  [main] LocalAuthentication ready
+trace:    3.522 ms  +  2.786  [main] P-256: key loaded
+trace:    3.532 ms  +  0.010  [main] P-256: public half checked
+trace:    3.551 ms  +  0.019  [main] SE peer point imported
+trace:    8.757 ms  +  5.206  [main] P-256: exchange done
+trace:   11.761 ms  +  3.004  [main] chip helper output closed
+trace:   12.863 ms  +  1.102  [main] chip helper exited
+trace:   12.870 ms  +  0.007  [main] ML-KEM: answer in
+trace:   12.923 ms  +  0.053  [main] age payload decrypted
+trace:   12.925 ms  +  0.002  [main] warm read done
+trace:   12.929 ms  +  0.005  [main] value written
+trace:   12.949 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   12.987 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:   13.053 ms  +  0.066  [main] access log appended
+trace:   13.056 ms  +  0.002  [main] end
+read on 28 rc=0 ok=yes wall_ms=21.25
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.026 ms  +  0.019  [main] identity read
+trace:    0.150 ms  +  0.124  [main] identity parsed
+trace:    0.193 ms  +  0.043  [main] scopes listed
+trace:    0.211 ms  +  0.018  [main] scopes read
+trace:    0.247 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.263 ms  +  0.015  [main] index read and parsed
+trace:    0.299 ms  +  0.036  [main] served: connected
+trace:    0.308 ms  +  0.009  [main] Security framework ready
+trace:    0.652 ms  +  0.343  [main] LocalAuthentication ready
+trace:    4.418 ms  +  3.766  [main] P-256: key loaded
+trace:    4.427 ms  +  0.009  [main] P-256: public half checked
+trace:    4.444 ms  +  0.017  [main] SE peer point imported
+trace:    9.728 ms  +  5.284  [main] P-256: exchange done
+trace:    9.734 ms  +  0.005  [main] served: answer read
+trace:    9.735 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.747 ms  +  0.012  [main] served: read
+trace:    9.761 ms  +  0.013  [main] age payload decrypted
+trace:    9.762 ms  +  0.001  [main] warm read done
+trace:    9.768 ms  +  0.006  [main] value written
+trace:    9.785 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:    9.822 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:    9.880 ms  +  0.058  [main] access log appended
+trace:    9.883 ms  +  0.002  [main] end
+read off 29 rc=0 ok=yes wall_ms=25.40
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.025 ms  +  0.018  [main] identity read
+trace:    0.148 ms  +  0.123  [main] identity parsed
+trace:    0.176 ms  +  0.028  [main] scopes listed
+trace:    0.192 ms  +  0.016  [main] scopes read
+trace:    0.228 ms  +  0.036  [main] index header (hashes, canonical dir)
+trace:    0.243 ms  +  0.015  [main] index read and parsed
+trace:    0.258 ms  +  0.016  [main] chip helper start
+trace:    0.376 ms  +  0.118  [main] chip helper spawned
+trace:    0.382 ms  +  0.005  [main] Security framework ready
+trace:    0.715 ms  +  0.333  [main] LocalAuthentication ready
+trace:    3.539 ms  +  2.824  [main] P-256: key loaded
+trace:    3.552 ms  +  0.014  [main] P-256: public half checked
+trace:    3.573 ms  +  0.021  [main] SE peer point imported
+trace:    9.238 ms  +  5.666  [main] P-256: exchange done
+trace:   12.427 ms  +  3.189  [main] chip helper output closed
+trace:   13.699 ms  +  1.272  [main] chip helper exited
+trace:   13.706 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.769 ms  +  0.062  [main] age payload decrypted
+trace:   13.771 ms  +  0.002  [main] warm read done
+trace:   13.777 ms  +  0.006  [main] value written
+trace:   13.797 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.836 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:   13.899 ms  +  0.063  [main] access log appended
+trace:   13.901 ms  +  0.002  [main] end
+read on 29 rc=0 ok=yes wall_ms=25.54
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.035 ms  +  0.027  [main] identity read
+trace:    0.163 ms  +  0.129  [main] identity parsed
+trace:    0.206 ms  +  0.043  [main] scopes listed
+trace:    0.225 ms  +  0.019  [main] scopes read
+trace:    0.273 ms  +  0.047  [main] index header (hashes, canonical dir)
+trace:    0.295 ms  +  0.023  [main] index read and parsed
+trace:    0.330 ms  +  0.034  [main] served: connected
+trace:    0.337 ms  +  0.007  [main] Security framework ready
+trace:    0.723 ms  +  0.387  [main] LocalAuthentication ready
+trace:    5.392 ms  +  4.669  [main] P-256: key loaded
+trace:    5.405 ms  +  0.013  [main] P-256: public half checked
+trace:    5.435 ms  +  0.030  [main] SE peer point imported
+trace:   10.792 ms  +  5.357  [main] P-256: exchange done
+trace:   10.799 ms  +  0.006  [main] served: answer read
+trace:   10.806 ms  +  0.007  [main] ML-KEM: answer in
+trace:   10.823 ms  +  0.017  [main] served: read
+trace:   10.844 ms  +  0.021  [main] age payload decrypted
+trace:   10.847 ms  +  0.003  [main] warm read done
+trace:   10.854 ms  +  0.007  [main] value written
+trace:   10.873 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:   10.943 ms  +  0.070  [main] audit: agent tag, cwd, stamp
+trace:   11.001 ms  +  0.058  [main] access log appended
+trace:   11.005 ms  +  0.004  [main] end
+read off 30 rc=0 ok=yes wall_ms=25.97
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.032 ms  +  0.025  [main] identity read
+trace:    0.157 ms  +  0.125  [main] identity parsed
+trace:    0.186 ms  +  0.029  [main] scopes listed
+trace:    0.203 ms  +  0.017  [main] scopes read
+trace:    0.242 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.274 ms  +  0.016  [main] chip helper start
+trace:    0.411 ms  +  0.138  [main] chip helper spawned
+trace:    0.417 ms  +  0.005  [main] Security framework ready
+trace:    0.765 ms  +  0.348  [main] LocalAuthentication ready
+trace:    3.652 ms  +  2.887  [main] P-256: key loaded
+trace:    3.662 ms  +  0.010  [main] P-256: public half checked
+trace:    3.681 ms  +  0.019  [main] SE peer point imported
+trace:    9.128 ms  +  5.448  [main] P-256: exchange done
+trace:   12.257 ms  +  3.129  [main] chip helper output closed
+trace:   13.518 ms  +  1.261  [main] chip helper exited
+trace:   13.522 ms  +  0.005  [main] ML-KEM: answer in
+trace:   13.548 ms  +  0.026  [main] age payload decrypted
+trace:   13.550 ms  +  0.002  [main] warm read done
+trace:   13.556 ms  +  0.006  [main] value written
+trace:   13.575 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:   13.608 ms  +  0.033  [main] audit: agent tag, cwd, stamp
+trace:   13.676 ms  +  0.069  [main] access log appended
+trace:   13.679 ms  +  0.002  [main] end
+read on 30 rc=0 ok=yes wall_ms=22.74
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.032 ms  +  0.024  [main] identity read
+trace:    0.161 ms  +  0.129  [main] identity parsed
+trace:    0.193 ms  +  0.032  [main] scopes listed
+trace:    0.210 ms  +  0.017  [main] scopes read
+trace:    0.253 ms  +  0.043  [main] index header (hashes, canonical dir)
+trace:    0.269 ms  +  0.016  [main] index read and parsed
+trace:    0.307 ms  +  0.037  [main] served: connected
+trace:    0.316 ms  +  0.009  [main] Security framework ready
+trace:    0.690 ms  +  0.375  [main] LocalAuthentication ready
+trace:    5.064 ms  +  4.374  [main] P-256: key loaded
+trace:    5.102 ms  +  0.038  [main] P-256: public half checked
+trace:    5.128 ms  +  0.026  [main] SE peer point imported
+trace:   10.436 ms  +  5.307  [main] P-256: exchange done
+trace:   10.440 ms  +  0.004  [main] served: answer read
+trace:   10.441 ms  +  0.002  [main] ML-KEM: answer in
+trace:   10.457 ms  +  0.016  [main] served: read
+trace:   10.473 ms  +  0.016  [main] age payload decrypted
+trace:   10.475 ms  +  0.002  [main] warm read done
+trace:   10.482 ms  +  0.007  [main] value written
+trace:   10.500 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:   10.531 ms  +  0.031  [main] audit: agent tag, cwd, stamp
+trace:   10.606 ms  +  0.074  [main] access log appended
+trace:   10.608 ms  +  0.003  [main] end
+read off 31 rc=0 ok=yes wall_ms=27.72
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.030 ms  +  0.022  [main] identity read
+trace:    0.159 ms  +  0.129  [main] identity parsed
+trace:    0.191 ms  +  0.032  [main] scopes listed
+trace:    0.212 ms  +  0.021  [main] scopes read
+trace:    0.254 ms  +  0.042  [main] index header (hashes, canonical dir)
+trace:    0.274 ms  +  0.019  [main] index read and parsed
+trace:    0.290 ms  +  0.016  [main] chip helper start
+trace:    0.473 ms  +  0.183  [main] chip helper spawned
+trace:    0.479 ms  +  0.006  [main] Security framework ready
+trace:    0.857 ms  +  0.378  [main] LocalAuthentication ready
+trace:    4.013 ms  +  3.155  [main] P-256: key loaded
+trace:    4.023 ms  +  0.011  [main] P-256: public half checked
+trace:    4.072 ms  +  0.049  [main] SE peer point imported
+trace:    9.660 ms  +  5.588  [main] P-256: exchange done
+trace:   12.991 ms  +  3.331  [main] chip helper output closed
+trace:   14.253 ms  +  1.262  [main] chip helper exited
+trace:   14.256 ms  +  0.004  [main] ML-KEM: answer in
+trace:   14.289 ms  +  0.033  [main] age payload decrypted
+trace:   14.292 ms  +  0.003  [main] warm read done
+trace:   14.298 ms  +  0.006  [main] value written
+trace:   14.317 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:   14.344 ms  +  0.027  [main] audit: agent tag, cwd, stamp
+trace:   14.406 ms  +  0.061  [main] access log appended
+trace:   14.409 ms  +  0.003  [main] end
+read on 31 rc=0 ok=yes wall_ms=22.57
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.032 ms  +  0.025  [main] identity read
+trace:    0.161 ms  +  0.128  [main] identity parsed
+trace:    0.196 ms  +  0.035  [main] scopes listed
+trace:    0.214 ms  +  0.018  [main] scopes read
+trace:    0.254 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.270 ms  +  0.016  [main] index read and parsed
+trace:    0.308 ms  +  0.037  [main] served: connected
+trace:    0.314 ms  +  0.006  [main] Security framework ready
+trace:    0.692 ms  +  0.378  [main] LocalAuthentication ready
+trace:    4.691 ms  +  3.999  [main] P-256: key loaded
+trace:    4.701 ms  +  0.010  [main] P-256: public half checked
+trace:    4.720 ms  +  0.019  [main] SE peer point imported
+trace:    9.806 ms  +  5.086  [main] P-256: exchange done
+trace:    9.809 ms  +  0.003  [main] served: answer read
+trace:    9.814 ms  +  0.005  [main] ML-KEM: answer in
+trace:    9.828 ms  +  0.014  [main] served: read
+trace:    9.845 ms  +  0.017  [main] age payload decrypted
+trace:    9.847 ms  +  0.002  [main] warm read done
+trace:    9.854 ms  +  0.007  [main] value written
+trace:    9.876 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:    9.925 ms  +  0.049  [main] audit: agent tag, cwd, stamp
+trace:   10.040 ms  +  0.115  [main] access log appended
+trace:   10.044 ms  +  0.004  [main] end
+read off 32 rc=0 ok=yes wall_ms=26.18
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.009 ms  +  0.008  [main] args, hygiene, config
+trace:    0.030 ms  +  0.021  [main] identity read
+trace:    0.157 ms  +  0.127  [main] identity parsed
+trace:    0.189 ms  +  0.032  [main] scopes listed
+trace:    0.206 ms  +  0.017  [main] scopes read
+trace:    0.246 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.263 ms  +  0.016  [main] index read and parsed
+trace:    0.280 ms  +  0.017  [main] chip helper start
+trace:    0.440 ms  +  0.160  [main] chip helper spawned
+trace:    0.453 ms  +  0.013  [main] Security framework ready
+trace:    0.830 ms  +  0.376  [main] LocalAuthentication ready
+trace:    3.804 ms  +  2.974  [main] P-256: key loaded
+trace:    3.814 ms  +  0.010  [main] P-256: public half checked
+trace:    3.834 ms  +  0.021  [main] SE peer point imported
+trace:    9.174 ms  +  5.339  [main] P-256: exchange done
+trace:   12.321 ms  +  3.147  [main] chip helper output closed
+trace:   13.421 ms  +  1.100  [main] chip helper exited
+trace:   13.428 ms  +  0.006  [main] ML-KEM: answer in
+trace:   13.454 ms  +  0.026  [main] age payload decrypted
+trace:   13.456 ms  +  0.002  [main] warm read done
+trace:   13.462 ms  +  0.006  [main] value written
+trace:   13.486 ms  +  0.024  [main] audit: dir, rotation check, parent name
+trace:   13.529 ms  +  0.043  [main] audit: agent tag, cwd, stamp
+trace:   13.612 ms  +  0.083  [main] access log appended
+trace:   13.615 ms  +  0.003  [main] end
+read on 32 rc=0 ok=yes wall_ms=22.89
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.157 ms  +  0.128  [main] identity parsed
+trace:    0.191 ms  +  0.034  [main] scopes listed
+trace:    0.209 ms  +  0.018  [main] scopes read
+trace:    0.249 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.266 ms  +  0.017  [main] index read and parsed
+trace:    0.301 ms  +  0.036  [main] served: connected
+trace:    0.308 ms  +  0.007  [main] Security framework ready
+trace:    0.678 ms  +  0.370  [main] LocalAuthentication ready
+trace:    4.631 ms  +  3.953  [main] P-256: key loaded
+trace:    4.641 ms  +  0.010  [main] P-256: public half checked
+trace:    4.661 ms  +  0.020  [main] SE peer point imported
+trace:    9.810 ms  +  5.149  [main] P-256: exchange done
+trace:    9.813 ms  +  0.003  [main] served: answer read
+trace:    9.816 ms  +  0.003  [main] ML-KEM: answer in
+trace:    9.830 ms  +  0.014  [main] served: read
+trace:    9.845 ms  +  0.015  [main] age payload decrypted
+trace:    9.848 ms  +  0.002  [main] warm read done
+trace:    9.853 ms  +  0.006  [main] value written
+trace:    9.874 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:    9.917 ms  +  0.043  [main] audit: agent tag, cwd, stamp
+trace:    9.986 ms  +  0.070  [main] access log appended
+trace:    9.989 ms  +  0.003  [main] end
+read off 33 rc=0 ok=yes wall_ms=26.19
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.185 ms  +  0.032  [main] scopes listed
+trace:    0.201 ms  +  0.016  [main] scopes read
+trace:    0.239 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.255 ms  +  0.016  [main] index read and parsed
+trace:    0.271 ms  +  0.016  [main] chip helper start
+trace:    0.404 ms  +  0.133  [main] chip helper spawned
+trace:    0.409 ms  +  0.005  [main] Security framework ready
+trace:    0.773 ms  +  0.364  [main] LocalAuthentication ready
+trace:    3.664 ms  +  2.892  [main] P-256: key loaded
+trace:    3.674 ms  +  0.009  [main] P-256: public half checked
+trace:    3.693 ms  +  0.019  [main] SE peer point imported
+trace:    9.131 ms  +  5.438  [main] P-256: exchange done
+trace:   12.329 ms  +  3.198  [main] chip helper output closed
+trace:   13.596 ms  +  1.268  [main] chip helper exited
+trace:   13.599 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.628 ms  +  0.028  [main] age payload decrypted
+trace:   13.630 ms  +  0.002  [main] warm read done
+trace:   13.635 ms  +  0.005  [main] value written
+trace:   13.654 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.694 ms  +  0.040  [main] audit: agent tag, cwd, stamp
+trace:   13.766 ms  +  0.072  [main] access log appended
+trace:   13.769 ms  +  0.003  [main] end
+read on 33 rc=0 ok=yes wall_ms=21.65
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.158 ms  +  0.131  [main] identity parsed
+trace:    0.191 ms  +  0.033  [main] scopes listed
+trace:    0.208 ms  +  0.017  [main] scopes read
+trace:    0.246 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.262 ms  +  0.016  [main] index read and parsed
+trace:    0.300 ms  +  0.038  [main] served: connected
+trace:    0.309 ms  +  0.009  [main] Security framework ready
+trace:    0.679 ms  +  0.370  [main] LocalAuthentication ready
+trace:    4.502 ms  +  3.823  [main] P-256: key loaded
+trace:    4.509 ms  +  0.007  [main] P-256: public half checked
+trace:    4.526 ms  +  0.018  [main] SE peer point imported
+trace:    9.691 ms  +  5.164  [main] P-256: exchange done
+trace:    9.695 ms  +  0.005  [main] served: answer read
+trace:    9.697 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.713 ms  +  0.016  [main] served: read
+trace:    9.728 ms  +  0.016  [main] age payload decrypted
+trace:    9.730 ms  +  0.002  [main] warm read done
+trace:    9.736 ms  +  0.006  [main] value written
+trace:    9.755 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:    9.803 ms  +  0.048  [main] audit: agent tag, cwd, stamp
+trace:    9.874 ms  +  0.071  [main] access log appended
+trace:    9.876 ms  +  0.002  [main] end
+read off 34 rc=0 ok=yes wall_ms=25.21
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.152 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.031  [main] scopes listed
+trace:    0.200 ms  +  0.017  [main] scopes read
+trace:    0.237 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.253 ms  +  0.015  [main] index read and parsed
+trace:    0.269 ms  +  0.016  [main] chip helper start
+trace:    0.404 ms  +  0.136  [main] chip helper spawned
+trace:    0.410 ms  +  0.005  [main] Security framework ready
+trace:    0.752 ms  +  0.342  [main] LocalAuthentication ready
+trace:    3.587 ms  +  2.836  [main] P-256: key loaded
+trace:    3.596 ms  +  0.009  [main] P-256: public half checked
+trace:    3.615 ms  +  0.018  [main] SE peer point imported
+trace:    9.080 ms  +  5.466  [main] P-256: exchange done
+trace:   12.296 ms  +  3.215  [main] chip helper output closed
+trace:   13.359 ms  +  1.063  [main] chip helper exited
+trace:   13.361 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.389 ms  +  0.028  [main] age payload decrypted
+trace:   13.391 ms  +  0.002  [main] warm read done
+trace:   13.397 ms  +  0.006  [main] value written
+trace:   13.417 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.458 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:   13.528 ms  +  0.071  [main] access log appended
+trace:   13.531 ms  +  0.002  [main] end
+read on 34 rc=0 ok=yes wall_ms=22.03
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.126  [main] identity parsed
+trace:    0.184 ms  +  0.031  [main] scopes listed
+trace:    0.200 ms  +  0.016  [main] scopes read
+trace:    0.238 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.254 ms  +  0.015  [main] index read and parsed
+trace:    0.292 ms  +  0.038  [main] served: connected
+trace:    0.300 ms  +  0.008  [main] Security framework ready
+trace:    0.659 ms  +  0.359  [main] LocalAuthentication ready
+trace:    4.632 ms  +  3.974  [main] P-256: key loaded
+trace:    4.642 ms  +  0.010  [main] P-256: public half checked
+trace:    4.662 ms  +  0.020  [main] SE peer point imported
+trace:    9.819 ms  +  5.157  [main] P-256: exchange done
+trace:    9.823 ms  +  0.004  [main] served: answer read
+trace:    9.825 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.841 ms  +  0.016  [main] served: read
+trace:    9.858 ms  +  0.017  [main] age payload decrypted
+trace:    9.861 ms  +  0.004  [main] warm read done
+trace:    9.867 ms  +  0.006  [main] value written
+trace:    9.886 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:    9.924 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:    9.995 ms  +  0.071  [main] access log appended
+trace:    9.997 ms  +  0.002  [main] end
+read off 35 rc=0 ok=yes wall_ms=25.43
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.155 ms  +  0.127  [main] identity parsed
+trace:    0.186 ms  +  0.031  [main] scopes listed
+trace:    0.202 ms  +  0.017  [main] scopes read
+trace:    0.241 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.257 ms  +  0.015  [main] index read and parsed
+trace:    0.273 ms  +  0.016  [main] chip helper start
+trace:    0.408 ms  +  0.135  [main] chip helper spawned
+trace:    0.413 ms  +  0.005  [main] Security framework ready
+trace:    0.756 ms  +  0.343  [main] LocalAuthentication ready
+trace:    3.553 ms  +  2.797  [main] P-256: key loaded
+trace:    3.560 ms  +  0.008  [main] P-256: public half checked
+trace:    3.578 ms  +  0.017  [main] SE peer point imported
+trace:    8.894 ms  +  5.316  [main] P-256: exchange done
+trace:   12.179 ms  +  3.285  [main] chip helper output closed
+trace:   13.440 ms  +  1.261  [main] chip helper exited
+trace:   13.443 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.472 ms  +  0.028  [main] age payload decrypted
+trace:   13.473 ms  +  0.002  [main] warm read done
+trace:   13.479 ms  +  0.005  [main] value written
+trace:   13.499 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.540 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:   13.608 ms  +  0.068  [main] access log appended
+trace:   13.610 ms  +  0.002  [main] end
+read on 35 rc=0 ok=yes wall_ms=20.95
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.184 ms  +  0.031  [main] scopes listed
+trace:    0.201 ms  +  0.016  [main] scopes read
+trace:    0.239 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.255 ms  +  0.015  [main] index read and parsed
+trace:    0.292 ms  +  0.038  [main] served: connected
+trace:    0.302 ms  +  0.010  [main] Security framework ready
+trace:    0.656 ms  +  0.353  [main] LocalAuthentication ready
+trace:    4.572 ms  +  3.916  [main] P-256: key loaded
+trace:    4.581 ms  +  0.009  [main] P-256: public half checked
+trace:    4.598 ms  +  0.017  [main] SE peer point imported
+trace:    9.650 ms  +  5.052  [main] P-256: exchange done
+trace:    9.653 ms  +  0.004  [main] served: answer read
+trace:    9.655 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.668 ms  +  0.013  [main] served: read
+trace:    9.681 ms  +  0.014  [main] age payload decrypted
+trace:    9.683 ms  +  0.002  [main] warm read done
+trace:    9.688 ms  +  0.005  [main] value written
+trace:    9.703 ms  +  0.015  [main] audit: dir, rotation check, parent name
+trace:    9.738 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:    9.798 ms  +  0.060  [main] access log appended
+trace:    9.801 ms  +  0.003  [main] end
+read off 36 rc=0 ok=yes wall_ms=24.53
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.156 ms  +  0.130  [main] identity parsed
+trace:    0.188 ms  +  0.031  [main] scopes listed
+trace:    0.204 ms  +  0.016  [main] scopes read
+trace:    0.242 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.273 ms  +  0.015  [main] chip helper start
+trace:    0.396 ms  +  0.123  [main] chip helper spawned
+trace:    0.402 ms  +  0.005  [main] Security framework ready
+trace:    0.724 ms  +  0.323  [main] LocalAuthentication ready
+trace:    3.392 ms  +  2.668  [main] P-256: key loaded
+trace:    3.400 ms  +  0.008  [main] P-256: public half checked
+trace:    3.417 ms  +  0.017  [main] SE peer point imported
+trace:    8.719 ms  +  5.302  [main] P-256: exchange done
+trace:   11.849 ms  +  3.130  [main] chip helper output closed
+trace:   13.124 ms  +  1.275  [main] chip helper exited
+trace:   13.131 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.188 ms  +  0.057  [main] age payload decrypted
+trace:   13.190 ms  +  0.002  [main] warm read done
+trace:   13.195 ms  +  0.005  [main] value written
+trace:   13.217 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:   13.253 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:   13.337 ms  +  0.084  [main] access log appended
+trace:   13.340 ms  +  0.003  [main] end
+read on 36 rc=0 ok=yes wall_ms=20.55
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.150 ms  +  0.123  [main] identity parsed
+trace:    0.182 ms  +  0.032  [main] scopes listed
+trace:    0.200 ms  +  0.018  [main] scopes read
+trace:    0.251 ms  +  0.050  [main] index header (hashes, canonical dir)
+trace:    0.268 ms  +  0.018  [main] index read and parsed
+trace:    0.307 ms  +  0.039  [main] served: connected
+trace:    0.316 ms  +  0.009  [main] Security framework ready
+trace:    0.642 ms  +  0.326  [main] LocalAuthentication ready
+trace:    4.336 ms  +  3.695  [main] P-256: key loaded
+trace:    4.345 ms  +  0.008  [main] P-256: public half checked
+trace:    4.361 ms  +  0.017  [main] SE peer point imported
+trace:    9.452 ms  +  5.091  [main] P-256: exchange done
+trace:    9.455 ms  +  0.003  [main] served: answer read
+trace:    9.456 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.468 ms  +  0.011  [main] served: read
+trace:    9.482 ms  +  0.014  [main] age payload decrypted
+trace:    9.484 ms  +  0.002  [main] warm read done
+trace:    9.489 ms  +  0.006  [main] value written
+trace:    9.506 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:    9.538 ms  +  0.032  [main] audit: agent tag, cwd, stamp
+trace:    9.615 ms  +  0.077  [main] access log appended
+trace:    9.617 ms  +  0.002  [main] end
+read off 37 rc=0 ok=yes wall_ms=24.56
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.025 ms  +  0.018  [main] identity read
+trace:    0.149 ms  +  0.125  [main] identity parsed
+trace:    0.176 ms  +  0.027  [main] scopes listed
+trace:    0.192 ms  +  0.015  [main] scopes read
+trace:    0.226 ms  +  0.034  [main] index header (hashes, canonical dir)
+trace:    0.240 ms  +  0.015  [main] index read and parsed
+trace:    0.256 ms  +  0.016  [main] chip helper start
+trace:    0.380 ms  +  0.124  [main] chip helper spawned
+trace:    0.385 ms  +  0.005  [main] Security framework ready
+trace:    0.692 ms  +  0.307  [main] LocalAuthentication ready
+trace:    3.342 ms  +  2.649  [main] P-256: key loaded
+trace:    3.351 ms  +  0.009  [main] P-256: public half checked
+trace:    3.369 ms  +  0.019  [main] SE peer point imported
+trace:    8.648 ms  +  5.279  [main] P-256: exchange done
+trace:   11.877 ms  +  3.229  [main] chip helper output closed
+trace:   13.154 ms  +  1.277  [main] chip helper exited
+trace:   13.161 ms  +  0.008  [main] ML-KEM: answer in
+trace:   13.225 ms  +  0.063  [main] age payload decrypted
+trace:   13.227 ms  +  0.002  [main] warm read done
+trace:   13.232 ms  +  0.005  [main] value written
+trace:   13.254 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:   13.296 ms  +  0.043  [main] audit: agent tag, cwd, stamp
+trace:   13.373 ms  +  0.076  [main] access log appended
+trace:   13.376 ms  +  0.003  [main] end
+read on 37 rc=0 ok=yes wall_ms=20.89
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.026 ms  +  0.019  [main] identity read
+trace:    0.150 ms  +  0.123  [main] identity parsed
+trace:    0.178 ms  +  0.028  [main] scopes listed
+trace:    0.201 ms  +  0.023  [main] scopes read
+trace:    0.236 ms  +  0.035  [main] index header (hashes, canonical dir)
+trace:    0.251 ms  +  0.015  [main] index read and parsed
+trace:    0.286 ms  +  0.035  [main] served: connected
+trace:    0.294 ms  +  0.009  [main] Security framework ready
+trace:    0.623 ms  +  0.328  [main] LocalAuthentication ready
+trace:    4.381 ms  +  3.759  [main] P-256: key loaded
+trace:    4.391 ms  +  0.010  [main] P-256: public half checked
+trace:    4.410 ms  +  0.019  [main] SE peer point imported
+trace:    9.518 ms  +  5.108  [main] P-256: exchange done
+trace:    9.521 ms  +  0.003  [main] served: answer read
+trace:    9.522 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.534 ms  +  0.012  [main] served: read
+trace:    9.548 ms  +  0.014  [main] age payload decrypted
+trace:    9.550 ms  +  0.002  [main] warm read done
+trace:    9.555 ms  +  0.005  [main] value written
+trace:    9.570 ms  +  0.015  [main] audit: dir, rotation check, parent name
+trace:    9.605 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:    9.664 ms  +  0.059  [main] access log appended
+trace:    9.667 ms  +  0.003  [main] end
+read off 38 rc=0 ok=yes wall_ms=25.17
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.026 ms  +  0.019  [main] identity read
+trace:    0.150 ms  +  0.123  [main] identity parsed
+trace:    0.180 ms  +  0.030  [main] scopes listed
+trace:    0.196 ms  +  0.016  [main] scopes read
+trace:    0.234 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.250 ms  +  0.016  [main] index read and parsed
+trace:    0.265 ms  +  0.015  [main] chip helper start
+trace:    0.408 ms  +  0.143  [main] chip helper spawned
+trace:    0.413 ms  +  0.005  [main] Security framework ready
+trace:    0.751 ms  +  0.338  [main] LocalAuthentication ready
+trace:    3.551 ms  +  2.800  [main] P-256: key loaded
+trace:    3.561 ms  +  0.009  [main] P-256: public half checked
+trace:    3.577 ms  +  0.017  [main] SE peer point imported
+trace:    9.134 ms  +  5.557  [main] P-256: exchange done
+trace:   12.186 ms  +  3.052  [main] chip helper output closed
+trace:   13.459 ms  +  1.273  [main] chip helper exited
+trace:   13.467 ms  +  0.008  [main] ML-KEM: answer in
+trace:   13.527 ms  +  0.060  [main] age payload decrypted
+trace:   13.531 ms  +  0.004  [main] warm read done
+trace:   13.542 ms  +  0.011  [main] value written
+trace:   13.562 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   13.600 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:   13.667 ms  +  0.067  [main] access log appended
+trace:   13.670 ms  +  0.003  [main] end
+read on 38 rc=0 ok=yes wall_ms=21.25
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.151 ms  +  0.123  [main] identity parsed
+trace:    0.181 ms  +  0.031  [main] scopes listed
+trace:    0.198 ms  +  0.017  [main] scopes read
+trace:    0.236 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.251 ms  +  0.016  [main] index read and parsed
+trace:    0.286 ms  +  0.035  [main] served: connected
+trace:    0.296 ms  +  0.009  [main] Security framework ready
+trace:    0.636 ms  +  0.340  [main] LocalAuthentication ready
+trace:    4.358 ms  +  3.722  [main] P-256: key loaded
+trace:    4.366 ms  +  0.008  [main] P-256: public half checked
+trace:    4.384 ms  +  0.017  [main] SE peer point imported
+trace:    9.600 ms  +  5.217  [main] P-256: exchange done
+trace:    9.603 ms  +  0.003  [main] served: answer read
+trace:    9.605 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.615 ms  +  0.010  [main] served: read
+trace:    9.630 ms  +  0.015  [main] age payload decrypted
+trace:    9.632 ms  +  0.002  [main] warm read done
+trace:    9.638 ms  +  0.006  [main] value written
+trace:    9.653 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:    9.689 ms  +  0.036  [main] audit: agent tag, cwd, stamp
+trace:    9.756 ms  +  0.067  [main] access log appended
+trace:    9.759 ms  +  0.002  [main] end
+read off 39 rc=0 ok=yes wall_ms=25.79
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.010 ms  +  0.010  [main] args, hygiene, config
+trace:    0.029 ms  +  0.019  [main] identity read
+trace:    0.155 ms  +  0.126  [main] identity parsed
+trace:    0.184 ms  +  0.029  [main] scopes listed
+trace:    0.200 ms  +  0.017  [main] scopes read
+trace:    0.237 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.253 ms  +  0.016  [main] index read and parsed
+trace:    0.269 ms  +  0.016  [main] chip helper start
+trace:    0.404 ms  +  0.136  [main] chip helper spawned
+trace:    0.409 ms  +  0.005  [main] Security framework ready
+trace:    0.742 ms  +  0.333  [main] LocalAuthentication ready
+trace:    3.418 ms  +  2.676  [main] P-256: key loaded
+trace:    3.427 ms  +  0.009  [main] P-256: public half checked
+trace:    3.445 ms  +  0.019  [main] SE peer point imported
+trace:    9.059 ms  +  5.614  [main] P-256: exchange done
+trace:   12.249 ms  +  3.190  [main] chip helper output closed
+trace:   13.521 ms  +  1.272  [main] chip helper exited
+trace:   13.534 ms  +  0.012  [main] ML-KEM: answer in
+trace:   13.591 ms  +  0.057  [main] age payload decrypted
+trace:   13.595 ms  +  0.004  [main] warm read done
+trace:   13.604 ms  +  0.008  [main] value written
+trace:   13.623 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:   13.661 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:   13.727 ms  +  0.066  [main] access log appended
+trace:   13.730 ms  +  0.003  [main] end
+read on 39 rc=0 ok=yes wall_ms=21.57
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.126  [main] identity parsed
+trace:    0.182 ms  +  0.029  [main] scopes listed
+trace:    0.198 ms  +  0.016  [main] scopes read
+trace:    0.237 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.253 ms  +  0.016  [main] index read and parsed
+trace:    0.290 ms  +  0.037  [main] served: connected
+trace:    0.298 ms  +  0.008  [main] Security framework ready
+trace:    0.652 ms  +  0.354  [main] LocalAuthentication ready
+trace:    4.392 ms  +  3.741  [main] P-256: key loaded
+trace:    4.400 ms  +  0.008  [main] P-256: public half checked
+trace:    4.419 ms  +  0.018  [main] SE peer point imported
+trace:    9.591 ms  +  5.173  [main] P-256: exchange done
+trace:    9.596 ms  +  0.004  [main] served: answer read
+trace:    9.597 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.610 ms  +  0.012  [main] served: read
+trace:    9.626 ms  +  0.016  [main] age payload decrypted
+trace:    9.630 ms  +  0.004  [main] warm read done
+trace:    9.635 ms  +  0.005  [main] value written
+trace:    9.653 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:    9.693 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:    9.765 ms  +  0.071  [main] access log appended
+trace:    9.767 ms  +  0.003  [main] end
+read off 40 rc=0 ok=yes wall_ms=26.69
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.156 ms  +  0.127  [main] identity parsed
+trace:    0.187 ms  +  0.031  [main] scopes listed
+trace:    0.204 ms  +  0.017  [main] scopes read
+trace:    0.245 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.261 ms  +  0.016  [main] index read and parsed
+trace:    0.278 ms  +  0.017  [main] chip helper start
+trace:    0.419 ms  +  0.141  [main] chip helper spawned
+trace:    0.423 ms  +  0.005  [main] Security framework ready
+trace:    0.769 ms  +  0.346  [main] LocalAuthentication ready
+trace:    3.961 ms  +  3.192  [main] P-256: key loaded
+trace:    3.971 ms  +  0.010  [main] P-256: public half checked
+trace:    3.990 ms  +  0.019  [main] SE peer point imported
+trace:    9.314 ms  +  5.324  [main] P-256: exchange done
+trace:   12.720 ms  +  3.406  [main] chip helper output closed
+trace:   13.986 ms  +  1.265  [main] chip helper exited
+trace:   13.988 ms  +  0.003  [main] ML-KEM: answer in
+trace:   14.019 ms  +  0.031  [main] age payload decrypted
+trace:   14.022 ms  +  0.002  [main] warm read done
+trace:   14.028 ms  +  0.006  [main] value written
+trace:   14.051 ms  +  0.023  [main] audit: dir, rotation check, parent name
+trace:   14.102 ms  +  0.052  [main] audit: agent tag, cwd, stamp
+trace:   14.182 ms  +  0.080  [main] access log appended
+trace:   14.184 ms  +  0.002  [main] end
+read on 40 rc=0 ok=yes wall_ms=22.91
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.127  [main] identity parsed
+trace:    0.186 ms  +  0.032  [main] scopes listed
+trace:    0.202 ms  +  0.016  [main] scopes read
+trace:    0.242 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.297 ms  +  0.040  [main] served: connected
+trace:    0.307 ms  +  0.009  [main] Security framework ready
+trace:    0.660 ms  +  0.353  [main] LocalAuthentication ready
+trace:    4.936 ms  +  4.277  [main] P-256: key loaded
+trace:    4.945 ms  +  0.008  [main] P-256: public half checked
+trace:    4.968 ms  +  0.023  [main] SE peer point imported
+trace:   10.175 ms  +  5.207  [main] P-256: exchange done
+trace:   10.181 ms  +  0.006  [main] served: answer read
+trace:   10.183 ms  +  0.002  [main] ML-KEM: answer in
+trace:   10.198 ms  +  0.016  [main] served: read
+trace:   10.216 ms  +  0.018  [main] age payload decrypted
+trace:   10.220 ms  +  0.004  [main] warm read done
+trace:   10.227 ms  +  0.006  [main] value written
+trace:   10.248 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   10.297 ms  +  0.049  [main] audit: agent tag, cwd, stamp
+trace:   10.368 ms  +  0.072  [main] access log appended
+trace:   10.371 ms  +  0.002  [main] end
+read off 41 rc=0 ok=yes wall_ms=26.39
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.154 ms  +  0.125  [main] identity parsed
+trace:    0.187 ms  +  0.033  [main] scopes listed
+trace:    0.203 ms  +  0.016  [main] scopes read
+trace:    0.244 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.260 ms  +  0.016  [main] index read and parsed
+trace:    0.276 ms  +  0.016  [main] chip helper start
+trace:    0.424 ms  +  0.148  [main] chip helper spawned
+trace:    0.428 ms  +  0.005  [main] Security framework ready
+trace:    0.850 ms  +  0.421  [main] LocalAuthentication ready
+trace:    3.751 ms  +  2.901  [main] P-256: key loaded
+trace:    3.760 ms  +  0.009  [main] P-256: public half checked
+trace:    3.779 ms  +  0.019  [main] SE peer point imported
+trace:    9.477 ms  +  5.698  [main] P-256: exchange done
+trace:   12.823 ms  +  3.346  [main] chip helper output closed
+trace:   14.085 ms  +  1.262  [main] chip helper exited
+trace:   14.091 ms  +  0.006  [main] ML-KEM: answer in
+trace:   14.117 ms  +  0.027  [main] age payload decrypted
+trace:   14.119 ms  +  0.002  [main] warm read done
+trace:   14.125 ms  +  0.006  [main] value written
+trace:   14.149 ms  +  0.024  [main] audit: dir, rotation check, parent name
+trace:   14.193 ms  +  0.044  [main] audit: agent tag, cwd, stamp
+trace:   14.272 ms  +  0.079  [main] access log appended
+trace:   14.275 ms  +  0.003  [main] end
+read on 41 rc=0 ok=yes wall_ms=22.37
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.033 ms  +  0.025  [main] identity read
+trace:    0.161 ms  +  0.128  [main] identity parsed
+trace:    0.200 ms  +  0.039  [main] scopes listed
+trace:    0.220 ms  +  0.020  [main] scopes read
+trace:    0.264 ms  +  0.044  [main] index header (hashes, canonical dir)
+trace:    0.284 ms  +  0.020  [main] index read and parsed
+trace:    0.325 ms  +  0.042  [main] served: connected
+trace:    0.334 ms  +  0.008  [main] Security framework ready
+trace:    0.683 ms  +  0.349  [main] LocalAuthentication ready
+trace:    4.501 ms  +  3.818  [main] P-256: key loaded
+trace:    4.510 ms  +  0.008  [main] P-256: public half checked
+trace:    4.529 ms  +  0.019  [main] SE peer point imported
+trace:    9.601 ms  +  5.073  [main] P-256: exchange done
+trace:    9.606 ms  +  0.005  [main] served: answer read
+trace:    9.608 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.622 ms  +  0.014  [main] served: read
+trace:    9.640 ms  +  0.018  [main] age payload decrypted
+trace:    9.642 ms  +  0.002  [main] warm read done
+trace:    9.648 ms  +  0.006  [main] value written
+trace:    9.667 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:    9.710 ms  +  0.043  [main] audit: agent tag, cwd, stamp
+trace:    9.792 ms  +  0.082  [main] access log appended
+trace:    9.795 ms  +  0.003  [main] end
+read off 42 rc=0 ok=yes wall_ms=26.02
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.154 ms  +  0.126  [main] identity parsed
+trace:    0.182 ms  +  0.028  [main] scopes listed
+trace:    0.198 ms  +  0.016  [main] scopes read
+trace:    0.235 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.251 ms  +  0.016  [main] index read and parsed
+trace:    0.267 ms  +  0.016  [main] chip helper start
+trace:    0.403 ms  +  0.137  [main] chip helper spawned
+trace:    0.409 ms  +  0.006  [main] Security framework ready
+trace:    0.889 ms  +  0.480  [main] LocalAuthentication ready
+trace:    3.791 ms  +  2.902  [main] P-256: key loaded
+trace:    3.799 ms  +  0.008  [main] P-256: public half checked
+trace:    3.817 ms  +  0.018  [main] SE peer point imported
+trace:    9.307 ms  +  5.490  [main] P-256: exchange done
+trace:   12.556 ms  +  3.249  [main] chip helper output closed
+trace:   13.815 ms  +  1.258  [main] chip helper exited
+trace:   13.818 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.846 ms  +  0.028  [main] age payload decrypted
+trace:   13.848 ms  +  0.002  [main] warm read done
+trace:   13.854 ms  +  0.006  [main] value written
+trace:   13.873 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:   13.909 ms  +  0.036  [main] audit: agent tag, cwd, stamp
+trace:   13.983 ms  +  0.074  [main] access log appended
+trace:   13.986 ms  +  0.003  [main] end
+read on 42 rc=0 ok=yes wall_ms=21.90
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.184 ms  +  0.030  [main] scopes listed
+trace:    0.200 ms  +  0.017  [main] scopes read
+trace:    0.238 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.254 ms  +  0.016  [main] index read and parsed
+trace:    0.300 ms  +  0.046  [main] served: connected
+trace:    0.308 ms  +  0.009  [main] Security framework ready
+trace:    0.652 ms  +  0.344  [main] LocalAuthentication ready
+trace:    4.616 ms  +  3.963  [main] P-256: key loaded
+trace:    4.625 ms  +  0.010  [main] P-256: public half checked
+trace:    4.644 ms  +  0.018  [main] SE peer point imported
+trace:    9.696 ms  +  5.052  [main] P-256: exchange done
+trace:    9.700 ms  +  0.005  [main] served: answer read
+trace:    9.702 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.719 ms  +  0.016  [main] served: read
+trace:    9.734 ms  +  0.015  [main] age payload decrypted
+trace:    9.737 ms  +  0.003  [main] warm read done
+trace:    9.744 ms  +  0.006  [main] value written
+trace:    9.762 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:    9.802 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:    9.876 ms  +  0.074  [main] access log appended
+trace:    9.879 ms  +  0.002  [main] end
+read off 43 rc=0 ok=yes wall_ms=26.09
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.155 ms  +  0.128  [main] identity parsed
+trace:    0.187 ms  +  0.032  [main] scopes listed
+trace:    0.204 ms  +  0.017  [main] scopes read
+trace:    0.244 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.261 ms  +  0.017  [main] index read and parsed
+trace:    0.278 ms  +  0.017  [main] chip helper start
+trace:    0.424 ms  +  0.147  [main] chip helper spawned
+trace:    0.430 ms  +  0.005  [main] Security framework ready
+trace:    0.780 ms  +  0.350  [main] LocalAuthentication ready
+trace:    3.713 ms  +  2.932  [main] P-256: key loaded
+trace:    3.722 ms  +  0.010  [main] P-256: public half checked
+trace:    3.743 ms  +  0.020  [main] SE peer point imported
+trace:    9.153 ms  +  5.411  [main] P-256: exchange done
+trace:   12.319 ms  +  3.166  [main] chip helper output closed
+trace:   13.583 ms  +  1.264  [main] chip helper exited
+trace:   13.586 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.614 ms  +  0.027  [main] age payload decrypted
+trace:   13.616 ms  +  0.002  [main] warm read done
+trace:   13.622 ms  +  0.006  [main] value written
+trace:   13.641 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:   13.682 ms  +  0.041  [main] audit: agent tag, cwd, stamp
+trace:   13.752 ms  +  0.070  [main] access log appended
+trace:   13.755 ms  +  0.002  [main] end
+read on 43 rc=0 ok=yes wall_ms=22.09
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.185 ms  +  0.032  [main] scopes listed
+trace:    0.202 ms  +  0.017  [main] scopes read
+trace:    0.242 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.296 ms  +  0.038  [main] served: connected
+trace:    0.306 ms  +  0.009  [main] Security framework ready
+trace:    0.652 ms  +  0.346  [main] LocalAuthentication ready
+trace:    4.425 ms  +  3.774  [main] P-256: key loaded
+trace:    4.435 ms  +  0.009  [main] P-256: public half checked
+trace:    4.454 ms  +  0.019  [main] SE peer point imported
+trace:    9.586 ms  +  5.132  [main] P-256: exchange done
+trace:    9.592 ms  +  0.006  [main] served: answer read
+trace:    9.594 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.607 ms  +  0.014  [main] served: read
+trace:    9.627 ms  +  0.019  [main] age payload decrypted
+trace:    9.630 ms  +  0.003  [main] warm read done
+trace:    9.636 ms  +  0.006  [main] value written
+trace:    9.657 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:    9.701 ms  +  0.044  [main] audit: agent tag, cwd, stamp
+trace:    9.780 ms  +  0.079  [main] access log appended
+trace:    9.783 ms  +  0.003  [main] end
+read off 44 rc=0 ok=yes wall_ms=28.22
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.031 ms  +  0.022  [main] identity read
+trace:    0.160 ms  +  0.129  [main] identity parsed
+trace:    0.192 ms  +  0.032  [main] scopes listed
+trace:    0.212 ms  +  0.020  [main] scopes read
+trace:    0.253 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.270 ms  +  0.016  [main] index read and parsed
+trace:    0.287 ms  +  0.017  [main] chip helper start
+trace:    0.458 ms  +  0.171  [main] chip helper spawned
+trace:    0.464 ms  +  0.006  [main] Security framework ready
+trace:    0.827 ms  +  0.363  [main] LocalAuthentication ready
+trace:    4.413 ms  +  3.587  [main] P-256: key loaded
+trace:    4.423 ms  +  0.010  [main] P-256: public half checked
+trace:    4.445 ms  +  0.021  [main] SE peer point imported
+trace:    9.854 ms  +  5.409  [main] P-256: exchange done
+trace:   13.130 ms  +  3.276  [main] chip helper output closed
+trace:   14.398 ms  +  1.268  [main] chip helper exited
+trace:   14.402 ms  +  0.004  [main] ML-KEM: answer in
+trace:   14.439 ms  +  0.037  [main] age payload decrypted
+trace:   14.441 ms  +  0.002  [main] warm read done
+trace:   14.446 ms  +  0.006  [main] value written
+trace:   14.464 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:   14.493 ms  +  0.029  [main] audit: agent tag, cwd, stamp
+trace:   14.566 ms  +  0.073  [main] access log appended
+trace:   14.568 ms  +  0.002  [main] end
+read on 44 rc=0 ok=yes wall_ms=23.47
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.155 ms  +  0.127  [main] identity parsed
+trace:    0.186 ms  +  0.030  [main] scopes listed
+trace:    0.202 ms  +  0.017  [main] scopes read
+trace:    0.243 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.297 ms  +  0.038  [main] served: connected
+trace:    0.305 ms  +  0.009  [main] Security framework ready
+trace:    0.651 ms  +  0.346  [main] LocalAuthentication ready
+trace:    4.833 ms  +  4.182  [main] P-256: key loaded
+trace:    4.843 ms  +  0.010  [main] P-256: public half checked
+trace:    4.863 ms  +  0.020  [main] SE peer point imported
+trace:    9.980 ms  +  5.117  [main] P-256: exchange done
+trace:    9.986 ms  +  0.006  [main] served: answer read
+trace:    9.990 ms  +  0.004  [main] ML-KEM: answer in
+trace:   10.006 ms  +  0.015  [main] served: read
+trace:   10.022 ms  +  0.017  [main] age payload decrypted
+trace:   10.024 ms  +  0.002  [main] warm read done
+trace:   10.030 ms  +  0.006  [main] value written
+trace:   10.046 ms  +  0.015  [main] audit: dir, rotation check, parent name
+trace:   10.074 ms  +  0.028  [main] audit: agent tag, cwd, stamp
+trace:   10.146 ms  +  0.072  [main] access log appended
+trace:   10.148 ms  +  0.003  [main] end
+read off 45 rc=0 ok=yes wall_ms=26.51
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.031 ms  +  0.023  [main] identity read
+trace:    0.157 ms  +  0.126  [main] identity parsed
+trace:    0.186 ms  +  0.029  [main] scopes listed
+trace:    0.203 ms  +  0.017  [main] scopes read
+trace:    0.246 ms  +  0.043  [main] index header (hashes, canonical dir)
+trace:    0.263 ms  +  0.017  [main] index read and parsed
+trace:    0.280 ms  +  0.017  [main] chip helper start
+trace:    0.442 ms  +  0.163  [main] chip helper spawned
+trace:    0.448 ms  +  0.006  [main] Security framework ready
+trace:    0.805 ms  +  0.357  [main] LocalAuthentication ready
+trace:    3.856 ms  +  3.051  [main] P-256: key loaded
+trace:    3.865 ms  +  0.009  [main] P-256: public half checked
+trace:    3.884 ms  +  0.018  [main] SE peer point imported
+trace:    9.235 ms  +  5.351  [main] P-256: exchange done
+trace:   12.319 ms  +  3.084  [main] chip helper output closed
+trace:   13.582 ms  +  1.262  [main] chip helper exited
+trace:   13.584 ms  +  0.002  [main] ML-KEM: answer in
+trace:   13.608 ms  +  0.024  [main] age payload decrypted
+trace:   13.610 ms  +  0.002  [main] warm read done
+trace:   13.615 ms  +  0.005  [main] value written
+trace:   13.628 ms  +  0.013  [main] audit: dir, rotation check, parent name
+trace:   13.655 ms  +  0.026  [main] audit: agent tag, cwd, stamp
+trace:   13.721 ms  +  0.066  [main] access log appended
+trace:   13.723 ms  +  0.002  [main] end
+read on 45 rc=0 ok=yes wall_ms=22.04
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.127  [main] identity parsed
+trace:    0.182 ms  +  0.028  [main] scopes listed
+trace:    0.200 ms  +  0.018  [main] scopes read
+trace:    0.238 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.255 ms  +  0.016  [main] index read and parsed
+trace:    0.293 ms  +  0.038  [main] served: connected
+trace:    0.302 ms  +  0.009  [main] Security framework ready
+trace:    0.651 ms  +  0.349  [main] LocalAuthentication ready
+trace:    4.550 ms  +  3.900  [main] P-256: key loaded
+trace:    4.558 ms  +  0.008  [main] P-256: public half checked
+trace:    4.577 ms  +  0.018  [main] SE peer point imported
+trace:    9.703 ms  +  5.126  [main] P-256: exchange done
+trace:    9.707 ms  +  0.004  [main] served: answer read
+trace:    9.711 ms  +  0.005  [main] ML-KEM: answer in
+trace:    9.724 ms  +  0.013  [main] served: read
+trace:    9.741 ms  +  0.016  [main] age payload decrypted
+trace:    9.743 ms  +  0.002  [main] warm read done
+trace:    9.748 ms  +  0.006  [main] value written
+trace:    9.761 ms  +  0.013  [main] audit: dir, rotation check, parent name
+trace:    9.787 ms  +  0.027  [main] audit: agent tag, cwd, stamp
+trace:    9.853 ms  +  0.066  [main] access log appended
+trace:    9.856 ms  +  0.002  [main] end
+read off 46 rc=0 ok=yes wall_ms=25.49
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.033 ms  +  0.025  [main] identity read
+trace:    0.159 ms  +  0.126  [main] identity parsed
+trace:    0.191 ms  +  0.032  [main] scopes listed
+trace:    0.212 ms  +  0.022  [main] scopes read
+trace:    0.252 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.273 ms  +  0.021  [main] index read and parsed
+trace:    0.288 ms  +  0.015  [main] chip helper start
+trace:    0.422 ms  +  0.134  [main] chip helper spawned
+trace:    0.427 ms  +  0.005  [main] Security framework ready
+trace:    0.769 ms  +  0.343  [main] LocalAuthentication ready
+trace:    3.578 ms  +  2.809  [main] P-256: key loaded
+trace:    3.588 ms  +  0.010  [main] P-256: public half checked
+trace:    3.608 ms  +  0.020  [main] SE peer point imported
+trace:    8.959 ms  +  5.352  [main] P-256: exchange done
+trace:   12.102 ms  +  3.142  [main] chip helper output closed
+trace:   13.363 ms  +  1.261  [main] chip helper exited
+trace:   13.365 ms  +  0.002  [main] ML-KEM: answer in
+trace:   13.392 ms  +  0.027  [main] age payload decrypted
+trace:   13.394 ms  +  0.002  [main] warm read done
+trace:   13.400 ms  +  0.005  [main] value written
+trace:   13.415 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:   13.453 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:   13.530 ms  +  0.077  [main] access log appended
+trace:   13.533 ms  +  0.002  [main] end
+read on 46 rc=0 ok=yes wall_ms=22.21
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.154 ms  +  0.127  [main] identity parsed
+trace:    0.185 ms  +  0.031  [main] scopes listed
+trace:    0.201 ms  +  0.017  [main] scopes read
+trace:    0.239 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.261 ms  +  0.022  [main] index read and parsed
+trace:    0.299 ms  +  0.038  [main] served: connected
+trace:    0.307 ms  +  0.009  [main] Security framework ready
+trace:    0.665 ms  +  0.358  [main] LocalAuthentication ready
+trace:    4.488 ms  +  3.822  [main] P-256: key loaded
+trace:    4.496 ms  +  0.009  [main] P-256: public half checked
+trace:    4.514 ms  +  0.018  [main] SE peer point imported
+trace:    9.692 ms  +  5.178  [main] P-256: exchange done
+trace:    9.696 ms  +  0.004  [main] served: answer read
+trace:    9.698 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.712 ms  +  0.014  [main] served: read
+trace:    9.729 ms  +  0.017  [main] age payload decrypted
+trace:    9.731 ms  +  0.002  [main] warm read done
+trace:    9.736 ms  +  0.006  [main] value written
+trace:    9.751 ms  +  0.014  [main] audit: dir, rotation check, parent name
+trace:    9.778 ms  +  0.028  [main] audit: agent tag, cwd, stamp
+trace:    9.855 ms  +  0.076  [main] access log appended
+trace:    9.857 ms  +  0.002  [main] end
+read off 47 rc=0 ok=yes wall_ms=25.53
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.154 ms  +  0.127  [main] identity parsed
+trace:    0.180 ms  +  0.027  [main] scopes listed
+trace:    0.197 ms  +  0.017  [main] scopes read
+trace:    0.234 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.249 ms  +  0.016  [main] index read and parsed
+trace:    0.266 ms  +  0.016  [main] chip helper start
+trace:    0.389 ms  +  0.124  [main] chip helper spawned
+trace:    0.394 ms  +  0.005  [main] Security framework ready
+trace:    0.830 ms  +  0.436  [main] LocalAuthentication ready
+trace:    3.690 ms  +  2.859  [main] P-256: key loaded
+trace:    3.698 ms  +  0.008  [main] P-256: public half checked
+trace:    3.715 ms  +  0.017  [main] SE peer point imported
+trace:    9.079 ms  +  5.364  [main] P-256: exchange done
+trace:   12.279 ms  +  3.200  [main] chip helper output closed
+trace:   13.539 ms  +  1.260  [main] chip helper exited
+trace:   13.542 ms  +  0.002  [main] ML-KEM: answer in
+trace:   13.568 ms  +  0.027  [main] age payload decrypted
+trace:   13.570 ms  +  0.002  [main] warm read done
+trace:   13.576 ms  +  0.005  [main] value written
+trace:   13.590 ms  +  0.015  [main] audit: dir, rotation check, parent name
+trace:   13.616 ms  +  0.026  [main] audit: agent tag, cwd, stamp
+trace:   13.691 ms  +  0.076  [main] access log appended
+trace:   13.694 ms  +  0.002  [main] end
+read on 47 rc=0 ok=yes wall_ms=21.43
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.154 ms  +  0.127  [main] identity parsed
+trace:    0.180 ms  +  0.026  [main] scopes listed
+trace:    0.197 ms  +  0.016  [main] scopes read
+trace:    0.233 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.249 ms  +  0.016  [main] index read and parsed
+trace:    0.286 ms  +  0.037  [main] served: connected
+trace:    0.294 ms  +  0.008  [main] Security framework ready
+trace:    0.640 ms  +  0.346  [main] LocalAuthentication ready
+trace:    4.400 ms  +  3.760  [main] P-256: key loaded
+trace:    4.408 ms  +  0.008  [main] P-256: public half checked
+trace:    4.425 ms  +  0.018  [main] SE peer point imported
+trace:    9.412 ms  +  4.986  [main] P-256: exchange done
+trace:    9.416 ms  +  0.004  [main] served: answer read
+trace:    9.418 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.432 ms  +  0.014  [main] served: read
+trace:    9.448 ms  +  0.016  [main] age payload decrypted
+trace:    9.450 ms  +  0.002  [main] warm read done
+trace:    9.457 ms  +  0.007  [main] value written
+trace:    9.473 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:    9.501 ms  +  0.028  [main] audit: agent tag, cwd, stamp
+trace:    9.573 ms  +  0.071  [main] access log appended
+trace:    9.575 ms  +  0.002  [main] end
+read off 48 rc=0 ok=yes wall_ms=26.80
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.030 ms  +  0.022  [main] identity read
+trace:    0.156 ms  +  0.126  [main] identity parsed
+trace:    0.185 ms  +  0.029  [main] scopes listed
+trace:    0.202 ms  +  0.017  [main] scopes read
+trace:    0.242 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.259 ms  +  0.017  [main] index read and parsed
+trace:    0.276 ms  +  0.017  [main] chip helper start
+trace:    0.417 ms  +  0.141  [main] chip helper spawned
+trace:    0.422 ms  +  0.005  [main] Security framework ready
+trace:    0.792 ms  +  0.370  [main] LocalAuthentication ready
+trace:    3.768 ms  +  2.976  [main] P-256: key loaded
+trace:    3.778 ms  +  0.009  [main] P-256: public half checked
+trace:    3.797 ms  +  0.019  [main] SE peer point imported
+trace:    9.759 ms  +  5.962  [main] P-256: exchange done
+trace:   12.998 ms  +  3.239  [main] chip helper output closed
+trace:   14.258 ms  +  1.261  [main] chip helper exited
+trace:   14.261 ms  +  0.003  [main] ML-KEM: answer in
+trace:   14.290 ms  +  0.029  [main] age payload decrypted
+trace:   14.292 ms  +  0.002  [main] warm read done
+trace:   14.297 ms  +  0.005  [main] value written
+trace:   14.316 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:   14.349 ms  +  0.034  [main] audit: agent tag, cwd, stamp
+trace:   14.433 ms  +  0.083  [main] access log appended
+trace:   14.436 ms  +  0.003  [main] end
+read on 48 rc=0 ok=yes wall_ms=22.91
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.126  [main] identity parsed
+trace:    0.183 ms  +  0.029  [main] scopes listed
+trace:    0.199 ms  +  0.016  [main] scopes read
+trace:    0.254 ms  +  0.055  [main] index header (hashes, canonical dir)
+trace:    0.271 ms  +  0.017  [main] index read and parsed
+trace:    0.310 ms  +  0.039  [main] served: connected
+trace:    0.319 ms  +  0.009  [main] Security framework ready
+trace:    0.677 ms  +  0.358  [main] LocalAuthentication ready
+trace:    4.707 ms  +  4.030  [main] P-256: key loaded
+trace:    4.716 ms  +  0.009  [main] P-256: public half checked
+trace:    4.734 ms  +  0.018  [main] SE peer point imported
+trace:    9.963 ms  +  5.229  [main] P-256: exchange done
+trace:    9.969 ms  +  0.006  [main] served: answer read
+trace:    9.971 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.987 ms  +  0.017  [main] served: read
+trace:   10.007 ms  +  0.019  [main] age payload decrypted
+trace:   10.009 ms  +  0.002  [main] warm read done
+trace:   10.016 ms  +  0.007  [main] value written
+trace:   10.036 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   10.074 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:   10.153 ms  +  0.079  [main] access log appended
+trace:   10.156 ms  +  0.003  [main] end
+read off 49 rc=0 ok=yes wall_ms=26.47
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.030 ms  +  0.021  [main] identity read
+trace:    0.160 ms  +  0.130  [main] identity parsed
+trace:    0.189 ms  +  0.029  [main] scopes listed
+trace:    0.206 ms  +  0.017  [main] scopes read
+trace:    0.245 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.263 ms  +  0.017  [main] index read and parsed
+trace:    0.279 ms  +  0.016  [main] chip helper start
+trace:    0.438 ms  +  0.159  [main] chip helper spawned
+trace:    0.443 ms  +  0.005  [main] Security framework ready
+trace:    0.805 ms  +  0.361  [main] LocalAuthentication ready
+trace:    3.809 ms  +  3.005  [main] P-256: key loaded
+trace:    3.818 ms  +  0.009  [main] P-256: public half checked
+trace:    3.836 ms  +  0.018  [main] SE peer point imported
+trace:    9.128 ms  +  5.292  [main] P-256: exchange done
+trace:   12.288 ms  +  3.160  [main] chip helper output closed
+trace:   13.547 ms  +  1.259  [main] chip helper exited
+trace:   13.553 ms  +  0.006  [main] ML-KEM: answer in
+trace:   13.581 ms  +  0.028  [main] age payload decrypted
+trace:   13.583 ms  +  0.002  [main] warm read done
+trace:   13.589 ms  +  0.005  [main] value written
+trace:   13.605 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:   13.640 ms  +  0.034  [main] audit: agent tag, cwd, stamp
+trace:   13.714 ms  +  0.074  [main] access log appended
+trace:   13.716 ms  +  0.003  [main] end
+read on 49 rc=0 ok=yes wall_ms=22.33
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.126  [main] identity parsed
+trace:    0.185 ms  +  0.031  [main] scopes listed
+trace:    0.201 ms  +  0.016  [main] scopes read
+trace:    0.242 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.259 ms  +  0.017  [main] index read and parsed
+trace:    0.296 ms  +  0.038  [main] served: connected
+trace:    0.304 ms  +  0.008  [main] Security framework ready
+trace:    0.663 ms  +  0.359  [main] LocalAuthentication ready
+trace:    4.596 ms  +  3.933  [main] P-256: key loaded
+trace:    4.606 ms  +  0.010  [main] P-256: public half checked
+trace:    4.626 ms  +  0.020  [main] SE peer point imported
+trace:    9.700 ms  +  5.074  [main] P-256: exchange done
+trace:    9.705 ms  +  0.005  [main] served: answer read
+trace:    9.706 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.721 ms  +  0.015  [main] served: read
+trace:    9.739 ms  +  0.017  [main] age payload decrypted
+trace:    9.740 ms  +  0.002  [main] warm read done
+trace:    9.746 ms  +  0.006  [main] value written
+trace:    9.763 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:    9.795 ms  +  0.033  [main] audit: agent tag, cwd, stamp
+trace:    9.866 ms  +  0.070  [main] access log appended
+trace:    9.869 ms  +  0.003  [main] end
+read off 50 rc=0 ok=yes wall_ms=27.88
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.009 ms  +  0.009  [main] args, hygiene, config
+trace:    0.033 ms  +  0.024  [main] identity read
+trace:    0.180 ms  +  0.147  [main] identity parsed
+trace:    0.210 ms  +  0.030  [main] scopes listed
+trace:    0.227 ms  +  0.017  [main] scopes read
+trace:    0.270 ms  +  0.043  [main] index header (hashes, canonical dir)
+trace:    0.288 ms  +  0.018  [main] index read and parsed
+trace:    0.306 ms  +  0.018  [main] chip helper start
+trace:    0.470 ms  +  0.164  [main] chip helper spawned
+trace:    0.476 ms  +  0.006  [main] Security framework ready
+trace:    0.853 ms  +  0.377  [main] LocalAuthentication ready
+trace:    3.791 ms  +  2.938  [main] P-256: key loaded
+trace:    3.799 ms  +  0.009  [main] P-256: public half checked
+trace:    3.818 ms  +  0.019  [main] SE peer point imported
+trace:    9.611 ms  +  5.793  [main] P-256: exchange done
+trace:   12.992 ms  +  3.381  [main] chip helper output closed
+trace:   14.257 ms  +  1.265  [main] chip helper exited
+trace:   14.260 ms  +  0.003  [main] ML-KEM: answer in
+trace:   14.289 ms  +  0.029  [main] age payload decrypted
+trace:   14.291 ms  +  0.002  [main] warm read done
+trace:   14.297 ms  +  0.006  [main] value written
+trace:   14.318 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   14.360 ms  +  0.042  [main] audit: agent tag, cwd, stamp
+trace:   14.442 ms  +  0.082  [main] access log appended
+trace:   14.445 ms  +  0.003  [main] end
+read on 50 rc=0 ok=yes wall_ms=22.58
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.021  [main] identity read
+trace:    0.155 ms  +  0.127  [main] identity parsed
+trace:    0.184 ms  +  0.029  [main] scopes listed
+trace:    0.200 ms  +  0.016  [main] scopes read
+trace:    0.239 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.255 ms  +  0.016  [main] index read and parsed
+trace:    0.291 ms  +  0.036  [main] served: connected
+trace:    0.300 ms  +  0.008  [main] Security framework ready
+trace:    0.667 ms  +  0.367  [main] LocalAuthentication ready
+trace:    4.739 ms  +  4.072  [main] P-256: key loaded
+trace:    4.748 ms  +  0.009  [main] P-256: public half checked
+trace:    4.767 ms  +  0.019  [main] SE peer point imported
+trace:   10.029 ms  +  5.262  [main] P-256: exchange done
+trace:   10.034 ms  +  0.005  [main] served: answer read
+trace:   10.039 ms  +  0.005  [main] ML-KEM: answer in
+trace:   10.051 ms  +  0.012  [main] served: read
+trace:   10.068 ms  +  0.017  [main] age payload decrypted
+trace:   10.071 ms  +  0.002  [main] warm read done
+trace:   10.077 ms  +  0.006  [main] value written
+trace:   10.099 ms  +  0.023  [main] audit: dir, rotation check, parent name
+trace:   10.146 ms  +  0.046  [main] audit: agent tag, cwd, stamp
+trace:   10.218 ms  +  0.073  [main] access log appended
+trace:   10.221 ms  +  0.003  [main] end
+read off 51 rc=0 ok=yes wall_ms=26.73
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.154 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.029  [main] scopes listed
+trace:    0.200 ms  +  0.017  [main] scopes read
+trace:    0.242 ms  +  0.042  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.273 ms  +  0.015  [main] chip helper start
+trace:    0.427 ms  +  0.154  [main] chip helper spawned
+trace:    0.433 ms  +  0.005  [main] Security framework ready
+trace:    0.793 ms  +  0.360  [main] LocalAuthentication ready
+trace:    3.902 ms  +  3.109  [main] P-256: key loaded
+trace:    3.911 ms  +  0.009  [main] P-256: public half checked
+trace:    3.932 ms  +  0.020  [main] SE peer point imported
+trace:    9.178 ms  +  5.247  [main] P-256: exchange done
+trace:   12.479 ms  +  3.300  [main] chip helper output closed
+trace:   13.739 ms  +  1.261  [main] chip helper exited
+trace:   13.746 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.776 ms  +  0.030  [main] age payload decrypted
+trace:   13.778 ms  +  0.002  [main] warm read done
+trace:   13.784 ms  +  0.006  [main] value written
+trace:   13.806 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:   13.841 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:   13.922 ms  +  0.081  [main] access log appended
+trace:   13.925 ms  +  0.003  [main] end
+read on 51 rc=0 ok=yes wall_ms=23.03
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.009 ms  +  0.009  [main] args, hygiene, config
+trace:    0.035 ms  +  0.026  [main] identity read
+trace:    0.171 ms  +  0.136  [main] identity parsed
+trace:    0.206 ms  +  0.035  [main] scopes listed
+trace:    0.224 ms  +  0.018  [main] scopes read
+trace:    0.267 ms  +  0.043  [main] index header (hashes, canonical dir)
+trace:    0.284 ms  +  0.017  [main] index read and parsed
+trace:    0.323 ms  +  0.039  [main] served: connected
+trace:    0.333 ms  +  0.009  [main] Security framework ready
+trace:    0.714 ms  +  0.381  [main] LocalAuthentication ready
+trace:    4.799 ms  +  4.086  [main] P-256: key loaded
+trace:    4.809 ms  +  0.010  [main] P-256: public half checked
+trace:    4.828 ms  +  0.019  [main] SE peer point imported
+trace:   10.030 ms  +  5.201  [main] P-256: exchange done
+trace:   10.034 ms  +  0.005  [main] served: answer read
+trace:   10.039 ms  +  0.004  [main] ML-KEM: answer in
+trace:   10.054 ms  +  0.016  [main] served: read
+trace:   10.072 ms  +  0.018  [main] age payload decrypted
+trace:   10.075 ms  +  0.004  [main] warm read done
+trace:   10.082 ms  +  0.006  [main] value written
+trace:   10.100 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:   10.139 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:   10.206 ms  +  0.067  [main] access log appended
+trace:   10.209 ms  +  0.003  [main] end
+read off 52 rc=0 ok=yes wall_ms=26.65
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.034 ms  +  0.026  [main] identity read
+trace:    0.163 ms  +  0.129  [main] identity parsed
+trace:    0.195 ms  +  0.032  [main] scopes listed
+trace:    0.212 ms  +  0.018  [main] scopes read
+trace:    0.256 ms  +  0.043  [main] index header (hashes, canonical dir)
+trace:    0.273 ms  +  0.017  [main] index read and parsed
+trace:    0.289 ms  +  0.017  [main] chip helper start
+trace:    0.453 ms  +  0.164  [main] chip helper spawned
+trace:    0.459 ms  +  0.006  [main] Security framework ready
+trace:    0.854 ms  +  0.395  [main] LocalAuthentication ready
+trace:    3.953 ms  +  3.099  [main] P-256: key loaded
+trace:    3.962 ms  +  0.009  [main] P-256: public half checked
+trace:    3.980 ms  +  0.018  [main] SE peer point imported
+trace:    9.538 ms  +  5.557  [main] P-256: exchange done
+trace:   12.892 ms  +  3.354  [main] chip helper output closed
+trace:   14.155 ms  +  1.263  [main] chip helper exited
+trace:   14.158 ms  +  0.003  [main] ML-KEM: answer in
+trace:   14.188 ms  +  0.030  [main] age payload decrypted
+trace:   14.190 ms  +  0.002  [main] warm read done
+trace:   14.196 ms  +  0.006  [main] value written
+trace:   14.221 ms  +  0.024  [main] audit: dir, rotation check, parent name
+trace:   14.264 ms  +  0.043  [main] audit: agent tag, cwd, stamp
+trace:   14.346 ms  +  0.083  [main] access log appended
+trace:   14.349 ms  +  0.003  [main] end
+read on 52 rc=0 ok=yes wall_ms=21.47
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.029 ms  +  0.022  [main] identity read
+trace:    0.155 ms  +  0.126  [main] identity parsed
+trace:    0.189 ms  +  0.033  [main] scopes listed
+trace:    0.205 ms  +  0.017  [main] scopes read
+trace:    0.246 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.262 ms  +  0.016  [main] index read and parsed
+trace:    0.300 ms  +  0.037  [main] served: connected
+trace:    0.307 ms  +  0.008  [main] Security framework ready
+trace:    0.657 ms  +  0.350  [main] LocalAuthentication ready
+trace:    4.544 ms  +  3.887  [main] P-256: key loaded
+trace:    4.553 ms  +  0.009  [main] P-256: public half checked
+trace:    4.574 ms  +  0.021  [main] SE peer point imported
+trace:    9.651 ms  +  5.077  [main] P-256: exchange done
+trace:    9.654 ms  +  0.003  [main] served: answer read
+trace:    9.655 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.667 ms  +  0.011  [main] served: read
+trace:    9.686 ms  +  0.020  [main] age payload decrypted
+trace:    9.688 ms  +  0.001  [main] warm read done
+trace:    9.694 ms  +  0.006  [main] value written
+trace:    9.706 ms  +  0.013  [main] audit: dir, rotation check, parent name
+trace:    9.736 ms  +  0.030  [main] audit: agent tag, cwd, stamp
+trace:    9.799 ms  +  0.062  [main] access log appended
+trace:    9.801 ms  +  0.002  [main] end
+read off 53 rc=0 ok=yes wall_ms=25.33
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.152 ms  +  0.125  [main] identity parsed
+trace:    0.180 ms  +  0.028  [main] scopes listed
+trace:    0.197 ms  +  0.016  [main] scopes read
+trace:    0.234 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.250 ms  +  0.015  [main] index read and parsed
+trace:    0.265 ms  +  0.016  [main] chip helper start
+trace:    0.390 ms  +  0.124  [main] chip helper spawned
+trace:    0.394 ms  +  0.005  [main] Security framework ready
+trace:    0.731 ms  +  0.336  [main] LocalAuthentication ready
+trace:    3.597 ms  +  2.866  [main] P-256: key loaded
+trace:    3.606 ms  +  0.009  [main] P-256: public half checked
+trace:    3.623 ms  +  0.017  [main] SE peer point imported
+trace:    9.194 ms  +  5.571  [main] P-256: exchange done
+trace:   12.505 ms  +  3.311  [main] chip helper output closed
+trace:   13.767 ms  +  1.261  [main] chip helper exited
+trace:   13.770 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.800 ms  +  0.030  [main] age payload decrypted
+trace:   13.802 ms  +  0.002  [main] warm read done
+trace:   13.807 ms  +  0.006  [main] value written
+trace:   13.830 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:   13.869 ms  +  0.040  [main] audit: agent tag, cwd, stamp
+trace:   13.943 ms  +  0.074  [main] access log appended
+trace:   13.946 ms  +  0.003  [main] end
+read on 53 rc=0 ok=yes wall_ms=21.04
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.007 ms  +  0.007  [main] args, hygiene, config
+trace:    0.025 ms  +  0.018  [main] identity read
+trace:    0.152 ms  +  0.126  [main] identity parsed
+trace:    0.180 ms  +  0.029  [main] scopes listed
+trace:    0.196 ms  +  0.016  [main] scopes read
+trace:    0.234 ms  +  0.037  [main] index header (hashes, canonical dir)
+trace:    0.249 ms  +  0.016  [main] index read and parsed
+trace:    0.288 ms  +  0.038  [main] served: connected
+trace:    0.296 ms  +  0.008  [main] Security framework ready
+trace:    0.628 ms  +  0.332  [main] LocalAuthentication ready
+trace:    4.348 ms  +  3.720  [main] P-256: key loaded
+trace:    4.357 ms  +  0.009  [main] P-256: public half checked
+trace:    4.375 ms  +  0.018  [main] SE peer point imported
+trace:    9.564 ms  +  5.189  [main] P-256: exchange done
+trace:    9.567 ms  +  0.004  [main] served: answer read
+trace:    9.569 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.580 ms  +  0.011  [main] served: read
+trace:    9.595 ms  +  0.014  [main] age payload decrypted
+trace:    9.596 ms  +  0.002  [main] warm read done
+trace:    9.602 ms  +  0.006  [main] value written
+trace:    9.619 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:    9.652 ms  +  0.033  [main] audit: agent tag, cwd, stamp
+trace:    9.715 ms  +  0.064  [main] access log appended
+trace:    9.718 ms  +  0.003  [main] end
+read off 54 rc=0 ok=yes wall_ms=25.36
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.031 ms  +  0.024  [main] identity read
+trace:    0.157 ms  +  0.126  [main] identity parsed
+trace:    0.191 ms  +  0.034  [main] scopes listed
+trace:    0.208 ms  +  0.017  [main] scopes read
+trace:    0.248 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.264 ms  +  0.016  [main] index read and parsed
+trace:    0.279 ms  +  0.015  [main] chip helper start
+trace:    0.419 ms  +  0.139  [main] chip helper spawned
+trace:    0.424 ms  +  0.005  [main] Security framework ready
+trace:    0.773 ms  +  0.349  [main] LocalAuthentication ready
+trace:    3.509 ms  +  2.736  [main] P-256: key loaded
+trace:    3.517 ms  +  0.009  [main] P-256: public half checked
+trace:    3.535 ms  +  0.017  [main] SE peer point imported
+trace:    8.977 ms  +  5.442  [main] P-256: exchange done
+trace:   12.107 ms  +  3.130  [main] chip helper output closed
+trace:   13.369 ms  +  1.262  [main] chip helper exited
+trace:   13.376 ms  +  0.007  [main] ML-KEM: answer in
+trace:   13.405 ms  +  0.029  [main] age payload decrypted
+trace:   13.407 ms  +  0.002  [main] warm read done
+trace:   13.413 ms  +  0.006  [main] value written
+trace:   13.435 ms  +  0.022  [main] audit: dir, rotation check, parent name
+trace:   13.472 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:   13.545 ms  +  0.072  [main] access log appended
+trace:   13.548 ms  +  0.003  [main] end
+read on 54 rc=0 ok=yes wall_ms=21.51
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.030 ms  +  0.023  [main] identity read
+trace:    0.158 ms  +  0.127  [main] identity parsed
+trace:    0.191 ms  +  0.034  [main] scopes listed
+trace:    0.207 ms  +  0.016  [main] scopes read
+trace:    0.248 ms  +  0.041  [main] index header (hashes, canonical dir)
+trace:    0.264 ms  +  0.016  [main] index read and parsed
+trace:    0.301 ms  +  0.037  [main] served: connected
+trace:    0.311 ms  +  0.009  [main] Security framework ready
+trace:    0.660 ms  +  0.349  [main] LocalAuthentication ready
+trace:    4.454 ms  +  3.794  [main] P-256: key loaded
+trace:    4.463 ms  +  0.009  [main] P-256: public half checked
+trace:    4.481 ms  +  0.017  [main] SE peer point imported
+trace:    9.610 ms  +  5.130  [main] P-256: exchange done
+trace:    9.613 ms  +  0.002  [main] served: answer read
+trace:    9.614 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.625 ms  +  0.011  [main] served: read
+trace:    9.639 ms  +  0.013  [main] age payload decrypted
+trace:    9.640 ms  +  0.001  [main] warm read done
+trace:    9.646 ms  +  0.006  [main] value written
+trace:    9.663 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:    9.699 ms  +  0.036  [main] audit: agent tag, cwd, stamp
+trace:    9.762 ms  +  0.063  [main] access log appended
+trace:    9.764 ms  +  0.003  [main] end
+read off 55 rc=0 ok=yes wall_ms=25.20
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.030 ms  +  0.022  [main] identity read
+trace:    0.155 ms  +  0.125  [main] identity parsed
+trace:    0.186 ms  +  0.032  [main] scopes listed
+trace:    0.203 ms  +  0.017  [main] scopes read
+trace:    0.241 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.017  [main] index read and parsed
+trace:    0.275 ms  +  0.017  [main] chip helper start
+trace:    0.419 ms  +  0.144  [main] chip helper spawned
+trace:    0.424 ms  +  0.005  [main] Security framework ready
+trace:    0.788 ms  +  0.364  [main] LocalAuthentication ready
+trace:    3.658 ms  +  2.870  [main] P-256: key loaded
+trace:    3.666 ms  +  0.008  [main] P-256: public half checked
+trace:    3.684 ms  +  0.018  [main] SE peer point imported
+trace:    9.189 ms  +  5.505  [main] P-256: exchange done
+trace:   12.385 ms  +  3.196  [main] chip helper output closed
+trace:   13.644 ms  +  1.258  [main] chip helper exited
+trace:   13.646 ms  +  0.002  [main] ML-KEM: answer in
+trace:   13.669 ms  +  0.023  [main] age payload decrypted
+trace:   13.671 ms  +  0.002  [main] warm read done
+trace:   13.676 ms  +  0.006  [main] value written
+trace:   13.695 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:   13.732 ms  +  0.038  [main] audit: agent tag, cwd, stamp
+trace:   13.808 ms  +  0.075  [main] access log appended
+trace:   13.811 ms  +  0.003  [main] end
+read on 55 rc=0 ok=yes wall_ms=21.23
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.026 ms  +  0.019  [main] identity read
+trace:    0.151 ms  +  0.125  [main] identity parsed
+trace:    0.181 ms  +  0.030  [main] scopes listed
+trace:    0.198 ms  +  0.017  [main] scopes read
+trace:    0.237 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.253 ms  +  0.016  [main] index read and parsed
+trace:    0.289 ms  +  0.036  [main] served: connected
+trace:    0.298 ms  +  0.008  [main] Security framework ready
+trace:    0.638 ms  +  0.340  [main] LocalAuthentication ready
+trace:    4.480 ms  +  3.842  [main] P-256: key loaded
+trace:    4.490 ms  +  0.010  [main] P-256: public half checked
+trace:    4.507 ms  +  0.017  [main] SE peer point imported
+trace:    9.669 ms  +  5.161  [main] P-256: exchange done
+trace:    9.673 ms  +  0.004  [main] served: answer read
+trace:    9.674 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.687 ms  +  0.013  [main] served: read
+trace:    9.703 ms  +  0.016  [main] age payload decrypted
+trace:    9.705 ms  +  0.002  [main] warm read done
+trace:    9.711 ms  +  0.006  [main] value written
+trace:    9.728 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:    9.762 ms  +  0.034  [main] audit: agent tag, cwd, stamp
+trace:    9.824 ms  +  0.062  [main] access log appended
+trace:    9.827 ms  +  0.003  [main] end
+read off 56 rc=0 ok=yes wall_ms=25.05
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.027 ms  +  0.019  [main] identity read
+trace:    0.152 ms  +  0.125  [main] identity parsed
+trace:    0.183 ms  +  0.031  [main] scopes listed
+trace:    0.199 ms  +  0.016  [main] scopes read
+trace:    0.237 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.253 ms  +  0.016  [main] index read and parsed
+trace:    0.269 ms  +  0.016  [main] chip helper start
+trace:    0.401 ms  +  0.132  [main] chip helper spawned
+trace:    0.405 ms  +  0.005  [main] Security framework ready
+trace:    0.754 ms  +  0.349  [main] LocalAuthentication ready
+trace:    3.551 ms  +  2.797  [main] P-256: key loaded
+trace:    3.560 ms  +  0.008  [main] P-256: public half checked
+trace:    3.577 ms  +  0.018  [main] SE peer point imported
+trace:    8.957 ms  +  5.379  [main] P-256: exchange done
+trace:   11.965 ms  +  3.008  [main] chip helper output closed
+trace:   13.224 ms  +  1.259  [main] chip helper exited
+trace:   13.226 ms  +  0.002  [main] ML-KEM: answer in
+trace:   13.250 ms  +  0.024  [main] age payload decrypted
+trace:   13.253 ms  +  0.002  [main] warm read done
+trace:   13.258 ms  +  0.005  [main] value written
+trace:   13.274 ms  +  0.017  [main] audit: dir, rotation check, parent name
+trace:   13.309 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:   13.381 ms  +  0.072  [main] access log appended
+trace:   13.383 ms  +  0.002  [main] end
+read on 56 rc=0 ok=yes wall_ms=21.50
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.155 ms  +  0.127  [main] identity parsed
+trace:    0.189 ms  +  0.033  [main] scopes listed
+trace:    0.207 ms  +  0.019  [main] scopes read
+trace:    0.252 ms  +  0.045  [main] index header (hashes, canonical dir)
+trace:    0.271 ms  +  0.019  [main] index read and parsed
+trace:    0.310 ms  +  0.039  [main] served: connected
+trace:    0.319 ms  +  0.009  [main] Security framework ready
+trace:    0.676 ms  +  0.357  [main] LocalAuthentication ready
+trace:    4.526 ms  +  3.850  [main] P-256: key loaded
+trace:    4.535 ms  +  0.009  [main] P-256: public half checked
+trace:    4.554 ms  +  0.019  [main] SE peer point imported
+trace:    9.621 ms  +  5.067  [main] P-256: exchange done
+trace:    9.626 ms  +  0.005  [main] served: answer read
+trace:    9.628 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.642 ms  +  0.014  [main] served: read
+trace:    9.658 ms  +  0.016  [main] age payload decrypted
+trace:    9.660 ms  +  0.002  [main] warm read done
+trace:    9.666 ms  +  0.006  [main] value written
+trace:    9.685 ms  +  0.019  [main] audit: dir, rotation check, parent name
+trace:    9.722 ms  +  0.037  [main] audit: agent tag, cwd, stamp
+trace:    9.791 ms  +  0.069  [main] access log appended
+trace:    9.793 ms  +  0.002  [main] end
+read off 57 rc=0 ok=yes wall_ms=26.56
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.007  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.155 ms  +  0.127  [main] identity parsed
+trace:    0.186 ms  +  0.032  [main] scopes listed
+trace:    0.203 ms  +  0.016  [main] scopes read
+trace:    0.245 ms  +  0.042  [main] index header (hashes, canonical dir)
+trace:    0.261 ms  +  0.016  [main] index read and parsed
+trace:    0.277 ms  +  0.015  [main] chip helper start
+trace:    0.419 ms  +  0.142  [main] chip helper spawned
+trace:    0.424 ms  +  0.005  [main] Security framework ready
+trace:    0.781 ms  +  0.357  [main] LocalAuthentication ready
+trace:    3.956 ms  +  3.176  [main] P-256: key loaded
+trace:    3.966 ms  +  0.009  [main] P-256: public half checked
+trace:    3.985 ms  +  0.019  [main] SE peer point imported
+trace:    9.543 ms  +  5.558  [main] P-256: exchange done
+trace:   12.815 ms  +  3.272  [main] chip helper output closed
+trace:   14.082 ms  +  1.266  [main] chip helper exited
+trace:   14.085 ms  +  0.003  [main] ML-KEM: answer in
+trace:   14.116 ms  +  0.032  [main] age payload decrypted
+trace:   14.118 ms  +  0.002  [main] warm read done
+trace:   14.124 ms  +  0.006  [main] value written
+trace:   14.145 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:   14.187 ms  +  0.042  [main] audit: agent tag, cwd, stamp
+trace:   14.269 ms  +  0.082  [main] access log appended
+trace:   14.272 ms  +  0.002  [main] end
+read on 57 rc=0 ok=yes wall_ms=22.36
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.030 ms  +  0.022  [main] identity read
+trace:    0.157 ms  +  0.127  [main] identity parsed
+trace:    0.194 ms  +  0.036  [main] scopes listed
+trace:    0.213 ms  +  0.019  [main] scopes read
+trace:    0.257 ms  +  0.044  [main] index header (hashes, canonical dir)
+trace:    0.275 ms  +  0.019  [main] index read and parsed
+trace:    0.318 ms  +  0.043  [main] served: connected
+trace:    0.325 ms  +  0.007  [main] Security framework ready
+trace:    0.689 ms  +  0.364  [main] LocalAuthentication ready
+trace:    4.623 ms  +  3.935  [main] P-256: key loaded
+trace:    4.632 ms  +  0.009  [main] P-256: public half checked
+trace:    4.652 ms  +  0.020  [main] SE peer point imported
+trace:    9.713 ms  +  5.061  [main] P-256: exchange done
+trace:    9.718 ms  +  0.005  [main] served: answer read
+trace:    9.720 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.736 ms  +  0.017  [main] served: read
+trace:    9.752 ms  +  0.015  [main] age payload decrypted
+trace:    9.755 ms  +  0.003  [main] warm read done
+trace:    9.761 ms  +  0.006  [main] value written
+trace:    9.779 ms  +  0.018  [main] audit: dir, rotation check, parent name
+trace:    9.818 ms  +  0.039  [main] audit: agent tag, cwd, stamp
+trace:    9.889 ms  +  0.071  [main] access log appended
+trace:    9.892 ms  +  0.002  [main] end
+read off 58 rc=0 ok=yes wall_ms=26.72
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.039 ms  +  0.032  [main] identity read
+trace:    0.171 ms  +  0.131  [main] identity parsed
+trace:    0.208 ms  +  0.037  [main] scopes listed
+trace:    0.230 ms  +  0.022  [main] scopes read
+trace:    0.272 ms  +  0.042  [main] index header (hashes, canonical dir)
+trace:    0.294 ms  +  0.022  [main] index read and parsed
+trace:    0.311 ms  +  0.017  [main] chip helper start
+trace:    0.463 ms  +  0.152  [main] chip helper spawned
+trace:    0.469 ms  +  0.005  [main] Security framework ready
+trace:    0.837 ms  +  0.368  [main] LocalAuthentication ready
+trace:    3.894 ms  +  3.057  [main] P-256: key loaded
+trace:    3.903 ms  +  0.009  [main] P-256: public half checked
+trace:    3.921 ms  +  0.019  [main] SE peer point imported
+trace:    9.558 ms  +  5.636  [main] P-256: exchange done
+trace:   12.719 ms  +  3.161  [main] chip helper output closed
+trace:   13.980 ms  +  1.261  [main] chip helper exited
+trace:   13.982 ms  +  0.002  [main] ML-KEM: answer in
+trace:   14.012 ms  +  0.030  [main] age payload decrypted
+trace:   14.014 ms  +  0.002  [main] warm read done
+trace:   14.019 ms  +  0.005  [main] value written
+trace:   14.040 ms  +  0.020  [main] audit: dir, rotation check, parent name
+trace:   14.087 ms  +  0.048  [main] audit: agent tag, cwd, stamp
+trace:   14.168 ms  +  0.081  [main] access log appended
+trace:   14.171 ms  +  0.003  [main] end
+read on 58 rc=0 ok=yes wall_ms=22.24
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.034 ms  +  0.026  [main] identity read
+trace:    0.173 ms  +  0.139  [main] identity parsed
+trace:    0.211 ms  +  0.039  [main] scopes listed
+trace:    0.233 ms  +  0.021  [main] scopes read
+trace:    0.271 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.292 ms  +  0.021  [main] index read and parsed
+trace:    0.330 ms  +  0.038  [main] served: connected
+trace:    0.338 ms  +  0.008  [main] Security framework ready
+trace:    0.711 ms  +  0.372  [main] LocalAuthentication ready
+trace:    4.612 ms  +  3.901  [main] P-256: key loaded
+trace:    4.621 ms  +  0.009  [main] P-256: public half checked
+trace:    4.639 ms  +  0.018  [main] SE peer point imported
+trace:    9.774 ms  +  5.134  [main] P-256: exchange done
+trace:    9.779 ms  +  0.005  [main] served: answer read
+trace:    9.780 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.796 ms  +  0.016  [main] served: read
+trace:    9.815 ms  +  0.019  [main] age payload decrypted
+trace:    9.817 ms  +  0.002  [main] warm read done
+trace:    9.824 ms  +  0.007  [main] value written
+trace:    9.841 ms  +  0.016  [main] audit: dir, rotation check, parent name
+trace:    9.876 ms  +  0.035  [main] audit: agent tag, cwd, stamp
+trace:    9.963 ms  +  0.087  [main] access log appended
+trace:    9.965 ms  +  0.002  [main] end
+read off 59 rc=0 ok=yes wall_ms=26.72
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.184 ms  +  0.030  [main] scopes listed
+trace:    0.200 ms  +  0.017  [main] scopes read
+trace:    0.239 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.262 ms  +  0.023  [main] index read and parsed
+trace:    0.278 ms  +  0.016  [main] chip helper start
+trace:    0.422 ms  +  0.144  [main] chip helper spawned
+trace:    0.427 ms  +  0.005  [main] Security framework ready
+trace:    0.775 ms  +  0.349  [main] LocalAuthentication ready
+trace:    3.682 ms  +  2.906  [main] P-256: key loaded
+trace:    3.691 ms  +  0.009  [main] P-256: public half checked
+trace:    3.710 ms  +  0.019  [main] SE peer point imported
+trace:    9.205 ms  +  5.495  [main] P-256: exchange done
+trace:   12.746 ms  +  3.541  [main] chip helper output closed
+trace:   14.013 ms  +  1.268  [main] chip helper exited
+trace:   14.016 ms  +  0.003  [main] ML-KEM: answer in
+trace:   14.051 ms  +  0.034  [main] age payload decrypted
+trace:   14.053 ms  +  0.002  [main] warm read done
+trace:   14.059 ms  +  0.006  [main] value written
+trace:   14.086 ms  +  0.026  [main] audit: dir, rotation check, parent name
+trace:   14.140 ms  +  0.055  [main] audit: agent tag, cwd, stamp
+trace:   14.222 ms  +  0.082  [main] access log appended
+trace:   14.225 ms  +  0.003  [main] end
+read on 59 rc=0 ok=yes wall_ms=22.02
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.028 ms  +  0.020  [main] identity read
+trace:    0.153 ms  +  0.125  [main] identity parsed
+trace:    0.186 ms  +  0.034  [main] scopes listed
+trace:    0.204 ms  +  0.017  [main] scopes read
+trace:    0.242 ms  +  0.038  [main] index header (hashes, canonical dir)
+trace:    0.258 ms  +  0.016  [main] index read and parsed
+trace:    0.295 ms  +  0.037  [main] served: connected
+trace:    0.303 ms  +  0.008  [main] Security framework ready
+trace:    0.656 ms  +  0.353  [main] LocalAuthentication ready
+trace:    4.422 ms  +  3.766  [main] P-256: key loaded
+trace:    4.431 ms  +  0.009  [main] P-256: public half checked
+trace:    4.451 ms  +  0.020  [main] SE peer point imported
+trace:    9.485 ms  +  5.034  [main] P-256: exchange done
+trace:    9.489 ms  +  0.004  [main] served: answer read
+trace:    9.494 ms  +  0.005  [main] ML-KEM: answer in
+trace:    9.508 ms  +  0.015  [main] served: read
+trace:    9.525 ms  +  0.017  [main] age payload decrypted
+trace:    9.529 ms  +  0.003  [main] warm read done
+trace:    9.535 ms  +  0.007  [main] value written
+trace:    9.556 ms  +  0.021  [main] audit: dir, rotation check, parent name
+trace:    9.602 ms  +  0.045  [main] audit: agent tag, cwd, stamp
+trace:    9.674 ms  +  0.072  [main] access log appended
+trace:    9.677 ms  +  0.003  [main] end
+read off 60 rc=0 ok=yes wall_ms=25.91
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.154 ms  +  0.125  [main] identity parsed
+trace:    0.185 ms  +  0.031  [main] scopes listed
+trace:    0.201 ms  +  0.016  [main] scopes read
+trace:    0.241 ms  +  0.040  [main] index header (hashes, canonical dir)
+trace:    0.257 ms  +  0.016  [main] index read and parsed
+trace:    0.273 ms  +  0.016  [main] chip helper start
+trace:    0.403 ms  +  0.130  [main] chip helper spawned
+trace:    0.408 ms  +  0.005  [main] Security framework ready
+trace:    0.755 ms  +  0.347  [main] LocalAuthentication ready
+trace:    3.513 ms  +  2.758  [main] P-256: key loaded
+trace:    3.522 ms  +  0.009  [main] P-256: public half checked
+trace:    3.540 ms  +  0.018  [main] SE peer point imported
+trace:    9.021 ms  +  5.481  [main] P-256: exchange done
+trace:   12.164 ms  +  3.144  [main] chip helper output closed
+trace:   13.424 ms  +  1.260  [main] chip helper exited
+trace:   13.427 ms  +  0.003  [main] ML-KEM: answer in
+trace:   13.458 ms  +  0.031  [main] age payload decrypted
+trace:   13.460 ms  +  0.002  [main] warm read done
+trace:   13.467 ms  +  0.006  [main] value written
+trace:   13.492 ms  +  0.025  [main] audit: dir, rotation check, parent name
+trace:   13.539 ms  +  0.047  [main] audit: agent tag, cwd, stamp
+trace:   13.622 ms  +  0.083  [main] access log appended
+trace:   13.624 ms  +  0.003  [main] end
+read on 60 rc=0 ok=yes wall_ms=21.79
+trace:    0.000 ms  +  0.000  [main] begin
+trace:    0.008 ms  +  0.008  [main] args, hygiene, config
+trace:    0.029 ms  +  0.021  [main] identity read
+trace:    0.156 ms  +  0.127  [main] identity parsed
+trace:    0.189 ms  +  0.033  [main] scopes listed
+trace:    0.205 ms  +  0.016  [main] scopes read
+trace:    0.244 ms  +  0.039  [main] index header (hashes, canonical dir)
+trace:    0.260 ms  +  0.016  [main] index read and parsed
+trace:    0.299 ms  +  0.039  [main] served: connected
+trace:    0.308 ms  +  0.009  [main] Security framework ready
+trace:    0.660 ms  +  0.353  [main] LocalAuthentication ready
+trace:    4.342 ms  +  3.682  [main] P-256: key loaded
+trace:    4.351 ms  +  0.009  [main] P-256: public half checked
+trace:    4.369 ms  +  0.018  [main] SE peer point imported
+trace:    9.494 ms  +  5.125  [main] P-256: exchange done
+trace:    9.498 ms  +  0.004  [main] served: answer read
+trace:    9.500 ms  +  0.002  [main] ML-KEM: answer in
+trace:    9.514 ms  +  0.014  [main] served: read
+trace:    9.529 ms  +  0.015  [main] age payload decrypted
+trace:    9.532 ms  +  0.003  [main] warm read done
+trace:    9.539 ms  +  0.007  [main] value written
+trace:    9.563 ms  +  0.024  [main] audit: dir, rotation check, parent name
+trace:    9.609 ms  +  0.046  [main] audit: agent tag, cwd, stamp
+trace:    9.679 ms  +  0.070  [main] access log appended
+trace:    9.681 ms  +  0.002  [main] end
+end 00:06:22, load { 2.99 2.77 2.46 }
+cleanup: helper ended, key file and folder removed
