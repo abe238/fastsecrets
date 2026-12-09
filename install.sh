@@ -230,7 +230,7 @@ else
   # is_version_dir. If libexec/fastsecrets is itself a link, the folders it leads to are
   # treated the same way: it is this prefix's versions folder.
   if [ -n "$old_to$now_to" ]; then
-    say "the old helper folders in $lib are kept: a binary there did not answer 'version' within 10 seconds, so which version is in use is not known"
+    say "the old helper folders in $lib are kept: $prefix/bin/fastsecrets did not answer 'version' within 10 seconds, so which version is in use is not known"
   else
     for d in "$lib"/*; do
       is_version_dir "$d" || continue

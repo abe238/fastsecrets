@@ -121,10 +121,12 @@ checked only when it is done for the release at hand.
       chip key, the real helper in serve mode (killed by the test, then ended by
       `chip-helper off` after `chip-helper status` says it answers), its state folder under
       `/tmp/fsc.*`.
-      After set B and set C, no served test helper and no `/tmp/fsc.*` folder may be left:
-      `pgrep -fl '_fastsecrets-chip serve /tmp/fsc\.'` prints nothing and
-      `find /tmp -maxdepth 1 -name 'fsc.*'` prints nothing (CI's step `no helper or served test folder is left`
-      checks the same).
+      After set B and set C, no served test helper and no `/tmp/fsc.*`, `/tmp/fsu.*` or
+      `/tmp/fst16.*` folder may be left:
+      `pgrep -fl '_fastsecrets-chip serve /tmp/(fsc|fsu|fst16)\.'` prints nothing and
+      `find -H /tmp -maxdepth 1 \( -name 'fsc.*' -o -name 'fsu.*' -o -name 'fst16.*' \)` prints nothing (CI's step `no helper or served test folder is left`
+      checks the same). On a Mac `/tmp` is a link: without `-H`, `find` does not go into it
+      and prints nothing whatever is there.
       Match only that pattern, never any `_fastsecrets-chip serve`, which would also match
       the owner's own helper.
       The release's Mac tarballs hold the chip build of the helper, never the test one
@@ -164,13 +166,14 @@ checked only when it is done for the release at hand.
       `no: no Secure Enclave` on `macos-26-intel`), writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
       With no tap token, push it by hand only when the `tap` job's warning says the owner
       pushes it; for a tag that is not the latest release the warning says not to.
-- [ ] **One plain tag at a time.** Push a plain tag, wait for its `release` job to finish,
-      then push the next. Two plain tags pushed at once can each find no higher release
-      (below) and each be made the latest, and the one made last wins, whichever version
-      it is. The `release` job is in a concurrency group (`release-latest`), so two of them
-      run one after the other, but GitHub's documentation says a group keeps one waiting
-      job and a newer one cancels it: a third tag pushed meanwhile cancels the second
-      tag's waiting `release` job (not run).
+- [ ] **One plain tag at a time.** Push a plain tag, wait for its `tap` job to finish, then
+      push the next. The `release` job is in a concurrency group (`release-latest`, with
+      `queue: max`), so the release jobs of tags pushed together run one after the other
+      and each one's release list holds the releases made before it: the latest mark comes
+      out right in any order (not run). The `tap` jobs are not in that group: an older
+      tag's `tap` job that read "latest" before the newer release existed could write its
+      formula after the newer one's. Without `queue: max`, GitHub's documentation says a
+      group keeps one waiting job and a newer one cancels it.
 - [ ] **A release made by hand in the web UI** becomes the latest release by default:
       for a release on an older line, untick "Set as the latest release".
 - [ ] **A plain tag on an older line** (a 0.5.x tag after 0.6.0 is out). The release job
@@ -178,9 +181,9 @@ checked only when it is done for the release at hand.
       `gh release create` only when none has a higher version than the tag, `--latest=false`
       otherwise, so `releases/latest`, which `install.sh` and `fastsecrets update` read,
       stays on the newer release. A list that fails stops the release job before the
-      release is made. After the release is made, the job reads `releases/latest` back:
-      after `--latest=false` it must not name the tag, after `--latest` it must (read up
-      to 3 times, 5 seconds apart). Otherwise, or when the read fails, the release job
+      release is made. After the release is made, the job reads `releases/latest` back, 3
+      times at most, 5 seconds apart: after `--latest` one read must name the tag; after
+      `--latest=false` all 3 are read, and none may. Otherwise, or when a read fails, the release job
       fails and the `tap` and `crates-io` jobs do not run (recovery below). The `tap` job
       then writes nothing to the tap: with the tap token it ends with a warning and exit
       0, and with none its warning says not to push this formula to the tap. Both only
@@ -249,7 +252,8 @@ checked only when it is done for the release at hand.
       `gh api repos/abe238/fastsecrets/releases/latest --jq .tag_name`. Push the tag's
       `fastsecrets.rb` to the tap only when the tag is that highest release. Publish the
       version to crates.io by hand (`cargo publish --locked` from the tag), the one case
-      of a hand publish.
+      of a hand publish (not run: the crate publishes through trusted publishing, and
+      crates.io may refuse a hand publish).
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
       as a GitHub pre-release and skips the `dry-run` and `preflight` jobs, the Homebrew
@@ -293,3 +297,6 @@ None of these lets a release be made when it should not be.
   on some unusual layouts of the job.
 - CI's test job downloads stock age with no hash check (`.github/workflows/ci.yml`; the
   `chip` job's downloads are checked against SHA-256 values).
+- GitHub warns that the pinned `actions/checkout`, `actions/upload-artifact` and
+  `actions/download-artifact` target Node.js 20 and are forced to run on Node.js 24;
+  bumping the pins is optional.

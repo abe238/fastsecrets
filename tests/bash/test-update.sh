@@ -93,6 +93,21 @@ eq "and not downgraded" "$(cat "$(V "$P")")" "0.7.0"
 printf '0.9.0\n' >"$(V "$P")"
 FAKE_LATEST=0.10.0 rc "0.10.0 is newer than 0.9.0" 3 U "$P" --check
 
+# A new binary killed by something else right after it answers 'version' (exit 137): its
+# answer counts, as before the time limit. Only the time limit's own kill makes it "no answer".
+Q="$T/killed"; mk_copy "$Q"
+cat >"$Q/bin/fastsecrets" <<'X'
+#!/bin/sh
+d="$(cd "$(dirname "$0")/.." && pwd -P)"
+[ "$1" = version ] && { echo "fastsecrets $(cat "$d/libexec/fastsecrets/0.5.0/VERSION")"; kill -9 $$; }
+exit 1
+X
+out="$(U "$Q" 2>&1)"; r=$?
+eq "a binary killed after it answers: exit 0" "$r" "0"
+has "a binary killed after it answers: its answer is read" "$out" "now 0.6.0"
+hasnt "a binary killed after it answers: no time-out" "$out" "not 0.6.0"
+echo "test-update: ran a new binary that is killed after it answers 'version': exit $r"
+
 # Offline: refused, nothing changed.
 printf '0.5.0\n' >"$(V "$P")"
 out="$(FAKE_OFFLINE=1 U "$P" 2>&1)"; r=$?
