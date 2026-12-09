@@ -7,10 +7,11 @@ U18, U19. The binary and the helper are the release build of the integration bra
 helper). Paths are shortened to `<scratch>` and `<worktree>`; the SSH caller's name is cut
 to `sshd-session`.
 
-**Not done: sleep and wake.** The owner locked the screen and replied "done", but no gap
-shows in the reads, so the Mac never slept. Asked again, the owner had to leave. The sleep
-case moves to the release candidate on the owner's machines (W9, section 7). A read after
-a restart before login (it must fail) was not tried either.
+**Sleep and wake: not in this session, done in a later one.** Here the owner locked the
+screen and replied "done", but no gap shows in the reads, so the Mac never slept. Sleep and
+wake ran on 2026-12-09 instead, with the same build: see
+[Sleep and wake, 2026-12-09](#sleep-and-wake-2026-12-09) below. A read after a restart
+before login (it must fail) was not tried in either session.
 
 ## What ran
 
@@ -72,3 +73,41 @@ screen locked, all right:
 So for the locked screen, the rule of 5.9 holds on the M5: with the option on, a read
 gives the same result as with it off, from a shell, a background job and SSH, both with a
 helper started before the lock and with one started during it.
+
+## Sleep and wake, 2026-12-09
+
+Date: 2026-12-09, 06:29 to 06:38 UTC, the owner at the Mac, the same build (`0a451df`).
+`session3.sh` is `session.sh` with its own log and a stop file: it made one throwaway chip
+key (memory-only terms, removed at the end) and read pairs the same way, from a shell every
+5 seconds and from a launchd job and SSH every 30 seconds. Its log is
+`session3-2026-12-09.log`; the power log (`pmset -g log`, cut to the window) is
+`pmset-2026-12-09.txt` and `pmset-2026-12-09-wake.txt`. An earlier try that night made one
+more throwaway key and logged reads, but the Mac did not sleep; its log is not kept here.
+
+What the power log shows (times in the log's own zone, UTC-8):
+
+- 22:30:14: Sleep, "Software Sleep" (the owner put the Mac to sleep).
+- 22:30 to 22:34: dark wakes and sleeps in turn. Seven of the ten sleeps were "Thermal
+  Emergency Sleep"; builds were running on the Mac at the time.
+- 22:34:51: Wake, "UserActivity". The screen stayed locked until the owner logged in at
+  06:37:54 UTC.
+
+The reads, counted from the log (every read is a line with `rc=` and `ok=`):
+
+| Period | Reads | Right | Option off: per-read | Option on: served by the helper |
+|---|---|---|---|---|
+| Before sleep | 16 | 16 | 8 | 7 (the first read started the helper) |
+| Asleep (reads during dark wakes) | 68 | 68 | 34 | 34 |
+| Woken, screen locked | 92 | 92 | 46 | 46 |
+| After login | 10 | 10 | 5 | 5 |
+| All | 186 | 186 | 93 | 92 |
+
+- One helper process served every "on" read from its start to the cleanup: it lived
+  through the sleep, the thermal emergency sleeps and the wake. Every "on" line lists that
+  helper; two also list the per-read helper of an "off" read running at that moment.
+- Every caller (shell, launchd job, SSH) read right in every period it ran in.
+- The script's last line records the cleanup: the helper ended, and the key file, the job
+  and the folder removed.
+
+So sleep and wake keep the rule of 5.9 on the M5: with the option on, a read gives the same
+result as with it off. Still not tried: a read after a restart, before login.
