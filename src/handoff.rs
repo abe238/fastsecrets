@@ -85,6 +85,11 @@ pub fn exec(cmd: &[u8], args: &[OsString]) -> i32 {
         );
         return 1;
     }
+    // The store's format file (plan D9), last before the exec, for the commands that read or
+    // change the store: before the script parses its arguments, takes the lock or pulls.
+    if store_checked(cmd, args) && !crate::store::check(&crate::Config::from_env().secrets_dir) {
+        return 1;
+    }
     let Ok(cpath) = CString::new(path.as_os_str().as_bytes()) else {
         errln!("fastsecrets {name}: bad path {}", path.display());
         return 1;
@@ -118,6 +123,23 @@ pub fn exec(cmd: &[u8], args: &[OsString]) -> i32 {
     let e = std::io::Error::last_os_error();
     errln!("fastsecrets {name}: cannot run {}: {e}", path.display());
     126
+}
+
+/// Whether the hand-off checks the store before running `cmd` (canonical): the commands
+/// that read or change it, and `log seal` and `log verify`. Not when the first argument asks
+/// for help or the version, so help answers with no store. `sync run` checks the store
+/// itself, inside the script; `init`, `update`, `help`, the rest of `log` and of `sync`
+/// are not checked.
+fn store_checked(cmd: &[u8], args: &[OsString]) -> bool {
+    let first = args.first().map(|a| a.as_bytes());
+    if matches!(first, Some(b"-h" | b"--help" | b"-V" | b"--version")) {
+        return false;
+    }
+    match cmd {
+        b"set" | b"rm" | b"list" | b"edit" | b"purge" | b"login" | b"load" | b"verify" | b"export" | b"get" | b"run" => true,
+        b"log" => matches!(first, Some(b"seal" | b"verify")),
+        _ => false,
+    }
 }
 
 /// The environment a helper starts with, as `NAME=value` byte strings. First `BIN_VAR`, the
@@ -210,6 +232,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = embed!(
     "_fastsecrets-apply",
     "_fastsecrets-export-write",
     "_fastsecrets-lib",
+    "_fastsecrets-old-job",
     "fastsecrets-edit",
     "fastsecrets-export",
     "fastsecrets-get",

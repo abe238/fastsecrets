@@ -1290,6 +1290,7 @@ fn chip_read_speed() {
     let probe = Row { n: 0, ..*row(1) };
     for r in ROWS.iter().chain([&probe]) {
         std::fs::create_dir_all(run.store_dir(r.n).join("store")).unwrap();
+        std::fs::write(run.store_dir(r.n).join("format"), "1\n").unwrap(); // plan D9
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(run.state(r.n)).unwrap();
         if on(r) {
             // As `turn_on` does: the marker, never `chip-helper on`.

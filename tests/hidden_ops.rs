@@ -364,7 +364,7 @@ fn pubkey_matches_the_key_files_comment() {
 #[test]
 fn hidden_names_never_reach_the_hand_off() {
     let s = Sandbox::new("hop-hand");
-    for name in ["_encrypt", "_decrypt", "_inspect", "_pubkey", "_recipients", "_add_recovery"] {
+    for name in ["_encrypt", "_decrypt", "_inspect", "_pubkey", "_recipients", "_add_recovery", "_store"] {
         let o = s.cmd().args([name, "x", "y", "z"]).output().unwrap();
         let err = String::from_utf8_lossy(&o.stderr);
         assert_eq!(code(&o), 2, "{name}: {err}");
@@ -383,6 +383,53 @@ fn hidden_names_never_reach_the_hand_off() {
     for name in ["_encrypt", "_check", "_recipients", "_add_recovery"] {
         assert!(!help.contains(name), "{name}");
     }
+}
+
+/// `_store` (plan D9): the store's format check for the bash helpers. One case per code:
+/// 0 fine, 3 no store yet (nothing printed), 4 no format file, 5 a format this version does
+/// not read or a store path that is not a folder (one line each), 2 usage. It never prints
+/// the 0.x notice: the sandbox's HOME holds a 0.x store folder (the T9 trap) throughout.
+#[test]
+fn store_answers_one_code_per_state() {
+    let s = Sandbox::new("hop-store");
+    assert!(s.home().join(".config/fastsecrets").is_dir(), "the 0.x folder the notice would name");
+    let at = |dir: &Path| {
+        let o = s.cmd().arg("_store").env("FASTSECRETS_DIR", dir).output().unwrap();
+        assert!(o.stdout.is_empty(), "{}", String::from_utf8_lossy(&o.stdout));
+        (code(&o), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    // 0: the sandbox's store.
+    assert_eq!(at(&s.home().join(".fastsecrets/store")), (0, String::new()));
+    // 3: nothing there, or an empty folder.
+    let missing = s.root.join("missing");
+    assert_eq!(at(&missing), (3, String::new()));
+    std::fs::create_dir(&missing).unwrap();
+    assert_eq!(at(&missing), (3, String::new()));
+    // 4: a folder with something in it (.git alone counts) and no format.
+    std::fs::create_dir(missing.join(".git")).unwrap();
+    let want = format!(
+        "fastsecrets: {} has no format file, so fastsecrets 1.0 does not read it (a new store: run fastsecrets init; a cloned store: restore format with git)\n",
+        missing.display()
+    );
+    assert_eq!(at(&missing), (4, want));
+    // 5: a format of another version, or a store path that is a file.
+    std::fs::write(missing.join("format"), "2\n").unwrap();
+    let want = format!(
+        "fastsecrets: {}/format is not one this version reads (a newer fastsecrets made it, or it is damaged)\n",
+        missing.display()
+    );
+    assert_eq!(at(&missing), (5, want));
+    let file = s.root.join("a-file");
+    std::fs::write(&file, "x").unwrap();
+    assert_eq!(at(&file), (5, format!("fastsecrets: {} is not a folder\n", file.display())));
+    // 2: any argument.
+    let o = s.cmd().args(["_store", "x"]).output().unwrap();
+    assert_eq!(code(&o), 2);
+    assert!(String::from_utf8_lossy(&o.stderr).starts_with("usage: fastsecrets _store"));
+    // Not in the help text.
+    let o = s.cmd().arg("--help").output().unwrap();
+    assert!(!String::from_utf8_lossy(&o.stdout).contains("_store"));
+    assert_eq!(s.traps_now(), s.traps_at_start(), "plan T9");
 }
 
 /// `bin` in age's ASCII armor, as `age -a` writes it.

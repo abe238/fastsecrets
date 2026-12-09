@@ -90,6 +90,7 @@ mkdir "$T/realstore"; ln -s "$T/realstore" "$T/linkstore"
 rc "init with the store folder a link to a folder" 0 \
    env FASTSECRETS_DIR="$T/linkstore" FASTSECRETS_KEY="$T/initkey.txt" FASTSECRETS_STATE_DIR="$T/initstate" "$FS" init --file
 yes "the store was made in the linked folder" test -d "$T/realstore/.git"
+eq "with its format file, committed (plan D9)" "$(git -C "$T/realstore" show HEAD:format)" "1"
 
 # ---- bash run fails closed when one of our variables cannot be removed ----
 # A name no shell can unset. The native run strips it; the bash run (logins) stops.

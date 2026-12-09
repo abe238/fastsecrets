@@ -1,10 +1,10 @@
 //! The hidden operations: the ones the bash helpers use (plan 5.4 and W5), `_encrypt`,
-//! `_decrypt`, `_check`, `_recipients`, `_add_recovery`, `_inspect`, `_pubkey`, and `_chip`
-//! (can this Mac hold a chip key, D19) for the release smoke step and CI. Native, answered
-//! before the hand-off, which runs only the names in `handoff::COMMANDS` (none starts with
-//! `_`), so a hidden name never reaches a script. Arguments are paths only: no secret is
-//! ever passed as an argument. None of them writes the access log or `fast.log`. Not
-//! listed in any help text.
+//! `_decrypt`, `_check`, `_recipients`, `_add_recovery`, `_inspect`, `_pubkey`, `_store` (the
+//! store's format check, D9), and `_chip` (can this Mac hold a chip key, D19) for the release
+//! smoke step and CI. Native, answered before the hand-off, which runs only the names in
+//! `handoff::COMMANDS` (none starts with `_`), so a hidden name never reaches a script.
+//! Arguments are paths only: no secret is ever passed as an argument. None of them writes
+//! the access log or `fast.log`. Not listed in any help text.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -37,6 +37,7 @@ pub fn main(cmd: &[u8], args: &[OsString]) -> Option<i32> {
         b"_inspect" => inspect,
         b"_pubkey" => pubkey,
         b"_chip" => chip,
+        b"_store" => store_state,
         _ => return None,
     };
     harden_process();
@@ -51,6 +52,30 @@ fn fail(op: &str, msg: &str) -> i32 {
 fn usage(line: &str) -> i32 {
     errln!("usage: fastsecrets {line}");
     2
+}
+
+/// `_store`: the store's format check (plan D9) for the bash helpers, from the one function
+/// that decides it (`store::format`). Exit 0 fine; 3 no store yet, with nothing printed;
+/// 4 no format file and 5 a format this version does not read (or a store path that is not
+/// a folder), each with its line; 2 usage. Never the 0.x notice.
+fn store_state(args: &[OsString]) -> i32 {
+    use crate::store::{format, format_line, Format};
+    if !args.is_empty() {
+        return usage("_store");
+    }
+    let dir = Config::from_env().secrets_dir;
+    let state = format(&dir);
+    if state != Format::NoStore {
+        if let Some(line) = format_line(&dir, &state) {
+            errln!("{line}");
+        }
+    }
+    match state {
+        Format::Fine => 0,
+        Format::NoStore => 3,
+        Format::NoFormat => 4,
+        Format::Unreadable | Format::NotAFolder => 5,
+    }
 }
 
 /// The key file at `path`, as the reader reads it (same limit, same rules). Also `key`'s

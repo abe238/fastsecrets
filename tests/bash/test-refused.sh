@@ -130,6 +130,12 @@ for damage in list recovery; do
   eq "$damage: edit stops" "$r" "1"
   has "$damage: edit says why" "$out" "fastsecrets edit: $FASTSECRETS_DIR/$want_edit"
   out="$(S verify 2>/dev/null)"; r=$?
+  # On Linux verify asks `crontab -l` whether the hourly job is installed: a read, which
+  # the stub logs by name. That one line is allowed; nothing else may change.
+  if [ "$(uname -s)" = Linux ]; then
+    eq "$damage: verify asks crontab once" "$(tail -n 1 "$T/stubs.log" 2>/dev/null)" "crontab"
+    sed -i '$d' "$T/stubs.log"
+  fi
   eq "$damage: verify finds a problem" "$r" "1"
   has "$damage: verify names the list" "$out" "problem: recipients/srv.txt does not read: $FASTSECRETS_DIR/$want"
   has "$damage: and goes on" "$out" "fastsecrets verify: "
@@ -148,4 +154,62 @@ for damage in list recovery; do
 done
 mv "$T/mac.txt.away" "$FASTSECRETS_DIR/recipients/mac.txt"
 yes "the lists read again: load" S load
+
+# ---- a format file that comes with a pull (plan D9) ---------------------------------
+# Another machine pushes a format this version does not read. load, and edit at either of
+# its pulls (before it reads anything, and after its commit, before its push), stop on it:
+# exit 1 and the binary's line, nothing on standard output, the ciphertext and the state
+# folder as they were, nothing pushed. A repair pushed the same way is read again.
+git clone -q "$T/origin.git" "$T/fmt" 2>/dev/null || fail "setup: a second checkout"
+cat >"$T/fmt-push" <<EOF
+#!/bin/sh
+# fmt-push BYTE: the second checkout pushes a format file holding BYTE and a newline.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
+cd "$T/fmt" && git pull -q --rebase && printf '%s\n' "\$1" >format \
+  && git commit -qm "format \$1" -- format && git push -q
+EOF
+chmod +x "$T/fmt-push"
+want="fastsecrets: $FASTSECRETS_DIR/format is not one this version reads (a newer fastsecrets made it, or it is damaged)"
+here() { cksum "$FASTSECRETS_DIR"/store/*.age; (cd "$FASTSECRETS_STATE_DIR" 2>/dev/null && find . -type f -print | LC_ALL=C sort | xargs cksum); }
+base="$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)"
+"$T/fmt-push" 2 >/dev/null 2>&1 || fail "setup: push format 2"
+origin="$(git -C "$T/origin.git" rev-parse main)"
+eq "setup: the format commit follows this checkout's" "$(git -C "$T/origin.git" rev-parse main~1)" "$base"
+for c in load "edit --reencrypt all" "set FMT_NEW --scope all"; do
+  # This checkout as it was before the push, so each command pulls the format in.
+  git -C "$FASTSECRETS_DIR" reset -q --hard "$base"
+  before="$(here)"
+  # shellcheck disable=SC2086
+  out="$(printf 'v' | S $c 2>&1 >"$T/out")"; r=$?
+  eq "a pulled format 2 stops $c: exit" "$r" "1"
+  has "$c: with the binary's line" "$out" "$want"
+  eq "$c: nothing on standard output" "$(wc -c <"$T/out" | tr -d ' ')" "0"
+  eq "$c: the ciphertext and the state folder as they were" "$(here)" "$before"
+  eq "$c: the pull is done, nothing more" "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" "$origin"
+  eq "$c: nothing pushed" "$(git -C "$T/origin.git" rev-parse main)" "$origin"
+done
+"$T/fmt-push" 1 >/dev/null 2>&1 || fail "setup: push format 1"
+yes "a repaired format is read again: load" S load
+# The second pull of edit: the format arrives while the edit runs (a commit hook pushes it
+# from the other checkout), after this machine's commit and before its push.
+printf '#!/bin/sh\n"%s" 2 >/dev/null 2>&1\nexit 0\n' "$T/fmt-push" >"$FASTSECRETS_DIR/.git/hooks/pre-commit"
+chmod +x "$FASTSECRETS_DIR/.git/hooks/pre-commit"
+# The state folder is left out here: the edit has logged its access by then. A name of its
+# own, so that this set has a change to commit whatever the cases above did.
+before="$(cksum "$FASTSECRETS_DIR"/store/*.age)"
+out="$(printf 'w' | S set FMT_LATE --scope all 2>&1 >"$T/out")"; r=$?
+rm -f "$FASTSECRETS_DIR/.git/hooks/pre-commit"
+origin="$(git -C "$T/origin.git" rev-parse main)"
+eq "a format 2 at the second pull stops set: exit" "$r" "1"
+has "with the binary's line" "$out" "$want"
+has "and the change undone" "$out" "the change was undone on this machine"
+# Running it again would stop the same way: the last line says what to do instead.
+eq "its last line says to update first" "$(printf '%s\n' "$out" | tail -n 1)" \
+  "fastsecrets edit: the change was undone on this machine; nothing changed anywhere. The store now needs a newer fastsecrets: update it, then make the edit again."
+eq "the format came from the other checkout" "$(git -C "$T/origin.git" log -1 --format=%s main)" "format 2"
+eq "this machine's commit was not pushed" "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" "$origin"
+eq "the ciphertext as it was" "$(cksum "$FASTSECRETS_DIR"/store/*.age)" "$before"
+"$T/fmt-push" 1 >/dev/null 2>&1 || fail "setup: push format 1 again"
+yes "read again after the repair: load" S load
+no "and the stopped set is in no store file" S get FMT_LATE
 finish

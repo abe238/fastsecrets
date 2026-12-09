@@ -44,6 +44,7 @@ fx_keygen pq "$OUT/key.txt" && fx_keygen pq "$WORK/other.txt" || { echo "fixture
 ours="$(fx_recipient "$OUT/key.txt")" && other="$(fx_recipient "$WORK/other.txt")" || exit 1
 fx_main_store "$OUT/secrets" "$ours" "$other" || { echo "fixture: store build failed" >&2; exit 1; }
 mkdir -p "$OUT/secrets-none/store"
+printf '1\n' >"$OUT/secrets-none/format"  # the store's format file (plan D9)
 cp "$OUT/secrets/store/other.env.age" "$OUT/secrets-none/store/"
 cp "$HERE/bench.sh" "$OUT/bench.sh"
 

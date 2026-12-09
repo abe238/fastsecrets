@@ -140,6 +140,8 @@ impl ChipBox {
         let root = std::env::temp_dir().join(format!("fastsecrets-chip.{tag}.{}", fastsecrets::util::hex(&rnd)));
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::create_dir_all(root.join("home/.fastsecrets/store/store")).unwrap();
+        // The store's format file, as init writes it (plan D9).
+        std::fs::write(root.join("home/.fastsecrets/store/format"), "1\n").unwrap();
         std::fs::create_dir_all(root.join("libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"))).unwrap();
         let root = std::fs::canonicalize(&root).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_fastsecrets"), root.join("bin/fastsecrets")).unwrap();

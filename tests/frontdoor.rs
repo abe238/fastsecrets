@@ -18,6 +18,10 @@ impl Prefix {
         fastsecrets::util::random_bytes(&mut rnd);
         let root = std::env::temp_dir().join(format!("fastsecrets-fd.{tag}.{}", fastsecrets::util::hex(&rnd)));
         std::fs::create_dir_all(root.join("bin")).unwrap();
+        // A minimal store at the default folder that the check passes (plan D9): the folder
+        // and its format file.
+        std::fs::create_dir_all(root.join("home/.fastsecrets/store")).unwrap();
+        std::fs::write(root.join("home/.fastsecrets/store/format"), "1\n").unwrap();
         let root = std::fs::canonicalize(&root).unwrap();
         std::fs::copy(env!("CARGO_BIN_EXE_fastsecrets"), root.join("bin/fastsecrets")).unwrap();
         Prefix { root }
@@ -437,7 +441,8 @@ fn init_then_set_then_get_on_a_fresh_home() {
     let p = Prefix::new("init");
     assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
     let home = p.root.join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    // A fresh HOME: without the store `Prefix` makes.
+    std::fs::remove_dir_all(home.join(".fastsecrets")).unwrap();
     // Plan T9: a made-up 0.x store, key and state at the old default folders and at the
     // folders every old name points to. The whole flow below, Rust and bash, must leave
     // them exactly as they are.
@@ -497,6 +502,9 @@ fn init_then_set_then_get_on_a_fresh_home() {
     let key = std::fs::read_to_string(home.join(".fastsecrets/key.txt")).unwrap();
     assert!(key.contains("AGE-SECRET-KEY-"), "a software key");
     assert_eq!(std::fs::metadata(home.join(".fastsecrets/key.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+    // The format file (plan D9): exactly "1\n", committed by the first commit with the rest.
+    assert_eq!(std::fs::read(store.join("format")).unwrap(), b"1\n");
+    assert_committed(&store, &gitconfig, &["fastsecrets init: all scope"]);
 
     let o = fs(&["set", "DEMO_TOKEN"], Some("dummy-value-for-tests"));
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
@@ -748,5 +756,548 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     assert_eq!(s(&o.stdout).trim(), pubkey);
     let head = Command::new("git").arg("-C").arg(&store).args(["log", "--format=%s"]).env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
     assert_eq!(s(&head.stdout).trim(), "fastsecrets init: all scope");
+    assert_committed(&store, &withid, &["fastsecrets init: all scope"]);
     no_decoy_started(&decoys);
+}
+
+/// The store at `dir` as a finished init leaves it (plan D9): the commits are `subjects`
+/// (newest first), HEAD holds exactly .gitignore, format ("1\n") and recipients/all.txt,
+/// nothing is left uncommitted, and the binary's check reads the store (`_store` 0).
+fn assert_committed(dir: &Path, gitconfig: &Path, subjects: &[&str]) {
+    let git = |args: &[&str]| {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?} in {}: {}", dir.display(), s(&o.stderr));
+        s(&o.stdout)
+    };
+    let d = dir.display();
+    assert_eq!(git(&["log", "--format=%s"]), subjects.iter().map(|l| format!("{l}\n")).collect::<String>(), "{d}");
+    assert_eq!(git(&["show", "HEAD:format"]), "1\n", "{d}");
+    assert_eq!(git(&["ls-tree", "-r", "--name-only", "HEAD"]), ".gitignore\nformat\nrecipients/all.txt\n", "{d}");
+    assert_eq!(git(&["status", "--porcelain", "--untracked-files=all"]), "", "{d}");
+    let o = Command::new(env!("CARGO_BIN_EXE_fastsecrets")).arg("_store").env_clear().env("FASTSECRETS_DIR", dir).output().unwrap();
+    assert_eq!((o.status.code(), s(&o.stderr)), (Some(0), String::new()), "{d}");
+}
+
+/// What `init_finishes_what_a_stopped_init_left` and the tests after it share: a prefix with
+/// the helper scripts installed, a git identity, decoys for stock age, a key made once, and
+/// `init --file` run with any store folder, key and git.
+struct InitBox {
+    p: Prefix,
+    gitconfig: PathBuf,
+    decoys: PathBuf,
+    key: PathBuf,
+    pubkey: String,
+}
+
+impl InitBox {
+    fn new(tag: &str) -> InitBox {
+        let p = Prefix::new(tag);
+        assert_eq!(p.run(&["setup-libexec"]).status.code(), Some(0));
+        let gitconfig = p.root.join("gitconfig");
+        std::fs::write(&gitconfig, "[user]\n\tname = t\n\temail = t@example.invalid\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n")
+            .unwrap();
+        let decoys = decoys(&p.root);
+        let key = p.root.join("key.txt");
+        let o = p.cmd(&p.bin()).args(["key", "new", "--file"]).env("FASTSECRETS_KEY", &key).stdin(Stdio::null()).output().unwrap();
+        assert!(o.status.success(), "{}", s(&o.stderr));
+        let pubkey = s(&o.stdout).trim().to_string();
+        InitBox { p, gitconfig, decoys, key, pubkey }
+    }
+
+    /// `fastsecrets init --file` on `dir` with the key at `key`; `git_front` goes before
+    /// /usr/bin on PATH (a git that fails on purpose).
+    fn init(&self, dir: &Path, key: &Path, git_front: Option<&Path>) -> Output {
+        let front = git_front.map(|d| format!("{}:", d.display())).unwrap_or_default();
+        let mut c = self.p.cmd(&self.p.bin());
+        c.args(["init", "--file"])
+            .env("PATH", format!("{}:{front}/usr/bin:/bin", self.decoys.display()))
+            .env("FASTSECRETS_DIR", dir)
+            .env("FASTSECRETS_KEY", key)
+            .env("FASTSECRETS_BACKEND", "age")
+            .env("GIT_CONFIG_GLOBAL", &self.gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null());
+        retry_busy(|| c.output())
+    }
+
+    /// git, run by the test on `dir`.
+    fn git(&self, dir: &Path, args: &[&str]) {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", &self.gitconfig)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", s(&o.stderr));
+    }
+
+    /// A folder holding a git that fails when its arguments include `word`, and otherwise
+    /// runs the real one.
+    fn failing_git(&self, word: &str) -> PathBuf {
+        let d = self.p.root.join(format!("git-fails-at-{word}"));
+        std::fs::create_dir_all(&d).unwrap();
+        let real = ["/usr/bin/git", "/bin/git"].iter().map(PathBuf::from).find(|p| p.is_file()).expect("git");
+        let f = d.join("git");
+        std::fs::write(
+            &f,
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = {word} ] && {{ echo 'git: stopped by the test' >&2; exit 1; }}; done\nexec '{}' \"$@\"\n",
+                real.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        d
+    }
+}
+
+/// W6 section 2: init writes the store folder, its format file, the key, the recipients
+/// file, .gitignore, the repository and the first commit, in that order. A run stopped after
+/// any of those (each built here by hand, or by a git that fails) is finished by the next
+/// run, with format committed. A store init made before format existed (committed, without
+/// it) gets format in a commit of its own. Finished, init again changes nothing.
+#[test]
+fn init_finishes_what_a_stopped_init_left() {
+    let b = InitBox::new("partial");
+    let rcpt = format!("# this machine\n{}\n", b.pubkey);
+    let at = |name: &str| {
+        let d = b.p.root.join("cases").join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    };
+    let first = "fastsecrets init: all scope";
+
+    // Stopped at the key: the folder and format are there, nothing else.
+    let d = at("key-failed");
+    let nokey = b.p.root.join("a-file/key.txt");
+    std::fs::write(b.p.root.join("a-file"), "x").unwrap();
+    let o = b.init(&d, &nokey, None);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    let err = s(&o.stderr);
+    assert!(
+        err.contains(&format!(
+            "could not create this machine's key; so far only the store folder and its format file exist: run fastsecrets init again to finish, or remove {} to start over",
+            d.display()
+        )),
+        "{err}"
+    );
+    assert!(!err.contains("nothing changed"), "{err}");
+    let mut names: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["format"]);
+    assert_eq!(std::fs::read(d.join("format")).unwrap(), b"1\n");
+    let newkey = b.p.root.join("new-key.txt");
+    let o = b.init(&d, &newkey, None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("created a file key"), "{}", s(&o.stderr));
+    assert_committed(&d, &b.gitconfig, &[first]);
+
+    // A key that does not read: the same, from the other key line.
+    let d = at("key-unreadable");
+    let badkey = b.p.root.join("bad-key.txt");
+    std::fs::write(&badkey, "not a key\n").unwrap();
+    let o = b.init(&d, &badkey, None);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    assert!(
+        s(&o.stderr).contains(&format!(
+            "so far only the store folder and its format file exist: run fastsecrets init again once the key is fixed, or remove {} to start over",
+            d.display()
+        )),
+        "{}",
+        s(&o.stderr)
+    );
+    let o = b.init(&d, &b.key, None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_committed(&d, &b.gitconfig, &[first]);
+
+    // Built by hand: each step's files, in init's order.
+    let steps: [(&str, &dyn Fn(&Path)); 5] = [
+        ("the folder", &|_: &Path| {}),
+        ("and format", &|d: &Path| std::fs::write(d.join("format"), "1\n").unwrap()),
+        ("and the recipients file", &|d: &Path| {
+            std::fs::create_dir_all(d.join("recipients")).unwrap();
+            std::fs::create_dir_all(d.join("store")).unwrap();
+            std::fs::write(d.join("recipients/all.txt"), &rcpt).unwrap();
+        }),
+        ("and .gitignore", &|d: &Path| std::fs::write(d.join(".gitignore"), "key.txt\n.edit.lock\n").unwrap()),
+        ("and the repository, with no commit", &|d: &Path| b.git(d, &["init", "-q"])),
+    ];
+    for n in 0..steps.len() {
+        let d = at(&format!("by-hand-{n}"));
+        for (_, make) in &steps[..=n] {
+            make(&d);
+        }
+        let o = b.init(&d, &b.key, None);
+        assert_eq!(o.status.code(), Some(0), "{}: {}", steps[n].0, s(&o.stderr));
+        assert_eq!(s(&o.stdout).trim(), b.pubkey, "{}", steps[n].0);
+        assert_committed(&d, &b.gitconfig, &[first]);
+    }
+
+    // Stopped by git: at `git init`, and at the first commit.
+    for word in ["init", "commit"] {
+        let d = at(&format!("git-fails-at-{word}"));
+        let o = b.init(&d, &b.key, Some(&b.failing_git(word)));
+        assert_eq!(o.status.code(), Some(1), "{word}: {}", s(&o.stderr));
+        assert_eq!(std::fs::read(d.join("format")).unwrap(), b"1\n", "{word}");
+        let o = b.init(&d, &b.key, None);
+        assert_eq!(o.status.code(), Some(0), "{word}: {}", s(&o.stderr));
+        assert_committed(&d, &b.gitconfig, &[first]);
+    }
+
+    // A store init made before format existed: committed, no format. Then the same store
+    // with format written but its commit not made (the next run stopped there).
+    for written in [false, true] {
+        let d = at(&format!("before-format-{written}"));
+        steps[2].1(&d);
+        steps[3].1(&d);
+        b.git(&d, &["init", "-q"]);
+        b.git(&d, &["add", ".gitignore", "recipients/all.txt"]);
+        b.git(&d, &["commit", "-q", "-m", first]);
+        if written {
+            std::fs::write(d.join("format"), "1\n").unwrap();
+        }
+        let o = b.init(&d, &b.key, None);
+        assert_eq!(o.status.code(), Some(0), "written {written}: {}", s(&o.stderr));
+        assert!(s(&o.stderr).contains("committed its format file"), "{}", s(&o.stderr));
+        assert_committed(&d, &b.gitconfig, &["fastsecrets init: format file", first]);
+        // Finished: init again changes nothing.
+        let o = b.init(&d, &b.key, None);
+        assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+        assert!(s(&o.stderr).contains("already set up") && s(&o.stderr).contains("nothing changed"), "{}", s(&o.stderr));
+        assert_committed(&d, &b.gitconfig, &["fastsecrets init: format file", first]);
+    }
+    no_decoy_started(&b.decoys);
+}
+
+/// W6 section 2: a format file this version does not read is never written over. init stops
+/// with the binary's line and leaves the folder byte for byte: a format of another version,
+/// beside a repository or alone, and a format that is a link (never followed).
+#[test]
+fn init_never_writes_over_a_format_it_does_not_read() {
+    let b = InitBox::new("newer");
+    let target = b.p.root.join("link-target");
+    for case in ["alone", "with a repository", "a link"] {
+        let d = b.p.root.join("cases").join(case.replace(' ', "-"));
+        std::fs::create_dir_all(&d).unwrap();
+        match case {
+            "alone" => std::fs::write(d.join("format"), "2\n").unwrap(),
+            "with a repository" => {
+                std::fs::write(d.join("format"), "2\n").unwrap();
+                b.git(&d, &["init", "-q"]);
+            }
+            _ => std::os::unix::fs::symlink(&target, d.join("format")).unwrap(),
+        }
+        let before = listing(&d);
+        let newkey = b.p.root.join(format!("key-{}.txt", case.replace(' ', "-")));
+        let o = b.init(&d, &newkey, None);
+        assert_eq!(o.status.code(), Some(1), "{case}: {}", s(&o.stderr));
+        assert_eq!(
+            s(&o.stderr),
+            format!("fastsecrets: {}/format is not one this version reads (a newer fastsecrets made it, or it is damaged)\n", d.display()),
+            "{case}"
+        );
+        assert!(o.stdout.is_empty(), "{case}");
+        assert_eq!(listing(&d), before, "{case}");
+        if case != "a link" {
+            assert_eq!(std::fs::read(d.join("format")).unwrap(), b"2\n", "{case}");
+        }
+        assert!(!newkey.exists(), "{case}: a key was made");
+    }
+    assert!(!target.exists(), "init wrote through the link");
+    no_decoy_started(&b.decoys);
+}
+
+/// W6 section 2: a clone of an empty remote (a folder with only .git) is a store init
+/// finishes; a store init made, cloned with `git clone`, passes the check.
+#[test]
+fn init_takes_an_empty_clone_and_its_store_clones_readable() {
+    let b = InitBox::new("clone");
+    let origin = b.p.root.join("origin.git");
+    let o = Command::new("git").args(["init", "-q", "--bare"]).arg(&origin).env("GIT_CONFIG_GLOBAL", &b.gitconfig).output().unwrap();
+    assert!(o.status.success());
+    let store = b.p.root.join("store");
+    let o = Command::new("git")
+        .arg("clone")
+        .arg("-q")
+        .arg(&origin)
+        .arg(&store)
+        .env("GIT_CONFIG_GLOBAL", &b.gitconfig)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", s(&o.stderr));
+    let names: Vec<String> = std::fs::read_dir(&store).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, [".git"]);
+    let o = b.init(&store, &b.key, None);
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_committed(&store, &b.gitconfig, &["fastsecrets init: all scope"]);
+    b.git(&store, &["push", "-q", "origin", "HEAD:main"]);
+    let copy = b.p.root.join("copy");
+    let o = Command::new("git")
+        .arg("clone")
+        .arg("-q")
+        .arg("--branch=main")
+        .arg(&origin)
+        .arg(&copy)
+        .env("GIT_CONFIG_GLOBAL", &b.gitconfig)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", s(&o.stderr));
+    assert_eq!(std::fs::read(copy.join("format")).unwrap(), b"1\n");
+    let o = Command::new(env!("CARGO_BIN_EXE_fastsecrets")).arg("_store").env_clear().env("FASTSECRETS_DIR", &copy).output().unwrap();
+    assert_eq!((o.status.code(), s(&o.stderr)), (Some(0), String::new()));
+    no_decoy_started(&b.decoys);
+}
+
+// ---- the store check (plan D9) ----------------------------------------------------------
+
+/// Every path below `dir` with its mode, size and modification time, sorted: a listing to
+/// compare before and after.
+fn listing(dir: &Path) -> Vec<String> {
+    let mut v = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            let m = std::fs::symlink_metadata(&p).unwrap();
+            v.push(format!("{} {:o} {} {:?}", p.display(), m.permissions().mode(), m.len(), m.modified().ok()));
+            if m.is_dir() {
+                todo.push(p);
+            }
+        }
+    }
+    v.sort();
+    v
+}
+
+/// A stub for every handed-off command that adds its name to `marker`.
+fn marking_stubs(p: &Prefix, marker: &Path) {
+    for c in fastsecrets::handoff::COMMANDS {
+        p.stub(c, &format!("printf '{c} ' >>'{}'", marker.display()));
+    }
+}
+
+/// The checked commands (plan D9) with the arguments each is run with, and whether the
+/// binary answers it itself. Usage errors and agent refusals of the handed-off ones come
+/// after the check; those of the native `get`, `run` and `recovery` stay before it.
+const CHECKED: &[(&[&str], bool)] = &[
+    (&["set", "NAME"], false),
+    (&["set"], false),
+    (&["rm", "NAME", "--yes"], false),
+    (&["delete", "NAME", "--yes"], false),
+    (&["remove", "NAME", "--yes"], false),
+    (&["list"], false),
+    (&["list", "--bogus"], false),
+    (&["edit"], false),
+    (&["edit", "--reencrypt", "all"], false),
+    (&["purge"], false),
+    (&["login", "list"], false),
+    (&["login", "rm", "example.com", "--yes"], false),
+    (&["load"], false),
+    (&["verify"], false),
+    (&["export", "x.csv"], false),
+    (&["log", "seal"], false),
+    (&["log", "verify"], false),
+    (&["get", "NAME", "--copy"], false),
+    (&["run", "P=login:example.com", "--", "true"], false),
+    (&["get", "NAME"], true),
+    (&["get", "A", "B"], true),
+    (&["run", "NAME", "--", "true"], true),
+    (&["recovery", "init"], true),
+    (&["recovery", "test", "x"], true),
+];
+
+/// Plan D9, through the real binary: every checked command, native and handed off, with and
+/// without an agent's marker, against each state a store can be in that this version does
+/// not read. Each stops with exit 1 and the state's one line, nothing on standard output, no
+/// script started, and HOME as it was. The control: on a fine store each goes on.
+#[test]
+fn every_checked_command_stops_on_a_store_this_version_does_not_read() {
+    let p = Prefix::new("matrix");
+    let marker = p.root.join("ran");
+    marking_stubs(&p, &marker);
+    let cases = p.root.join("cases");
+    std::fs::create_dir_all(cases.join("empty")).unwrap();
+    std::fs::create_dir_all(cases.join("no-format/.git")).unwrap();
+    std::fs::create_dir_all(cases.join("other-format")).unwrap();
+    std::fs::write(cases.join("other-format/format"), "2\n").unwrap();
+    std::fs::write(cases.join("a-file"), "x").unwrap();
+    std::fs::create_dir_all(cases.join("fine")).unwrap();
+    std::fs::write(cases.join("fine/format"), "1\n").unwrap();
+    let line = |case: &str| {
+        let d = cases.join(case).display().to_string();
+        match case {
+            "missing" | "empty" => format!("fastsecrets: no store at {d}; run: fastsecrets init\n"),
+            "no-format" => format!(
+                "fastsecrets: {d} has no format file, so fastsecrets 1.0 does not read it (a new store: run fastsecrets init; a cloned store: restore format with git)\n"
+            ),
+            "other-format" => format!("fastsecrets: {d}/format is not one this version reads (a newer fastsecrets made it, or it is damaged)\n"),
+            _ => format!("fastsecrets: {d} is not a folder\n"),
+        }
+    };
+    let run = |args: &[&str], case: &str, agent: bool| {
+        let mut c = p.cmd(&p.bin());
+        c.args(args).env("FASTSECRETS_DIR", cases.join(case)).stdin(Stdio::null());
+        if agent {
+            c.env("FASTSECRETS_AGENT", "1");
+        }
+        retry_busy(|| c.output())
+    };
+    let home = p.root.join("home");
+    let before = listing(&home);
+    for case in ["missing", "empty", "no-format", "other-format", "a-file"] {
+        for agent in [false, true] {
+            for (args, _) in CHECKED {
+                let o = run(args, case, agent);
+                let label = format!("{case}, agent {agent}, {args:?}");
+                assert_eq!(o.status.code(), Some(1), "{label}: {}", s(&o.stderr));
+                assert_eq!(s(&o.stderr), line(case), "{label}");
+                assert!(o.stdout.is_empty(), "{label}: {}", s(&o.stdout));
+                assert!(!marker.exists(), "{label}: a script ran: {}", std::fs::read_to_string(&marker).unwrap_or_default());
+                assert_eq!(listing(&home), before, "{label}: HOME changed");
+            }
+        }
+    }
+    // The control: a fine store. Each handed-off command runs its script; each native one
+    // goes on to the key or the terminal.
+    for (args, native) in CHECKED {
+        let o = run(args, "fine", false);
+        let err = s(&o.stderr);
+        assert!(!err.contains("no store at") && !err.contains("format"), "{args:?}: {err}");
+        assert_eq!(marker.exists(), !native, "{args:?}: {err}");
+        let _ = std::fs::remove_file(&marker);
+    }
+}
+
+/// Plan D9: what is not checked answers as before on a machine with no store. Help and the
+/// version of every checked command; init, sync, update, help and the rest of log; the
+/// native key, chip-helper and version, the usage errors of the native commands, and the
+/// hidden operations.
+#[test]
+fn help_and_the_unchecked_commands_need_no_store() {
+    let p = Prefix::new("unchecked");
+    let marker = p.root.join("ran");
+    marking_stubs(&p, &marker);
+    let missing = p.root.join("missing");
+    let run = |args: &[&str]| {
+        let mut c = p.cmd(&p.bin());
+        c.args(args).env("FASTSECRETS_DIR", &missing).stdin(Stdio::null());
+        retry_busy(|| c.output())
+    };
+    let mut handed: Vec<Vec<&str>> = Vec::new();
+    for w in ["set", "rm", "delete", "remove", "list", "edit", "purge", "login", "load", "verify", "export", "log"] {
+        for h in ["-h", "--help", "-V", "--version"] {
+            handed.push(vec![w, h]);
+        }
+    }
+    handed.extend([
+        vec!["get", "--help", "--copy"],
+        vec!["init"],
+        vec!["init", "--file"],
+        vec!["sync", "status"],
+        vec!["sync", "install"],
+        vec!["sync", "remove"],
+        vec!["sync", "run"],
+        vec!["update"],
+        vec!["help", "set"],
+        vec!["log"],
+        vec!["log", "NAME"],
+        vec!["log", "-n", "3"],
+    ]);
+    for args in &handed {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", s(&o.stderr));
+        let want = fastsecrets::handoff::canonical(args[0].as_bytes());
+        assert_eq!(std::fs::read(&marker).unwrap(), [want, b" "].concat(), "{args:?}");
+        std::fs::remove_file(&marker).unwrap();
+    }
+    for (args, code) in [
+        (&["version"][..], 0),
+        (&["-V"], 0),
+        (&["get", "--help"], 0),
+        (&["run", "--help"], 0),
+        (&["help", "get"], 0),
+        (&["help", "run"], 0),
+        (&["get", "1BAD"], 2),
+        (&["run", "NAME"], 2),
+        (&["recovery"], 2),
+        (&["recovery", "--help"], 0),
+        (&["recovery", "init", "--bogus"], 2),
+        (&["recovery", "test", "x", "y"], 2),
+        (&["chip-helper", "--help"], 0),
+        (&["key"], 1),
+        (&["key", "--help"], 0),
+        (&["_pubkey", "x", "y"], 2),
+        (&["_store"], 3),
+    ] {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(code), "{args:?}: {}", s(&o.stderr));
+        assert!(!s(&o.stderr).contains("no store at"), "{args:?}: {}", s(&o.stderr));
+        assert!(!marker.exists(), "{args:?}");
+    }
+}
+
+/// Plan 5.6: on a machine with no store and a 0.x store folder, one line after the "no
+/// store" line names it, once, as `~/.config/fastsecrets`. Only that the folder is there is
+/// looked at (mode 000 here). Never without the folder, with HOME unset or empty, or for a
+/// store that is there but refused.
+#[test]
+fn the_0x_notice_follows_only_the_no_store_line() {
+    let p = Prefix::new("notice");
+    let marker = p.root.join("ran");
+    marking_stubs(&p, &marker);
+    let home = p.root.join("home");
+    let missing = p.root.join("missing");
+    let notice = "fastsecrets: a 0.x store is at ~/.config/fastsecrets; 1.0.0 does not read it. \
+                  See https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md\n";
+    let line = |d: &Path| format!("fastsecrets: no store at {}; run: fastsecrets init\n", d.display());
+    let run = |args: &[&str], home: Option<&Path>, dir: Option<&Path>| {
+        let mut c = p.cmd(&p.bin());
+        c.env_remove("HOME").args(args).stdin(Stdio::null());
+        if let Some(h) = home {
+            c.env("HOME", h);
+        }
+        if let Some(d) = dir {
+            c.env("FASTSECRETS_DIR", d);
+        }
+        retry_busy(|| c.output())
+    };
+    let words: [&[&str]; 4] = [&["list"], &["get", "NAME"], &["run", "NAME", "--", "true"], &["recovery", "test", "x"]];
+    for args in words {
+        assert_eq!(s(&run(args, Some(&home), Some(&missing)).stderr), line(&missing), "no 0.x folder: {args:?}");
+    }
+    let old = home.join(".config/fastsecrets");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o000)).unwrap();
+    for args in words {
+        let o = run(args, Some(&home), Some(&missing));
+        assert_eq!(o.status.code(), Some(1));
+        assert_eq!(s(&o.stderr), format!("{}{notice}", line(&missing)), "{args:?}");
+    }
+    // The default store path, as on a machine that only ever had 0.x.
+    std::fs::remove_dir_all(home.join(".fastsecrets")).unwrap();
+    let default = home.join(".fastsecrets/store");
+    assert_eq!(s(&run(&["list"], Some(&home), None).stderr), format!("{}{notice}", line(&default)));
+    // HOME unset or empty: no notice.
+    let empty = Path::new("");
+    for h in [None, Some(empty)] {
+        assert_eq!(s(&run(&["list"], h, Some(&missing)).stderr), line(&missing), "HOME {h:?}");
+        assert_eq!(s(&run(&["get", "NAME"], h, Some(&missing)).stderr), line(&missing), "HOME {h:?}");
+    }
+    // A store that is there but refused: its own line only.
+    std::fs::create_dir_all(missing.join(".git")).unwrap();
+    let err = s(&run(&["list"], Some(&home), Some(&missing)).stderr);
+    assert!(err.contains("has no format file") && !err.contains("0.x"), "{err}");
+    assert!(!marker.exists());
+    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o700)).unwrap();
 }

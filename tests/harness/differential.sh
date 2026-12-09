@@ -242,6 +242,7 @@ run_matrix() {
 
   # Other stores.
   mkdir -p "$M/none/store" "$M/emptystore/store" "$M/nostore"
+  printf '1\n' >"$M/none/format"; printf '1\n' >"$M/emptystore/format"  # plan D9
   cp "$M/main/store/other.env.age" "$M/none/store/"
   CTX_DIR="$M/none"; check_cw no-readable-scope 1 SFT_FOUND_A
   CTX_DIR="$M/emptystore"; check_cw empty-store-dir 1 SFT_FOUND_A
@@ -266,6 +267,7 @@ run_matrix() {
   local h
   for h in "$M/eh-oracle" "$M/eh-bin"; do
     mkdir -p "$h/.fastsecrets/store"
+    printf '1\n' >"$h/.fastsecrets/store/format"  # plan D9
     cp -R "$M/main/store" "$h/.fastsecrets/store/store"
     cp "$M/key.txt" "$h/.fastsecrets/key.txt"
   done
@@ -283,6 +285,7 @@ run_matrix() {
 run_index_cases() {
   local M="$1" ours="$2" S="$1/idx/store"
   mkdir -p "$S"
+  printf '1\n' >"$M/idx/format"  # plan D9
   fx_scope "$S/s1.env.age" idx1 "$ours" && fx_scope "$S/s2.env.age" idx2 "$ours" || { fail "[$MX] index store"; return; }
   cp "$M/key.txt" "$M/idxkey.txt"
   CTX_DIR="$M/idx"; CTX_KEY="$M/idxkey.txt"

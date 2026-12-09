@@ -35,6 +35,11 @@ class Fastsecrets < Formula
     # the tarball holds one folder named for the version.
     bin.install "bin/fastsecrets"
     (libexec/"fastsecrets").install Dir["libexec/fastsecrets/*"]
+    # The hourly job of 0.6.0 runs <opt>/libexec/fastsecrets/fastsecrets-sync, a path this
+    # layout no longer has: a stand-in there hands the hour to `fastsecrets sync run` until
+    # `fastsecrets sync install` replaces the job.
+    cp libexec/"fastsecrets/#{version}/_fastsecrets-old-job", libexec/"fastsecrets/fastsecrets-sync"
+    chmod 0755, libexec/"fastsecrets/fastsecrets-sync"
   end
 
   def caveats

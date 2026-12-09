@@ -442,6 +442,34 @@ fn init_on_an_empty_store_then_test() {
     assert!(hits.is_empty(), "the passphrase was written to {hits:?}");
 }
 
+/// T8 on a store that `fastsecrets init` made (W6): its format file passes the check, and
+/// `recovery init` and `recovery test` work on it as on a store built by hand.
+#[test]
+fn init_and_test_on_a_store_that_init_made() {
+    let t = T::new("made");
+    // Not the store T builds by hand: init makes it, reusing this machine's key.
+    std::fs::remove_dir_all(t.dir()).unwrap();
+    let o = t.cmd(&["init", "--file"]).stdin(Stdio::null()).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(std::fs::read(t.dir().join("format")).unwrap(), b"1\n");
+    let origin = t.s.root.join("origin.git");
+    let o = Command::new(real_git()).args(["init", "-q", "--bare", "--initial-branch=main"]).arg(&origin).env_clear().output().unwrap();
+    assert!(o.status.success());
+    t.git(&["remote", "add", "origin", origin.to_str().unwrap()]);
+    t.git(&["push", "-q", "-u", "origin", "main"]);
+    let file = t.s.root.join("rk.age");
+    let (code, out) = t.typed(&["recovery", "init", "--own-passphrase", "--out", file.to_str().unwrap()], &[OWN, OWN, OWN]);
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    assert!(out.contains("enrolled in: all"), "{}", last_lines(&out));
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    let (code, out) = t.typed(&["recovery", "test", file.to_str().unwrap()], &[OWN]);
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    for want in ["recovery.pub: records this key", "recipients/all.txt: holds this key", "no store files yet"] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+}
+
 /// T8: two scopes with logins and a scope this machine cannot read, with --own-passphrase.
 /// Each scope it reads is re-encrypted by `edit --reencrypt` and opens with the recovery
 /// key; the other is named and left alone. Then the one-step stock command (plan 5.5 item
@@ -1026,6 +1054,118 @@ fn an_undo_after_a_pull_keeps_a_recovery_pub_an_earlier_run_left() {
     assert!(t.dir().join("recovery.pub").exists(), "recovery.pub was removed");
     assert!(std::fs::read_to_string(t.dir().join("recovery.pub")).unwrap() == format!("{rk}\n"), "recovery.pub was changed");
     assert_eq!(t.git(&["status", "--porcelain", "--", "recovery.pub"]), "?? recovery.pub");
+}
+
+/// The shell line of another machine that pushes a `format` holding 2 (plan D9): a store
+/// made by a newer fastsecrets.
+fn pushes_format_two(t: &T) -> String {
+    format!(
+        "'{git}' clone -q '{origin}' '{other}' || exit 1\n\
+         printf '2\\n' >'{other}/format' || exit 1\n\
+         '{git}' -C '{other}' commit -q -m 'format 2' -- format || exit 1\n\
+         '{git}' -C '{other}' push -q origin main",
+        git = real_git().display(),
+        origin = t.s.root.join("origin.git").display(),
+        other = t.s.root.join("other").display(),
+    )
+}
+
+/// A `format` this version does not read that arrives by a pull stops `recovery init` there
+/// (plan D9): at record's pull, before anything is written; at the record commit's pull,
+/// before its push, with that commit undone; and at the last pull (`published`), before its
+/// push, with the earlier run's commit kept, as after any push that fails there. Each time the
+/// check's line is shown, nothing new reaches the remote, and recovery.pub is never pushed.
+#[test]
+fn a_format_that_comes_with_a_pull_stops_recovery_init() {
+    let (text, rk) = new_key();
+    let line = |t: &T| {
+        format!("fastsecrets: {}/format is not one this version reads (a newer fastsecrets made it, or it is damaged)", t.dir().display())
+    };
+    // `origin`: the origin's tip when the other machine's format commit is in it; nothing of
+    // this run's may follow it.
+    let check = |t: &T, tag: &str, code: i32, out: &str, origin: &str, wants: &[&str]| {
+        assert_eq!(code, 1, "{tag}: {}", last_lines(out));
+        assert!(out.contains(&line(t)), "{tag}: no check line in: {}", last_lines(out));
+        for want in wants {
+            assert!(out.contains(want), "{tag}: wanted {want:?} in: {}", last_lines(out));
+        }
+        assert!(!out.contains("move it off these machines"), "{tag}: {}", last_lines(out));
+        assert_eq!(t.origin_head(), origin, "{tag}: something new reached the origin");
+        assert_eq!(t.origin_file("format"), "2", "{tag}: the origin's format is not the other machine's");
+        assert_eq!(t.origin_file("recovery.pub"), "", "{tag}: recovery.pub reached the origin");
+        assert_eq!(t.git(&["status", "--porcelain"]), "", "{tag}");
+    };
+    // The origin's tip after the run, when the other machine pushed during it: its format
+    // commit, right on top of the tip before the run.
+    let format_on = |t: &T, before: &str| {
+        assert_eq!(t.origin_file_or_rev(&["log", "-1", "--format=%s", "main"]), "format 2");
+        assert_eq!(t.origin_file_or_rev(&["rev-parse", "main~1"]), before);
+        t.origin_head()
+    };
+    // Record's pull: the format came before the run. Nothing is written.
+    {
+        let t = T::new("fmt-record");
+        std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+        t.publish();
+        t.push_from_clone("fmt", |d| std::fs::write(d.join("format"), "2\n").unwrap());
+        let origin = t.origin_head();
+        let list = std::fs::read(t.list("all")).unwrap();
+        let file = t.s.root.join("rk.age");
+        prefab(&file, &text, PREFAB);
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+        check(&t, "record", code, &out, &origin, &["so nothing was recorded"]);
+        assert!(std::fs::read(t.list("all")).unwrap() == list, "record: the list was changed");
+        assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head(), "record: HEAD is not the origin's tip");
+        assert!(!t.dir().join("recovery.pub").exists(), "record: recovery.pub was written");
+    }
+    // The record commit's pull: the format arrives while the run holds its commit.
+    {
+        let t = T::new("fmt-publish");
+        std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+        t.publish();
+        undo_hooks(&t, RECORD_COMMIT, &pushes_format_two(&t), "no push is refused here");
+        let before = t.origin_head();
+        let file = t.s.root.join("rk.age");
+        prefab(&file, &text, PREFAB);
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+        assert!(t.gate().join("moved").exists(), "publish: the format was never pushed: {}", last_lines(&out));
+        let origin = format_on(&t, &before);
+        check(&t, "publish", code, &out, &origin, &["so nothing was pushed", "the change was undone on this machine; nothing changed anywhere"]);
+        assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head(), "publish: HEAD is not the origin's tip");
+        assert!(!t.dir().join("recovery.pub").exists(), "publish: recovery.pub was left");
+    }
+    // The last pull: an earlier run committed recovery.pub and stopped before its push; the
+    // format arrives at the second pull of this run (record's is the first).
+    {
+        let t = T::new("fmt-published");
+        std::fs::write(t.list("all"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
+        t.publish();
+        std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+        t.git(&["add", "recovery.pub"]);
+        t.git(&["commit", "-q", "-m", RECORD_COMMIT]);
+        let gate = t.gate();
+        exec_file(
+            &gate.join("on-pull"),
+            &format!(
+                "#!/bin/sh\nn=$(cat '{g}/pulls' 2>/dev/null || echo 0); n=$((n+1)); echo $n >'{g}/pulls'\n\
+                 [ \"$n\" = 2 ] || exit 0\n: >'{g}/moved'\n{then}\n",
+                g = gate.display(),
+                then = pushes_format_two(&t)
+            ),
+        );
+        let ours = t.git(&["rev-parse", "HEAD"]);
+        let before = t.origin_head();
+        let file = t.s.root.join("rk.age");
+        prefab(&file, &text, PREFAB);
+        let (code, out) = t.typed(&["recovery", "init", "--out", file.to_str().unwrap()], &[PREFAB]);
+        assert!(t.gate().join("moved").exists(), "published: the format was never pushed: {}", last_lines(&out));
+        let origin = format_on(&t, &before);
+        check(&t, "published", code, &out, &origin, &["the work is committed on this machine and not pushed"]);
+        // The earlier run's commit, rebased onto the origin's tip and kept.
+        assert_eq!(t.git(&["rev-parse", "HEAD~1"]), t.origin_head(), "published: HEAD is not one commit past the origin's tip");
+        assert_eq!(t.git(&["log", "-1", "--format=%s"]), RECORD_COMMIT);
+        assert_ne!(t.git(&["rev-parse", "HEAD"]), ours, "published: the pull did not run");
+    }
 }
 
 /// Undo's other ends, as before: a commit that fails puts the list back from the bytes saved
