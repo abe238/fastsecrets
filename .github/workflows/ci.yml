@@ -55,6 +55,17 @@ jobs:
         run: |
           cargo build --release --locked
           tests/install-local.sh target/release/fastsecrets
+      # T11: no unmeasured claim ([[MEASURE: ...]] marker) and no "run age" line in a release
+      # version's docs. T10: the upgrade page's commands, run against a 0.6.0 test store made
+      # with the stock age installed above (it needs the v0.6.0 tag fetched above).
+      - name: docs check and the upgrade page
+        env:
+          FASTSECRETS_TEST_STOCK_BIN: ${{ runner.temp }}/age
+        run: |
+          tests/docs-check.sh
+          tests/docs-check.sh --self-test
+          cargo build --locked
+          tests/upgrade-page.sh target/debug/fastsecrets
 
   # The post-quantum core as a crate of its own (plan 5.7, T18 and T5). Always its own cargo
   # call, never `--workspace`: built together with the reader, the reader's `age` features
@@ -328,6 +339,8 @@ jobs:
   chip-old-macos:
     needs: chip
     if: ${{ !cancelled() }}
+    # A stuck runner fails here instead of holding the run for GitHub's 6-hour limit.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
