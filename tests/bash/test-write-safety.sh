@@ -43,6 +43,41 @@ eq "and leaves the file staged by hand staged" "$(staged)" "notes.txt "
 D rm -q --cached notes.txt; rm -f "$FASTSECRETS_DIR/notes.txt"
 yes "setup: clean again" test -z "$(D status --porcelain)"
 
+# ---- an undo puts back the bytes from before the run ----
+# A valid change to a store file that is not committed yet (made by hand, or left by a run
+# that stopped half way): an undone write leaves it as it found it, whether the commit or
+# the push is refused. The undo used to check the file out from git, and the change was gone.
+printf 'GAMMA=gamma-value-3\nDIRTY=uncommitted-but-valid\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age"
+dirty="$(sum "$FASTSECRETS_DIR/store/mac.env.age")"; head="$(D rev-parse HEAD)"
+eq "setup: the change is not committed" "$(D status --porcelain)" " M store/mac.env.age"
+printf '#!/bin/sh\nexit 1\n' >"$FASTSECRETS_DIR/.git/hooks/commit-msg"; chmod +x "$FASTSECRETS_DIR/.git/hooks/commit-msg"
+out="$(printf 'v' | S set EPS --scope mac 2>&1)"; r=$?
+rm -f "$FASTSECRETS_DIR/.git/hooks/commit-msg"
+eq "a refused commit fails the set" "$r" "1"
+has "and says it was undone" "$out" "nothing changed anywhere"
+eq "the change not committed is back, byte for byte" "$(sum "$FASTSECRETS_DIR/store/mac.env.age")" "$dirty"
+eq "with the secret only it holds" "$(plain mac | grep -c '^DIRTY=')" "1"
+eq "and git sees it as before" "$(D status --porcelain)" " M store/mac.env.age"
+printf '#!/bin/sh\nexit 1\n' >"$T/origin.git/hooks/pre-receive"; chmod +x "$T/origin.git/hooks/pre-receive"
+out="$(printf 'v' | S set EPS --scope mac 2>&1)"; r=$?
+rm -f "$T/origin.git/hooks/pre-receive"
+eq "a refused push fails the set" "$r" "1"
+has "and says it was undone" "$out" "nothing changed anywhere"
+eq "the change not committed is back after that undo too" "$(sum "$FASTSECRETS_DIR/store/mac.env.age")" "$dirty"
+eq "and git sees it as before" "$(D status --porcelain)" " M store/mac.env.age"
+eq "HEAD is where it was" "$(D rev-parse HEAD)" "$head"
+# The undo's last line is true: when a file cannot be put back (here the store folder is
+# made read-only by the hook that refuses the commit), it says so and never says that
+# nothing changed.
+printf '#!/bin/sh\nchmod a-w store\nexit 1\n' >"$FASTSECRETS_DIR/.git/hooks/commit-msg"; chmod +x "$FASTSECRETS_DIR/.git/hooks/commit-msg"
+out="$(printf 'v' | S set EPS --scope mac 2>&1)"; r=$?
+chmod u+w "$FASTSECRETS_DIR/store"; rm -f "$FASTSECRETS_DIR/.git/hooks/commit-msg"
+eq "a refused commit with the store folder read-only fails the set" "$r" "1"
+hasnt "and never says nothing changed" "$out" "nothing changed anywhere"
+has "it names the file it could not put back" "$out" "could not put store/mac.env.age back as it was"
+D checkout -q -- store/mac.env.age
+yes "setup: clean again" test -z "$(D status --porcelain)"
+
 # ---- a list change that arrives after the commit stops the push ----
 # Another machine takes the server off a list between this run's commit and its pull (a
 # post-commit hook stands in for it, once, at a commit of SCOPE). The file this run wrote
