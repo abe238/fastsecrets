@@ -69,4 +69,17 @@ yes "--scope limits it" "$W" "$T/only.csv" --scope all
 hasnt "the other scope is left out" "$(cat "$T/only.csv")" "GAMMA"
 has "an export is logged" "$(cat "$T/state/access.log")" "export"
 if command -v unzip >/dev/null 2>&1; then yes "unzip accepts the workbook" unzip -tq "$T/all.xlsx"; fi
+
+# A damaged scope this machine is listed for stops the export: a backup that leaves a scope
+# out is a loss. No file is written.
+cp "$FASTSECRETS_DIR/store/mac.env.age" "$T/mac.keep"
+printf 'not a store file\n' >"$FASTSECRETS_DIR/store/mac.env.age"
+for x in csv xlsx; do
+  out="$("$W" "$T/damaged.$x" 2>&1 >"$T/damaged.out")"; r=$?
+  eq "a damaged scope stops the $x export" "$r" "1"
+  has "it says which file" "$out" "fastsecrets export: $FASTSECRETS_DIR/store/mac.env.age: not an age file"
+  eq "nothing on standard output" "$(wc -c <"$T/damaged.out" | tr -d ' ')" "0"
+  no "and writes no $x file" test -e "$T/damaged.$x"
+done
+cp "$T/mac.keep" "$FASTSECRETS_DIR/store/mac.env.age"
 finish

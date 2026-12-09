@@ -665,3 +665,46 @@ fn add_recovery_adds_once_or_changes_nothing() {
     }
     no_logs(&s);
 }
+
+/// The bad files of T3 the bash suite puts in a store (tests/bash/test-refused.sh), as
+/// committed under tests/fixtures/bad: each of `common::bad_files()` (deterministic: the
+/// committed classic files, and edits of the header lines of a committed post-quantum file)
+/// and, for each one not already armored, its ASCII-armored form.
+fn bad_fixtures() -> Vec<(String, Vec<u8>)> {
+    let mut v = Vec::new();
+    for (what, bytes, _) in common::bad_files() {
+        let slug: String = what.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+        if !bytes.starts_with(b"-----BEGIN") {
+            v.push((format!("{slug}-armored.age"), armored(&bytes)));
+        }
+        v.push((format!("{slug}.age"), bytes));
+    }
+    v.sort();
+    v
+}
+
+/// W5: tests/fixtures/bad holds exactly `bad_fixtures()`, byte for byte, and `_decrypt`
+/// refuses each (4). With FASTSECRETS_WRITE_BAD_FIXTURES set to an existing folder, the
+/// test only writes the files there (how they were made: tests/fixtures/bad/README).
+#[test]
+fn the_bad_fixtures_are_the_bad_files() {
+    let want = bad_fixtures();
+    if let Some(out) = std::env::var_os("FASTSECRETS_WRITE_BAD_FIXTURES") {
+        for (name, bytes) in &want {
+            std::fs::write(Path::new(&out).join(name), bytes).unwrap();
+        }
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bad");
+    let mut names = names_in(&dir);
+    names.retain(|n| n != "README");
+    assert_eq!(names, want.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>());
+    let s = Sandbox::new("hop-badfix");
+    for (name, bytes) in &want {
+        let f = dir.join(name);
+        assert!(read(&f) == *bytes, "{name} is not what bad_files() makes");
+        let o = op(&s, &[os(Path::new("_decrypt")), os(&f)], b"");
+        assert_eq!(code(&o), 4, "{name}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+    no_logs(&s);
+}
