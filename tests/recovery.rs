@@ -1815,3 +1815,101 @@ fn a_recovery_key_recorded_during_the_write_stops_it() {
     assert!(opens_with(&t.file("all.env.age"), &rk_text), "the retry did not include the recovery key");
     no_temp_left(&t);
 }
+
+// ---- W5 fix round 1 -----------------------------------------------------------------
+
+/// The list is read when the editor closes: a machine taken off recipients/all.txt by hand
+/// while the editor is open is off the list the file is encrypted to, and off the list
+/// installed with the recorded key.
+#[test]
+fn a_list_changed_while_the_editor_is_open_is_the_one_used() {
+    let t = T::new("fix-editor");
+    let (rk_text, rk) = new_key();
+    let (other_text, other) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n# server\n{other}\n", t.me)).unwrap();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me, &other], "ALPHA=alpha-value-1\n")).unwrap();
+    t.publish();
+    let hand = t.s.root.join("hand.txt");
+    std::fs::write(&hand, format!("# me\n{}\n", t.me)).unwrap();
+    let ed = t.s.root.join("ed-hand");
+    exec_file(
+        &ed,
+        &format!("#!/bin/sh\ncp '{}' '{}' || exit 1\nprintf 'EDITED=by-editor\\n' >>\"$1\"\n", hand.display(), t.list("all").display()),
+    );
+    let (code, out) = on_pty(t.cmd(&["edit", "all"]).env("EDITOR", &ed), LIMIT, |_, _| None);
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert_eq!(code, 0, "{}", last_lines(&out));
+    let list = std::fs::read_to_string(t.list("all")).unwrap();
+    assert!(!list.contains(&other), "the installed list holds the machine taken off");
+    assert!(list.lines().any(|l| l == rk), "the installed list lacks the recovery key");
+    assert!(!opens_with(&t.file("all.env.age"), &other_text), "the file opens with the machine taken off");
+    for (who, key) in [("the recovery key", &rk_text), ("this machine", &my_key(&t))] {
+        assert!(opens_with(&t.file("all.env.age"), key), "the file does not open with {who}");
+    }
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+}
+
+/// Another machine adds the recorded key to the same list, with the same bytes, while `set`
+/// runs; the pull merges cleanly and the push is refused. The undo lands on that machine's
+/// commit and keeps the list as that commit holds it: nothing is left to commit.
+#[test]
+fn an_undo_keeps_a_list_another_machine_pushed() {
+    let t = T::new("fix-same-list");
+    let (_, rk) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me], "ALPHA=alpha-value-1\n")).unwrap();
+    t.publish();
+    let then = format!(
+        "'{git}' clone -q '{origin}' '{other}' || exit 1\n\
+         FASTSECRETS_DIR='{other}' '{bin}' _add_recovery '{other}/recipients/all.txt' >/dev/null || exit 1\n\
+         '{git}' -C '{other}' commit -q -am 'another machine adds the recovery key' || exit 1\n\
+         '{git}' -C '{other}' push -q origin main",
+        git = real_git().display(),
+        origin = t.s.root.join("origin.git").display(),
+        other = t.s.root.join("other").display(),
+        bin = t.s.root.join("prefix/bin/fastsecrets").display(),
+    );
+    undo_hooks(&t, "fastsecrets edit: update ", &then, "fastsecrets edit: update ");
+    let files = store_files(&t);
+    let (code, _, err) = piped(&t, &["set", "NEW_NAME", "--scope", "all"], "new-value-1");
+    assert_eq!(code, 1, "{err}");
+    assert!(t.gate().join("moved").exists(), "the other machine did not push: {err}");
+    assert!(err.contains("could not publish the change"), "{err}");
+    assert!(err.contains("recipients/all.txt changed after this run added the recovery key to it; it was left as it is"), "{err}");
+    assert_eq!(t.git(&["log", "-1", "--format=%s"]), "another machine adds the recovery key");
+    let head = t.git(&["show", "HEAD:recipients/all.txt"]);
+    assert!(head.lines().any(|l| l == rk), "HEAD's list lacks the recovery key");
+    assert_eq!(std::fs::read_to_string(t.list("all")).unwrap().trim_end(), head, "the list in the working tree is not HEAD's");
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    assert!(store_files(&t) == files, "a store file changed");
+    no_temp_left(&t);
+}
+
+/// The hint to re-encrypt the scope's other file comes once the change is published: a run
+/// whose push is refused and undone does not give it, the retry that pushes does.
+#[test]
+fn the_reencrypt_hint_comes_after_the_push() {
+    let t = T::new("fix-hint");
+    let (_, rk) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me], "ALPHA=alpha-value-1\n")).unwrap();
+    std::fs::write(t.file("all.logins.age"), encrypt_to(&[&t.me], "site.example\tu\tpw-value-1\thttps://site.example\tnote\n")).unwrap();
+    t.publish();
+    let hook = t.s.root.join("origin.git/hooks/pre-receive");
+    exec_file(&hook, "#!/bin/sh\necho 'test hook: refused' >&2\nexit 1\n");
+    let hint = "store/all.logins.age does not have it yet; run: fastsecrets edit --reencrypt --logins all";
+    let (code, _, err) = piped(&t, &["set", "NEW_NAME", "--scope", "all"], "new-value-1");
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("could not publish the change"), "{err}");
+    assert!(!err.contains(hint), "a run that was undone gave the hint: {err}");
+    std::fs::remove_file(&hook).unwrap();
+    let (code, _, err) = piped(&t, &["set", "NEW_NAME", "--scope", "all"], "new-value-1");
+    assert_eq!(code, 0, "{err}");
+    let (pushed, at) = (err.find("pushed. On other machines"), err.find(hint));
+    assert!(matches!((pushed, at), (Some(p), Some(h)) if h > p), "the hint is not after the push: {err}");
+    no_temp_left(&t);
+}
