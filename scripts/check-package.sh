@@ -124,7 +124,7 @@ odd="$(awk '{ t = substr($1, 1, 1); if (t != "-" && t != "d") { print; exit } }'
 [ -z "$odd" ] || fail "the tarball holds a link or another special member: $odd"
 tar -tzf "$tarball" > "$work/names" || fail "cannot list $tarball"
 sed -e 's|^\./||' -e 's|/$||' "$work/names" | LC_ALL=C sort > "$work/got"
-twice="$(uniq -d "$work/got")"
+twice="$(LC_ALL=C uniq -d "$work/got")"
 [ -z "$twice" ] || fail "the tarball holds a member more than once: $(printf '%s' "$twice" | tr '\n' ' ')"
 p="fastsecrets-$target"
 {
