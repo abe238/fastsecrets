@@ -55,6 +55,8 @@ checked only when it is done for the release at hand.
 - [ ] The version is bumped last, after the T16 rerun (next section): `1.0.0-rc.1` for the
       candidate, then `1.0.0`, in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit
       test checks that they agree).
+- [ ] With the bump to `1.0.0` (not the candidate), `CHANGELOG.md`'s heading
+      `## 1.0.0 (unreleased)` gets the release date in place of "unreleased".
 - [ ] **Not run yet**, as far as this file records (update each item when it runs): `init`
       and `key new` with a Secure Enclave key outside CI (CI's `chip` job makes one, with
       `key new` in `tests/chip_keynew_ci.rs`), `recovery init --out` onto a removable FAT or
