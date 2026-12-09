@@ -155,7 +155,7 @@ done
 # slugs FILE: GitHub's anchors for the headings of FILE (code fences left out).
 slugs() {
   awk '/^ *```/ { f = !f; next }
-       !f && /^#{1,6} / { h = $0; sub(/^#+ +/, "", h); h = tolower(h); gsub(/[^a-z0-9 _-]/, "", h); gsub(/ /, "-", h); print h }' "$1"
+       !f && /^##?#?#?#?#? / { h = $0; sub(/^#+ +/, "", h); h = tolower(h); gsub(/[^a-z0-9 _-]/, "", h); gsub(/ /, "-", h); print h }' "$1"
 }
 n_pending=0
 # check FROM LINE PATH ANCHOR: PATH is relative to ROOT ("" for FROM itself).

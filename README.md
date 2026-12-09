@@ -329,7 +329,7 @@ fastsecrets chip-helper on
   runs. A job of your own that reads with `get` or `run` on a schedule keeps it up while that
   job runs: a read every 5 minutes means it never exits. The hourly sync job never starts it,
   and neither does a read under `sudo`; those reads use a helper that is already running, or
-  read the per-read way and start nothing.
+  start a helper for that one read, as with fast chip reads off.
 - **What runs:** one background process for your user. It answers only your own user on a
   socket in `run/` in the state folder. No login item, no launchd job.
 - **What it costs:** while it runs it keeps this Mac's chip key loaded. The key still cannot
@@ -464,6 +464,7 @@ A server can pull with a read-only deploy key; it can then read but never rewrit
 `fastsecrets edit --reencrypt <scope>` for each scope, or `fastsecrets rekey` for all of them,
 in your own terminal (an agent's shell refuses both). It already read the current values,
 and git history keeps every old ciphertext, so rotate the secrets at their source too.
+[[MEASURE: rekey for all scopes, refused in an agent shell ; W7 brief]]
 
 **Changing keys (`rekey`):** [[MEASURE: this paragraph and its list describe rekey as the W7 brief specifies it ; W7 brief]]
 `fastsecrets rekey` re-encrypts every scope this machine can read to the current recipients
@@ -620,8 +621,7 @@ encrypts or decrypts a store file, makes a key file, reads a key file, locks or 
 recovery file, does the P-256 step of a chip read and then joins and opens its entry, and
 hashes the key file for the names-only index. Nothing is claimed about the helper's ML-KEM
 step or the Secure Enclave. Intel and AMD processors have no such switch a program can set.
-On Linux the switch has run only on an emulated arm64 processor, because GitHub's arm64 Linux
-machine does not offer the mode. T22 passed, by rules committed before the runs, on one M5
+On Linux the switch has run only on an emulated arm64 processor. T22 passed, by rules committed before the runs, on one M5
 with the data-independent-timing mode on and on one AMD EPYC 9354P in a hosted virtual
 machine, which has no such mode; on the M5 the recorded comparison of one fixed ciphertext
 against random ones failed without the mode, and the cause is not pinned; nothing was

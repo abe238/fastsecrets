@@ -13,18 +13,22 @@ prints one line that points here.
 **What was tested.** `tests/upgrade-page.sh` runs the commands on this page, as printed,
 against a 0.6.0 test store with a key file and two scopes, then checks that every name
 arrived with the same value. A 0.x store with a Secure Enclave key was not tested. The steps
-are the same, and 0.6.0 then also needs `age-plugin-se`.
+are the same, and 0.6.0 then also needs `age-plugin-se`. The test store had no git remote,
+so 0.6.0's pull and push check did not run.
 
 ## Before you start
 
-- Work on a machine that reads the 0.x store, in your own terminal. `edit` refuses without a
-  terminal and in an AI agent's shell, in 0.6.0 and in 1.0.0.
+- Work on a machine that reads the 0.x store and can push to its remote, in your own
+  terminal. 0.6.0's `edit` pulls the store first, then stops on a machine that cannot push,
+  even when you change nothing. `edit` refuses without a terminal and in an AI agent's shell,
+  in 0.6.0 and in 1.0.0.
 - 0.6.0 needs `age` 1.3 or newer on PATH, as it always did, and `age-plugin-se` for a 0.x
   Secure Enclave key. 1.0.0 needs neither.
 - If your 0.x store is not at `~/.config/fastsecrets`, or its key is not at
   `~/.config/age/key.txt`, set `SECRETS_DIR` and `AGE_KEY` as you did for 0.x, and use your
   store's path in step 1.
-- Keep the 0.x store until you have checked everything. Nothing on this page changes it.
+- Keep the 0.x store until you have checked everything. Nothing on this page writes to it;
+  0.6.0's `edit` only pulls it.
 
 ## 1. Write down the scope names
 

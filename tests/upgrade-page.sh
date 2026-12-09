@@ -28,6 +28,7 @@
 # The stand-in scripts are written with single-quoted $1 and $0 on purpose.
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
+export LC_ALL=C # sort puts "Prod" before "all" on every system
 [ $# -eq 1 ] || { echo "usage: $0 BINARY" >&2; exit 2; }
 R="$(cd "$(dirname "$0")/.." && pwd)"
 case "$1" in /*) BINARY="$1" ;; *) BINARY="$PWD/$1" ;; esac

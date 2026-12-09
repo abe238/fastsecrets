@@ -25,7 +25,11 @@
   bash side calls the binary for it. The 0.x option that named an `age` binary for other key
   types is gone.
 - The helper scripts install into `<prefix>/libexec/fastsecrets/<version>/`. 0.x installed
-  them flat in `libexec/fastsecrets/`; installing 1.0.0 leaves those files in place.
+  them flat in `libexec/fastsecrets/`. Installing 1.0.0 with the install script or
+  `setup-libexec` leaves those files in place; a Homebrew upgrade removes them.
+- With no store, a usage error in a command that the bash side answers now exits 1 with the
+  one line that says there is no store. It used to exit 2 with the usage text.
+  [[MEASURE: the no-store exit for a usage error ; W6 review]]
 - Chip keys are made by fastsecrets' own helper and need macOS 26 or newer and a Secure
   Enclave. Elsewhere `key new` makes a key file and says why. macOS 15 is the oldest system
   tested.
@@ -49,6 +53,12 @@
   it. [[MEASURE: the 0.x job line ; W6 brief section 4]]
 - `verify` fails a store that has a chip key and no recovery key.
   [[MEASURE: verify's chip-key check ; W7 brief]]
+
+### Changed
+
+- With no store, `verify` and `log verify` print the one line that says there is no store,
+  on standard error.
+  [[MEASURE: the no-store line from verify and log verify ; W6 review]]
 
 ### Known limits
 
