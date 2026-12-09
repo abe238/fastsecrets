@@ -43,4 +43,90 @@ eq "and leaves the file staged by hand staged" "$(staged)" "notes.txt "
 D rm -q --cached notes.txt; rm -f "$FASTSECRETS_DIR/notes.txt"
 yes "setup: clean again" test -z "$(D status --porcelain)"
 
+# ---- a list change that arrives after the commit stops the push ----
+# Another machine takes the server off a list between this run's commit and its pull (a
+# post-commit hook stands in for it, once, at a commit of SCOPE). The file this run wrote
+# is encrypted to the list as it was, so it must not be pushed: the key taken off would
+# still open it.
+# off_list_after_commit SCOPE: arm that hook. The other machine's list for SCOPE is this
+# machine's key alone.
+off_list_after_commit() {
+  cat >"$FASTSECRETS_DIR/.git/hooks/post-commit" <<H
+#!/bin/sh
+[ -e "$T/hook-armed" ] || exit 0
+case "\$(git log -1 --format=%s)" in "fastsecrets edit: update $1 scope"*) ;; *) exit 0 ;; esac
+rm -f "$T/hook-armed"
+unset \$(git rev-parse --local-env-vars)
+cd "$T/server/.fastsecrets/store" && git pull -q && printf '# me\n%s\n' "$ME" >recipients/$1.txt \
+  && git commit -qam "another machine takes the server off $1" && git push -q
+H
+  chmod +x "$FASTSECRETS_DIR/.git/hooks/post-commit"; : >"$T/hook-armed"
+}
+# The list is not touched by this run (no recovery key to add): the file is encrypted to
+# the list as it was read.
+was="$(on_origin rev-parse main:store/all.env.age)"
+off_list_after_commit all
+out="$(printf 'v' | S set ADDED --scope all 2>&1)"; r=$?
+no "setup: the hook ran" test -e "$T/hook-armed"
+eq "a list change pulled after the commit fails the set" "$r" "1"
+has "and says why" "$out" "fastsecrets edit: recipients/all.txt changed on another machine while this edit ran; run it again"
+has "and that it was undone" "$out" "nothing changed anywhere"
+eq "the other machine's commit is the remote's newest" "$(on_origin log -1 --format=%s main)" "another machine takes the server off all"
+eq "this run pushed no store file" "$(on_origin rev-parse main:store/all.env.age)" "$was"
+eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
+yes "nothing is left to commit" test -z "$(D status --porcelain)"
+out="$(printf 'v2' | S set ADDED --scope all 2>&1)"; r=$?
+eq "the retry pushes" "$r" "0"
+on_origin show main:store/all.env.age >"$T/pushed.age"
+no "the key taken off cannot open what the retry pushed" opens "$T/server.key" "$T/pushed.age"
+yes "this machine can" opens "$FASTSECRETS_KEY" "$T/pushed.age"
+
+# The same through rekey (it runs the helpers next to the binary): the scope comes out
+# failed, never moved.
+cp "$BIN"/* "$T/prefix/libexec/fastsecrets/$(cat "$BIN/VERSION")/"
+printf '# me\n%s\n# server\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/three.txt"
+printf 'THREE=three-value\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/three.txt" "$FASTSECRETS_DIR/store/three.env.age"
+D add recipients/three.txt store/three.env.age; D commit -qm "scope three"; D push -q 2>/dev/null
+was="$(on_origin rev-parse main:store/three.env.age)"
+off_list_after_commit three
+out="$(S rekey 2>&1)"; r=$?
+no "setup: the hook ran" test -e "$T/hook-armed"
+eq "rekey with a list change pulled after a scope's commit exits 1" "$r" "1"
+has "that scope comes out failed" "$out" "fastsecrets rekey: scope three: failed (exit 1)"
+hasnt "never moved" "$out" "fastsecrets rekey: scope three: moved"
+has "the others move" "$out" "fastsecrets rekey: scope mac: moved"
+eq "its file was not pushed" "$(on_origin rev-parse main:store/three.env.age)" "$was"
+eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
+
+# The recovery key added by this run: the list this run installed is the one the file is
+# encrypted to, so a write that adds it and meets no change pushes, and one that meets a
+# change does not. A recovery key is recorded, and a scope whose list has the server at
+# the top (the other machine's change is then away from the lines a run adds at the end,
+# and the pull's rebase is clean).
+printf '# server\n%s\n# me\n%s\n' "$SERVER" "$ME" >"$FASTSECRETS_DIR/recipients/two.txt"
+printf 'TWO=two-value\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/two.txt" "$FASTSECRETS_DIR/store/two.env.age"
+RK="$(mk_key "$T/recovery.key")"
+printf '%s\n' "$RK" >"$FASTSECRETS_DIR/recovery.pub"
+D add recovery.pub recipients/two.txt store/two.env.age; D commit -qm "recovery key and scope two"; D push -q 2>/dev/null
+out="$(printf 'v' | S set WITHKEY --scope mac 2>&1)"; r=$?
+eq "a set that adds the recovery key and meets no change pushes" "$r" "0"
+has "it added the key" "$out" "was added to recipients/mac.txt"
+has "and pushed" "$out" "pushed"
+was="$(on_origin rev-parse main:store/two.env.age)"
+off_list_after_commit two
+out="$(printf 'v' | S set ADDEDTWO --scope two 2>&1)"; r=$?
+no "setup: the hook ran" test -e "$T/hook-armed"
+eq "with the key added, a list change pulled after the commit fails the set" "$r" "1"
+has "and says why" "$out" "fastsecrets edit: recipients/two.txt changed on another machine while this edit ran; run it again"
+eq "the other machine's commit is the remote's newest" "$(on_origin log -1 --format=%s main)" "another machine takes the server off two"
+eq "this run pushed no store file" "$(on_origin rev-parse main:store/two.env.age)" "$was"
+out="$(printf 'v2' | S set ADDEDTWO --scope two 2>&1)"; r=$?
+eq "the retry pushes" "$r" "0"
+on_origin show main:store/two.env.age >"$T/pushed.age"
+no "the key taken off cannot open what the retry pushed" opens "$T/server.key" "$T/pushed.age"
+yes "the recovery key can" opens "$T/recovery.key" "$T/pushed.age"
+eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
+yes "nothing is left to commit" test -z "$(D status --porcelain)"
+rm -f "$FASTSECRETS_DIR/.git/hooks/post-commit"
+
 finish
