@@ -203,6 +203,9 @@ origin="$(git -C "$T/origin.git" rev-parse main)"
 eq "a format 2 at the second pull stops set: exit" "$r" "1"
 has "with the binary's line" "$out" "$want"
 has "and the change undone" "$out" "the change was undone on this machine"
+# Running it again would stop the same way: the last line says what to do instead.
+eq "its last line says to update first" "$(printf '%s\n' "$out" | tail -n 1)" \
+  "fastsecrets edit: the change was undone on this machine; nothing changed anywhere. The store now needs a newer fastsecrets: update it, then make the edit again."
 eq "the format came from the other checkout" "$(git -C "$T/origin.git" log -1 --format=%s main)" "format 2"
 eq "this machine's commit was not pushed" "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" "$origin"
 eq "the ciphertext as it was" "$(cksum "$FASTSECRETS_DIR"/store/*.age)" "$before"
