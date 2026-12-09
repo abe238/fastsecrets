@@ -13,8 +13,9 @@ prints one line that points here.
 **What was tested.** `tests/upgrade-page.sh` runs the commands on this page, as printed,
 against a 0.6.0 test store with a key file and two scopes, then checks that every name
 arrived with the same value. A 0.x store with a Secure Enclave key was not tested. The steps
-are the same, and 0.6.0 then also needs `age-plugin-se`. The test store had no git remote,
-so 0.6.0's pull and push check did not run.
+are the same, and 0.6.0 then also needs `age-plugin-se`. The new store in the test used a key
+file: moving into a store with a Secure Enclave key was not run. The test store had no git
+remote, so 0.6.0's pull and push check did not run.
 
 ## Before you start
 
@@ -22,6 +23,13 @@ so 0.6.0's pull and push check did not run.
   terminal. 0.6.0's `edit` pulls the store first, then stops on a machine that cannot push,
   even when you change nothing. `edit` refuses without a terminal and in an AI agent's shell,
   in 0.6.0 and in 1.0.0.
+- Use an editor in which you can select all of a scope's text: nano (`export EDITOR=nano`),
+  or a GUI editor that waits until you close the file, such as `export EDITOR="code --wait"`.
+  In a terminal editor, check that the whole text is selected, not only the part on the
+  screen. Both versions open `$EDITOR`, and `vi` when it is unset.
+- Your secrets pass through the clipboard in step 4. First turn off clipboard history (a
+  clipboard manager, or one built into the system) and Handoff, which shares the clipboard
+  with your other Apple devices (Universal Clipboard).
 - 0.6.0 needs `age` 1.3 or newer on PATH, as it always did, and `age-plugin-se` for a 0.x
   Secure Enclave key. 1.0.0 needs neither.
 - If your 0.x store is not at `~/.config/fastsecrets`, or its key is not at
@@ -41,7 +49,7 @@ Each `NAME.txt` there is a scope. Give each one a 1.0.0 name: lowercase letters,
 and `-`. A scope with capitals, such as `Prod`, gets a new name, such as `prod`. Keep a scope
 named `mac` as `mac`: website logins go to `mac` by default when the store has one, else to
 `all` while only this machine reads `all`, as in 0.6.0.
-[[MEASURE: the lowercase scope-name rule, plan 5.7 item 3 and B8, is not in the code at 9f10d06 ; coordinator]]
+[[MEASURE: the lowercase rule and the device-name refusal, plan 5.7 item 3 and B8, not in the code at 9f10d06 ; W7 phase 2]]
 
 ## 2. Install 0.6.0 into a side folder
 
@@ -70,6 +78,10 @@ Do this once per scope, `all` first. Before each round, set two shell variables 
 terminal: `old`, the 0.x name, and `new`, the 1.0.0 name. For example `old=all new=all`, then
 `old=Prod new=prod`.
 
+A 0.x scope this machine cannot read is moved from a machine that can, once that machine is
+enrolled in the new store (step 6). Install the 0.6.0 side copy there too (step 2), and do
+this step on that machine.
+
 Copy the old scope's secrets. Your editor opens with the scope's text. Copy all of it, then
 quit without saving: 0.6.0 says `no changes` and writes nothing.
 
@@ -83,20 +95,20 @@ It starts as a copy of `all.txt`: this machine's new key.
 
 <!-- t10:recipients -->
 ```bash
-r=~/.fastsecrets/store/recipients
+r="${FASTSECRETS_DIR:-$HOME/.fastsecrets/store}/recipients"
 [ -e "$r/$new.txt" ] || cp "$r/all.txt" "$r/$new.txt"
 ```
 
 Paste. Your editor opens with a short template. Replace all of it with what you copied, then
 save and quit. 1.0.0 checks every line, encrypts the scope with post-quantum keys, checks
-that it decrypts back, and commits.
+that it decrypts back, and commits. Then clear the clipboard: `pbcopy </dev/null` on a Mac.
 
 <!-- t10:paste-env -->
 ```bash
 fastsecrets edit "$new"
 ```
 
-Then the same for the scope's website logins:
+Then the same for the scope's website logins, and clear the clipboard after that paste too:
 
 <!-- t10:copy-logins -->
 ```bash
@@ -142,6 +154,11 @@ fastsecrets login list
 
 Then use one secret the way your programs do, for example
 `fastsecrets run NAME -- your-command`.
+
+These lists compare names only. A copy that stopped short loses the end of the text first, so
+for each scope also open the new side with `fastsecrets edit "$new"` and
+`fastsecrets edit --logins "$new"`, check that the last value arrived whole, and quit without
+saving.
 
 ## 6. Other machines
 

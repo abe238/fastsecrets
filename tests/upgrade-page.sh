@@ -47,7 +47,7 @@ PY="$(command -v python3)" || die "python3 is needed for the pty"
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/fastsecrets-upgrade-page.XXXXXX")" || die "cannot make a temp folder"
 trap 'rm -rf "$W"' EXIT
-W="$(cd "$W" && pwd -P)"
+W="$(cd "$W" && pwd -P)" && [ -n "$W" ] || die "cannot resolve the temp folder"
 H="$W/home"
 case "$H" in "$W"/*) ;; *) die "HOME would not be in the temp folder" ;; esac
 mkdir -p "$H" "$W/tmp" "$W/stubs" "$W/decoys" "$W/blocks" "$W/clip" "$W/eds" "$W/out" "$W/plain" "$W/state06" "$W/new/bin"
