@@ -648,7 +648,7 @@ fn init_is_idempotent_and_never_clobbers() {
     let fs = |args: &[&str], dir: &Path| -> Output {
         let mut c = p.cmd(&p.bin());
         c.args(args)
-            .env("PATH", &path)
+            .env("PATH", path)
             .env("FASTSECRETS_DIR", dir)
             .env("FASTSECRETS_KEY", home.join("key.txt"))
             .env("FASTSECRETS_BACKEND", "age")
@@ -699,7 +699,7 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     let fs = |gitconfig: &Path| -> Output {
         let mut c = p.cmd(&p.bin());
         c.args(["init", "--file"])
-            .env("PATH", &path)
+            .env("PATH", path)
             .env("FASTSECRETS_DIR", &store)
             .env("FASTSECRETS_KEY", &key)
             .env("FASTSECRETS_BACKEND", "age")

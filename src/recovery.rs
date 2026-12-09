@@ -1455,10 +1455,8 @@ mod tests {
     fn the_comment_line_is_the_one_bash_reads() {
         assert!(COMMENT.starts_with("# recovery"));
         let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
-        for f in ["fastsecrets-verify"] {
-            let text = std::fs::read_to_string(lib.join(f)).unwrap();
-            assert!(text.contains("'^# recovery") || text.contains("/^# recovery/"), "{f}");
-        }
+        let text = std::fs::read_to_string(lib.join("fastsecrets-verify")).unwrap();
+        assert!(text.contains("'^# recovery") || text.contains("/^# recovery/"), "fastsecrets-verify");
     }
 
     /// A list without a final newline gets one before the comment; the key lands on its

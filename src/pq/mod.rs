@@ -955,7 +955,7 @@ mod tests {
     fn an_upper_case_recipient_is_refused() {
         let (_, file) = generate_key();
         for line in [file.to_ascii_uppercase(), CHIP_EXAMPLE.trim().to_ascii_uppercase()] {
-            let e = parse_recipients(format!("{line}\n").as_bytes()).err().expect("refused");
+            let Err(e) = parse_recipients(format!("{line}\n").as_bytes()) else { panic!("an upper-case line was taken") };
             assert!(e.starts_with("line 1: not a valid post-quantum recipient: "), "{e}");
         }
     }
