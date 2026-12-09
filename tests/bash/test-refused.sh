@@ -130,6 +130,12 @@ for damage in list recovery; do
   eq "$damage: edit stops" "$r" "1"
   has "$damage: edit says why" "$out" "fastsecrets edit: $FASTSECRETS_DIR/$want_edit"
   out="$(S verify 2>/dev/null)"; r=$?
+  # On Linux verify asks `crontab -l` whether the hourly job is installed: a read, which
+  # the stub logs by name. That one line is allowed; nothing else may change.
+  if [ "$(uname -s)" = Linux ]; then
+    eq "$damage: verify asks crontab once" "$(tail -n 1 "$T/stubs.log" 2>/dev/null)" "crontab"
+    sed -i '$d' "$T/stubs.log"
+  fi
   eq "$damage: verify finds a problem" "$r" "1"
   has "$damage: verify names the list" "$out" "problem: recipients/srv.txt does not read: $FASTSECRETS_DIR/$want"
   has "$damage: and goes on" "$out" "fastsecrets verify: "
