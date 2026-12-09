@@ -1647,9 +1647,13 @@ fn usage_errors_and_no_terminal() {
 /// `fastsecrets ARGS...` with `input` on standard input and TMPDIR in the sandbox (see
 /// `no_temp_left`): the exit code, standard output and standard error.
 fn piped(t: &T, args: &[&str], input: &str) -> (i32, String, String) {
+    piped_with(t, t.cmd(args), input)
+}
+
+/// `piped` for a command the caller made (`t.cmd` with more set on it).
+fn piped_with(t: &T, mut c: Command, input: &str) -> (i32, String, String) {
     let tmp = t.s.root.join("tmp");
     std::fs::create_dir_all(&tmp).unwrap();
-    let mut c = t.cmd(args);
     c.env("TMPDIR", &tmp).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().unwrap();
     child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
@@ -2114,6 +2118,214 @@ fn a_list_the_recovery_key_would_take_over_the_limit_stops_set() {
     );
     assert!(!err.contains("was recorded while this edit ran"), "{err}");
     assert_eq!(t.state(), before);
+    assert!(store_files(&t) == files, "a store file changed");
+    no_temp_left(&t);
+}
+
+// ---- W5 fix round 2 -----------------------------------------------------------------
+
+/// A list of 41 file keys, which the recorded recovery key would take over the header limit,
+/// stops `edit` before the editor starts, so nothing typed is lost: exit 1, its line, the
+/// editor never started, the store and git as they were. A damaged recovery.pub stops it
+/// there too (the list is read with it before the editor).
+#[test]
+fn a_list_the_recovery_key_would_take_over_the_limit_stops_edit_before_the_editor() {
+    for damaged in [false, true] {
+        let t = T::new(if damaged { "fix2-preflight-damaged" } else { "fix2-preflight-41" });
+        let (_, rk) = new_key();
+        let mut keys = vec![t.me.clone()];
+        if !damaged {
+            keys.extend((0..40).map(|_| new_key().1));
+        }
+        let list: String = keys.iter().enumerate().map(|(i, k)| format!("# machine {i}\n{k}\n")).collect();
+        std::fs::write(t.list("all"), list).unwrap();
+        let pubtext = if damaged { "not a recipient\n".to_string() } else { format!("{rk}\n") };
+        std::fs::write(t.dir().join("recovery.pub"), pubtext).unwrap();
+        let to: Vec<&str> = keys.iter().map(String::as_str).collect();
+        std::fs::write(t.file("all.env.age"), encrypt_to(&to, "ALPHA=alpha-value-1\n")).unwrap();
+        t.publish();
+        let started = t.s.root.join("editor-started");
+        let ed = t.s.root.join("ed-mark");
+        exec_file(&ed, &format!("#!/bin/sh\n: >'{}'\nprintf 'EDITED=by-editor\\n' >>\"$1\"\n", started.display()));
+        let (before, files) = (t.state(), store_files(&t));
+        let (code, out) = on_pty(t.cmd(&["edit", "all"]).env("EDITOR", &ed), LIMIT, |_, _| None);
+        let out = String::from_utf8_lossy(&out).into_owned();
+        assert_eq!(code, 1, "damaged {damaged}: {}", last_lines(&out));
+        let want = if damaged { "recovery.pub is refused (" } else { " header bytes, over the limit of 65536; its list was put back" };
+        assert!(out.contains(want), "damaged {damaged}: {}", last_lines(&out));
+        assert!(!started.exists(), "damaged {damaged}: the editor started");
+        assert_eq!(t.state(), before, "damaged {damaged}");
+        assert!(store_files(&t) == files, "damaged {damaged}: a store file changed");
+    }
+}
+
+/// An uncommitted hand edit E to the list, and another machine pushes the same E, without
+/// the recovery key, while `set` runs; the pull merges cleanly and the push is refused. The
+/// undo lands on that machine's commit, whose list is the list from just before the run,
+/// and puts that list back: nothing is left to commit, as the run says.
+#[test]
+fn an_undo_puts_back_a_list_another_machine_pushed_without_the_key() {
+    let t = T::new("fix2-same-edit");
+    let (_, rk) = new_key();
+    let (_, x) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me], "ALPHA=alpha-value-1\n")).unwrap();
+    t.publish();
+    // E, with the bytes adds_itself_at_the_top gives the other machine's list.
+    let e = format!("# another machine\n{x}\n# me\n{}\n", t.me);
+    std::fs::write(t.list("all"), &e).unwrap();
+    undo_hooks(&t, "fastsecrets edit: update ", &adds_itself_at_the_top(&t, &x), "fastsecrets edit: update ");
+    let files = store_files(&t);
+    let (code, _, err) = piped(&t, &["set", "NEW_NAME", "--scope", "all"], "new-value-1");
+    assert_eq!(code, 1, "{err}");
+    assert!(t.gate().join("moved").exists(), "the other machine did not push: {err}");
+    assert!(err.contains("could not publish the change"), "{err}");
+    assert!(!err.contains("changed after this run added the recovery key"), "{err}");
+    assert!(err.contains("the change was undone on this machine; nothing changed anywhere"), "{err}");
+    assert_eq!(t.git(&["log", "-1", "--format=%s"]), "add a machine");
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    assert_eq!(std::fs::read_to_string(t.list("all")).unwrap(), e, "the list is not the one from before the run");
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    assert!(store_files(&t) == files, "a store file changed");
+    no_temp_left(&t);
+}
+
+/// This machine's key taken off the list while the editor is open: the write stops on the
+/// check that the list it writes to holds this machine's key, before the round trip.
+#[test]
+fn this_machine_taken_off_in_the_editor_stops_the_write() {
+    let t = T::new("fix2-me-off");
+    let (_, other) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n# server\n{other}\n", t.me)).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me, &other], "ALPHA=alpha-value-1\n")).unwrap();
+    t.publish();
+    let hand = t.s.root.join("hand.txt");
+    std::fs::write(&hand, format!("# server\n{other}\n")).unwrap();
+    let ed = t.s.root.join("ed-hand");
+    exec_file(
+        &ed,
+        &format!("#!/bin/sh\ncp '{}' '{}' || exit 1\nprintf 'EDITED=by-editor\\n' >>\"$1\"\n", hand.display(), t.list("all").display()),
+    );
+    let (head, files) = (t.git(&["rev-parse", "HEAD"]), store_files(&t));
+    let (code, out) = on_pty(t.cmd(&["edit", "all"]).env("EDITOR", &ed), LIMIT, |_, _| None);
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    assert!(
+        out.contains("fastsecrets edit: this machine's key is not in ")
+            && out.contains("/recipients/all.txt; it could not decrypt what it writes"),
+        "{}",
+        last_lines(&out)
+    );
+    assert!(!out.contains("NOT writing"), "{}", last_lines(&out));
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), head);
+    assert_eq!(t.origin_head(), head);
+    assert!(store_files(&t) == files, "a store file changed");
+}
+
+/// An agent's `set` while another machine is taken off the list, after the agent guard ran
+/// (by a stand-in for `_fastsecrets-apply`, which takes the machine off and then runs the
+/// real one where an editor would run): the write stops with the guard's line, and the file
+/// still opens with that machine.
+#[test]
+fn a_machine_taken_off_during_an_agents_set_stops_it() {
+    let t = T::new("fix2-agent");
+    let (other_text, other) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n# server\n{other}\n", t.me)).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me, &other], "ALPHA=alpha-value-1\n")).unwrap();
+    t.publish();
+    let hand = t.s.root.join("hand.txt");
+    std::fs::write(&hand, format!("# me\n{}\n", t.me)).unwrap();
+    let lib = t.s.root.join("prefix/libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"));
+    let real = t.s.root.join("apply-real");
+    std::fs::copy(lib.join("_fastsecrets-apply"), &real).unwrap();
+    exec_file(
+        &lib.join("_fastsecrets-apply"),
+        &format!("#!/bin/sh\ncp '{}' '{}' || exit 1\nexec '{}' \"$@\"\n", hand.display(), t.list("all").display(), real.display()),
+    );
+    let (head, files) = (t.git(&["rev-parse", "HEAD"]), store_files(&t));
+    let mut c = t.cmd(&["set", "NEW_NAME", "--scope", "all"]);
+    c.env("FASTSECRETS_AGENT", "1");
+    let (code, out, err) = piped_with(&t, c, "new-value-1");
+    assert_eq!(code, 1, "{err}");
+    assert!(out.is_empty());
+    assert!(
+        err.contains(
+            "fastsecrets set: refused in an AI agent's shell; a machine was removed from recipients/all.txt and this write would cut it off; ask the person to run 'fastsecrets edit --reencrypt all' in their own terminal"
+        ),
+        "{err}"
+    );
+    assert!(opens_with(&t.file("all.env.age"), &other_text), "the file no longer opens with the machine taken off");
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), head);
+    assert!(store_files(&t) == files, "a store file changed");
+    no_temp_left(&t);
+}
+
+/// A checkout that is not where the run left it stops at COMMITTED LOCALLY. This run's
+/// commit stays, with the recovery key added to the list, so the hint to re-encrypt the
+/// scope's other file comes right after the two COMMITTED LOCALLY lines.
+#[test]
+fn the_reencrypt_hint_comes_with_committed_locally() {
+    let t = T::new("fix2-local-hint");
+    let (_, rk) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me], "ALPHA=alpha-value-1\n")).unwrap();
+    std::fs::write(t.file("all.logins.age"), encrypt_to(&[&t.me], "site.example\tu\tpw-value-1\thttps://site.example\tnote\n")).unwrap();
+    t.publish();
+    let own = format!("'{}' -C '{}' commit -q --allow-empty -m 'a commit of its own'", real_git().display(), t.dir().display());
+    undo_hooks(&t, "fastsecrets edit: update ", &own, "a commit of its own");
+    let (code, _, err) = piped(&t, &["set", "NEW_NAME", "--scope", "all"], "new-value-1");
+    assert_eq!(code, 1, "{err}");
+    let lines: Vec<&str> = err.lines().collect();
+    let at = lines.iter().position(|l| l.starts_with("fastsecrets edit: COMMITTED LOCALLY BUT NOT PUSHED")).unwrap_or_else(|| panic!("{err}"));
+    assert!(matches!(lines.get(at + 1), Some(l) if l.starts_with("fastsecrets edit: look at it before anything else: ")), "{err}");
+    assert_eq!(
+        lines.get(at + 2).copied(),
+        Some("fastsecrets edit: store/all.logins.age does not have it yet; run: fastsecrets edit --reencrypt --logins all"),
+        "{err}"
+    );
+    assert_eq!(t.git(&["log", "-1", "--format=%s"]), "a commit of its own");
+    assert!(std::fs::read_to_string(t.list("all")).unwrap().lines().any(|l| l == rk), "the list lost the key the kept commit holds");
+}
+
+/// The list changed after the list for the write was made and before the install (by a
+/// stand-in for cmp, which the round-trip check runs in that window): the run stops before
+/// anything is installed and keeps the change. Without the check the install wrote the
+/// list made earlier over it.
+#[test]
+fn a_list_changed_during_the_write_stops_it() {
+    let t = T::new("fix2-window");
+    let (_, rk) = new_key();
+    let (_, other) = new_key();
+    std::fs::write(t.list("all"), format!("# me\n{}\n# server\n{other}\n", t.me)).unwrap();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me, &other], "ALPHA=alpha-value-1\n")).unwrap();
+    t.publish();
+    let hand = format!("# me\n{}\n", t.me);
+    let hand_file = t.s.root.join("hand.txt");
+    std::fs::write(&hand_file, &hand).unwrap();
+    let mark = t.gate().join("cmp-ran");
+    exec_file(
+        &t.s.root.join("stubs/cmp"),
+        &format!(
+            "#!/bin/sh\nif [ \"$1 $2\" = '-s -' ] && [ ! -e '{mark}' ]; then\n  : >'{mark}'\n  cp '{hand}' '{list}' || exit 2\nfi\nexec /usr/bin/cmp \"$@\"\n",
+            mark = mark.display(),
+            hand = hand_file.display(),
+            list = t.list("all").display(),
+        ),
+    );
+    let (head, files) = (t.git(&["rev-parse", "HEAD"]), store_files(&t));
+    let (code, _, err) = piped(&t, &["set", "NEW_NAME", "--scope", "all"], "new-value-1");
+    assert_eq!(code, 1, "{err}");
+    assert!(mark.exists(), "the stand-in for cmp did not run: {err}");
+    assert!(err.contains("fastsecrets edit: recipients/all.txt changed during this run; nothing was written; run it again"), "{err}");
+    assert!(!err.contains("was added to recipients/all.txt"), "{err}");
+    assert_eq!(std::fs::read_to_string(t.list("all")).unwrap(), hand, "the change to the list was not kept");
+    assert!(!t.dir().join("recipients/all.txt.new").exists(), "a .new list was left");
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), head);
+    assert_eq!(t.origin_head(), head);
+    assert_eq!(t.git(&["status", "--porcelain"]), "M recipients/all.txt");
     assert!(store_files(&t) == files, "a store file changed");
     no_temp_left(&t);
 }
