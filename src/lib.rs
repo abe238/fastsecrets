@@ -560,10 +560,11 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
     trace::mark("scopes listed");
     // A label goes into messages on the terminal, so every byte of a file name outside
     // printable ASCII becomes `?` in it (store::scope_label): a file name cannot put an
-    // escape sequence or a bidi override there.
+    // escape sequence or a bidi override there. A file that is not a regular file (a link, a
+    // FIFO) is never followed or waited on: it counts as unreadable, as a folder does.
     let scopes: Vec<Scope> = files
         .into_iter()
-        .map(|f| Scope { label: store::scope_label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
+        .map(|f| Scope { label: store::scope_label(&f), bytes: store::read_regular(&store_dir.join(&f)).ok(), file: f })
         .collect();
     // The scope-name rule (B8), before any key is used: a scope file whose name breaks it is
     // refused, as `_check_store` refuses it for the bash commands. A file the policy refuses

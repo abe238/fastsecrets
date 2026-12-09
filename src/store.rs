@@ -204,6 +204,59 @@ pub enum Format {
     NotAFolder,
 }
 
+/// What `open_regular` refuses: a link, a FIFO, a socket or a device.
+#[derive(Debug)]
+pub struct NotRegular;
+
+impl std::fmt::Display for NotRegular {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("not a regular file")
+    }
+}
+
+impl std::error::Error for NotRegular {}
+
+/// A store file, recipients list or `recovery.pub`, opened as `format` is: O_RDONLY,
+/// O_NONBLOCK (a FIFO never blocks the open), O_NOFOLLOW (a link at its last component is
+/// refused, never followed), O_NOCTTY and O_CLOEXEC; then the open descriptor's fstat, and a
+/// regular file only. A link, FIFO, socket or device is `NotRegular`; a folder is EISDIR, as
+/// `std::fs::read` says it. Every other error as it is. O_NONBLOCK changes nothing for the
+/// read of a regular file.
+pub fn open_regular(path: &Path) -> io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY | libc::O_CLOEXEC)
+        .open(path)
+        .map_err(|e| if e.raw_os_error() == Some(libc::ELOOP) { io::Error::other(NotRegular) } else { e })?;
+    let kind = f.metadata()?.file_type();
+    if kind.is_dir() {
+        return Err(io::Error::from_raw_os_error(libc::EISDIR));
+    }
+    if !kind.is_file() {
+        return Err(io::Error::other(NotRegular));
+    }
+    Ok(f)
+}
+
+/// `open_regular`, then the whole file. No size limit.
+pub fn read_regular(path: &Path) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut f = open_regular(path)?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
+/// An error of these reads for a line: "not a regular file" for what `open_regular`
+/// refuses, else the error's kind, as the lines have always given it.
+pub fn why(e: &io::Error) -> String {
+    match e.get_ref().and_then(|i| i.downcast_ref::<NotRegular>()) {
+        Some(n) => n.to_string(),
+        None => e.kind().to_string(),
+    }
+}
+
 /// The longest `format` this version reads; a longer one is refused after 17 bytes.
 const FORMAT_MAX: usize = 16;
 

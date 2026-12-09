@@ -473,7 +473,9 @@ pub(crate) fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<Stri
         let b = n.as_bytes();
         let name = String::from_utf8_lossy(&b[..b.len() - 4]).into_owned();
         let list = dir.join(&n);
-        let text = std::fs::read(&list).map_err(|e| vec![format!("cannot read {}: {}", list.display(), e.kind())])?;
+        // A regular file only: a link (to a FIFO, or to a file outside the store) is refused.
+        let text =
+            crate::store::read_regular(&list).map_err(|e| vec![format!("cannot read {}: {}", list.display(), crate::store::why(&e))])?;
         let r = pq::parse_recipients(&text).map_err(|why| vec![format!("recipients/{name}.txt: {why}")])?;
         let mut files = Vec::new();
         for k in ["env", "logins"] {
@@ -495,7 +497,7 @@ pub(crate) fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<Stri
 fn header_limit(scopes: &[Scope], recorded: Option<&str>) -> Result<(), Vec<String>> {
     let mut over = Vec::new();
     for s in scopes.iter().filter(|s| s.mine) {
-        let Ok(r) = std::fs::read(&s.list).map_err(|_| ()).and_then(|t| pq::parse_recipients(&t).map_err(|_| ())) else {
+        let Ok(r) = crate::store::read_regular(&s.list).map_err(|_| ()).and_then(|t| pq::parse_recipients(&t).map_err(|_| ())) else {
             return Err(vec![format!("cannot read {}", s.list.display())]);
         };
         if recorded.is_some_and(|k| r.contains(k)) {
@@ -1072,14 +1074,14 @@ pub(crate) fn restore_list(who: &str, originals: &[(PathBuf, Vec<u8>)], list: &P
 
 /// The scope's recipients list, as it is now, parses and holds `recipient`.
 pub(crate) fn holds_key(s: &Scope, recipient: &str) -> bool {
-    std::fs::read(&s.list).ok().and_then(|t| pq::parse_recipients(&t).ok()).is_some_and(|r| r.contains(recipient))
+    crate::store::read_regular(&s.list).ok().and_then(|t| pq::parse_recipients(&t).ok()).is_some_and(|r| r.contains(recipient))
 }
 
 /// Every one of `files` passes the policy and opens with `rkey`. The plain text is
 /// zeroized as it is dropped.
 fn opens(files: &[PathBuf], rkey: &pq::FileKey) -> bool {
     files.iter().all(|f| {
-        std::fs::read(f).is_ok_and(|ct| matches!(pq::decrypt(&ct, &[rkey.identity() as &dyn age::Identity]), pq::Opened::Plain(_)))
+        crate::store::read_regular(f).is_ok_and(|ct| matches!(pq::decrypt(&ct, &[rkey.identity() as &dyn age::Identity]), pq::Opened::Plain(_)))
     })
 }
 
@@ -1155,7 +1157,10 @@ fn test(cfg: &Config, file: &Path) -> i32 {
     }
     for n in &lists {
         let shown = util::printable_name(n.as_bytes());
-        match std::fs::read(store.join("recipients").join(n)).map_err(|e| e.kind().to_string()).and_then(|t| pq::parse_recipients(&t)) {
+        match crate::store::read_regular(&store.join("recipients").join(n))
+            .map_err(|e| crate::store::why(&e))
+            .and_then(|t| pq::parse_recipients(&t))
+        {
             Ok(r) if r.contains(rkey.recipient()) => errln!("  recipients/{shown}: holds this key"),
             Ok(_) => {
                 misses += 1;
@@ -1175,7 +1180,7 @@ fn test(cfg: &Config, file: &Path) -> i32 {
     let mut bad = 0;
     for n in &files {
         let shown = util::printable_name(n.as_bytes());
-        let opened = std::fs::read(store.join("store").join(n))
+        let opened = crate::store::read_regular(&store.join("store").join(n))
             .map(|ct| pq::decrypt(&ct, &[rkey.identity() as &dyn age::Identity]))
             .unwrap_or(pq::Opened::Error("cannot be read"));
         match opened {
@@ -1517,9 +1522,26 @@ mod tests {
         assert_eq!(std::fs::read(&list).unwrap(), before);
     }
 
+    /// A list that is a link (here to a file outside the store) is refused before anything
+    /// is written: the file it leads to is as it was, and the link is still a link.
+    #[test]
+    fn add_to_list_refuses_a_link() {
+        let dir = crate::testutil::TempDir::new("rec-link");
+        let (_, mine) = pq::generate_key();
+        let (_, rk) = pq::generate_key();
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, format!("# me\n{mine}\n")).unwrap();
+        let list = dir.path().join("all.txt");
+        std::os::unix::fs::symlink(&outside, &list).unwrap();
+        let why = add_to_list(&list, &rk).err().expect("a list that is a link was written");
+        assert!(why.contains("not a regular file"), "{why}");
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), format!("# me\n{mine}\n"));
+        assert!(std::fs::symlink_metadata(&list).unwrap().file_type().is_symlink());
+    }
+
     /// A list that cannot be put back says so, never that it was put back: in a folder that
-    /// cannot be written, appending to the list still works, its put-back (a temp file and
-    /// a rename) does not.
+    /// cannot be written, the new list (a temp file and a rename) cannot be written, so the
+    /// list is as it was and no put-back is claimed; a put-back there fails and says so.
     #[test]
     fn a_put_back_that_fails_says_so() {
         use std::os::unix::fs::PermissionsExt;
@@ -1541,9 +1563,11 @@ mod tests {
             println!("a_put_back_that_fails_says_so: the folder is writable at mode 555 (root?): not checked");
             return;
         }
-        // Twice is a repeated recipient: refused, and the put-back fails.
-        let why = add_to_list(&list, &rk).unwrap_err();
-        assert!(why.ends_with("; could not put its list back (permission denied)"), "the failed put-back was not reported");
+        let before = std::fs::read(&list).unwrap();
+        let why = add_to_list(&list, &rk).err().expect("a list in a folder that cannot be written was written");
+        assert_eq!(why, format!("cannot write {}: permission denied", list.display()));
+        assert_eq!(std::fs::read(&list).unwrap(), before);
+        assert_eq!(put_back(&list, b"# me\n"), Err("could not put its list back (permission denied)".to_string()));
         assert!(!restore_list(INIT, &[(list.clone(), b"# me\n".to_vec())], &list));
         assert!(restore_list(INIT, &[], &list), "a list that was never saved is not a failure");
     }

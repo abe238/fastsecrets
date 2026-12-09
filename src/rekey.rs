@@ -156,9 +156,10 @@ fn run() -> i32 {
     };
     let mut refused = 0;
     for n in &names {
-        // A file that cannot be read, or holds no age header, is not refused here (as
-        // `_check`): the `edit` of its scope names it.
-        let Ok(ct) = std::fs::read(files.join(n)) else { continue };
+        // A file that cannot be read (a link or a FIFO among them: never followed or waited
+        // on), or holds no age header, is not refused here (as `_check`): the `edit` of its
+        // scope names it.
+        let Ok(ct) = crate::store::read_regular(&files.join(n)) else { continue };
         let Ok(h) = pq::inspect(&ct) else { continue };
         if let Err(why) = pq::check(&h) {
             refused += 1;
@@ -270,7 +271,7 @@ fn run() -> i32 {
         added = Some(match res {
             Ok(how) => {
                 errln!("{REKEY}: added the recovery key to the recipients list of {} ({how})", names.join(" "));
-                Ok(to_add.iter().map(|s| (s.name.clone(), std::fs::read(&s.list).ok())).collect())
+                Ok(to_add.iter().map(|s| (s.name.clone(), crate::store::read_regular(&s.list).ok())).collect())
             }
             Err(why) => {
                 errln!("{REKEY}: {why}");
@@ -311,7 +312,7 @@ fn run() -> i32 {
         errln!("{REKEY}: scope {}: re-encrypting it to its list", s.name);
         let ran = handoff::spawn_and_wait("edit", &args, &[("_FASTSECRETS_LOCK_HELD", "1")], Some(lock.0.as_raw_fd()));
         // What `edit` installed: the list right after it returned (its pulls included).
-        let installed = std::fs::read(&s.list).ok();
+        let installed = crate::store::read_regular(&s.list).ok();
         done.push(match ran {
             Ok(st) if st.success() => Done::Moved(installed),
             Ok(st) => Done::Failed(match (st.code(), std::os::unix::process::ExitStatusExt::signal(&st)) {
