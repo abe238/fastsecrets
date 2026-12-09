@@ -78,6 +78,72 @@ has "it names the file it could not put back" "$out" "could not put store/mac.en
 D checkout -q -- store/mac.env.age
 yes "setup: clean again" test -z "$(D status --porcelain)"
 
+# ---- a write that fails while the scope is rewritten stops the command ----
+# _fastsecrets-apply writes the changed plain text to a new file, which then replaces the
+# scope's. A write to that file that fails (a full disk) must stop the command and leave
+# the scope as it was; the short file used to be installed, encrypted and pushed with exit
+# 0. The full disk is stood in for by two stand-ins first on PATH, with no disk filled:
+# chmod notes the new file's name when apply makes it private, and cat, when apply reads
+# the value file, makes that new file read-only first. Every write to it after that fails.
+FW="$T/failwrite"; mkdir -p "$FW"
+real_chmod="$(command -v chmod)"; real_cat="$(command -v cat)"
+cat >"$FW/chmod" <<SH
+#!/bin/sh
+case "\$1:\$2" in 600:*.new) printf '%s\n' "\$2" >"$T/apply-new" ;; esac
+exec "$real_chmod" "\$@"
+SH
+cat >"$FW/cat" <<SH
+#!/bin/sh
+if [ "\$#" = 1 ] && [ "\$1" = "\${_FASTSECRETS_VALFILE:-}" ] && [ -s "$T/apply-new" ]; then
+  "$real_chmod" 400 "\$("$real_cat" "$T/apply-new")"
+fi
+exec "$real_cat" "\$@"
+SH
+chmod +x "$FW/chmod" "$FW/cat"
+printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/ws.txt"
+printf 'WS_ONE=one\nWS_TWO=two\nWS_THREE=three\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/ws.txt" "$FASTSECRETS_DIR/store/ws.env.age"
+D add recipients/ws.txt store/ws.env.age; D commit -qm "scope ws"; D push -q 2>/dev/null
+for l in site-a site-b site-c; do printf 'pw-%s' "$l" | S login set "$l" --scope ws --user u >/dev/null 2>&1; done
+eq "setup: three logins" "$(plain ws logins | grep -c '^site-')" "3"
+ws_state() { D rev-parse HEAD; D status --porcelain; sum "$FASTSECRETS_DIR/store/ws.env.age"; sum "$FASTSECRETS_DIR/store/ws.logins.age"; }
+before="$(ws_state)"
+# set: the second of three secrets. The first is written; the line for the second and
+# the third fail.
+rm -f "$T/apply-new"
+out="$(printf 'new-two' | PATH="$FW:$PATH" "$FS" set WS_TWO --scope ws 2>&1)"; r=$?
+yes "setup: the stand-ins ran" test -s "$T/apply-new"
+eq "a write that fails while the scope is rewritten fails the set" "$r" "1"
+has "and says so" "$out" "fastsecrets set: could not write the changed scope"
+eq "the scope, the checkout and HEAD are as they were" "$(ws_state)" "$before"
+eq "all three secrets are there" "$(plain ws | grep -c '^WS_')" "3"
+eq "and nothing was pushed" "$(on_origin rev-parse main)" "$(D rev-parse HEAD)"
+# login set: the second of three logins. Its line goes in (cat had the file open before it
+# was made read-only); the newline after it and the third login fail.
+rm -f "$T/apply-new"
+out="$(printf 'new-pw' | PATH="$FW:$PATH" "$FS" login set site-b --scope ws 2>&1)"; r=$?
+yes "setup: the stand-ins ran" test -s "$T/apply-new"
+eq "a write that fails fails a login set" "$r" "1"
+has "and says so" "$out" "fastsecrets login set: could not write the changed scope"
+eq "the scope, the checkout and HEAD are as they were" "$(ws_state)" "$before"
+eq "all three logins are there" "$(plain ws logins | grep -c '^site-')" "3"
+# The rename that installs the new file, in the login branch: apply run as edit runs it,
+# with the folder made read-only when the value is read (the new file is written, the
+# rename fails). It used to exit 0 after a failed rename, and edit saw no change.
+AP="$T/apply"; mkdir -p "$AP"
+printf 'site-a\tu\tpw-a\thttps://a.invalid\tn\n' >"$AP/plain"; cp "$AP/plain" "$AP/plain.was"
+printf 'site-b\tu\tpw-b\thttps://b.invalid\tn' >"$AP/line"
+cat >"$FW/cat" <<SH
+#!/bin/sh
+if [ "\$#" = 1 ] && [ "\$1" = "\${_FASTSECRETS_VALFILE:-}" ]; then "$real_chmod" a-w "\$(dirname "\$1")"; fi
+exec "$real_cat" "\$@"
+SH
+PATH="$FW:$PATH" _FASTSECRETS_OP=login-set _FASTSECRETS_NAME=site-b _FASTSECRETS_VALFILE="$AP/line" \
+  /bin/bash "$BIN/_fastsecrets-apply" "$AP/plain" >/dev/null 2>&1; r=$?
+"$real_chmod" u+w "$AP"
+eq "a rename that fails fails apply" "$r" "1"
+yes "and the plain text is as it was" cmp -s "$AP/plain" "$AP/plain.was"
+rm -rf "$FW" "$AP"
+
 # ---- a list change that arrives after the commit stops the push ----
 # Another machine takes the server off a list between this run's commit and its pull (a
 # post-commit hook stands in for it, once, at a commit of SCOPE). The file this run wrote
