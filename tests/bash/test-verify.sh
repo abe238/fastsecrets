@@ -51,6 +51,25 @@ printf 'not a key value line\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR
 expect_problem "a malformed store" "malformed line"; restore
 printf 'garbage' >"$FASTSECRETS_DIR/store/all.env.age"; expect_problem "a corrupt ciphertext" "store/all.env.age cannot be read"; restore
 
+# A file this machine's key does not open (result 3): skipped when the scope's list does
+# not hold this machine, a problem when it does. Each file has as many entries as its list
+# has keys, so only the rule for result 3 speaks. Committed, so nothing is uncommitted.
+THIRD="$(mk_key "$T/third.key")"
+printf '# server\n%s\n' "$SERVER" >"$FASTSECRETS_DIR/recipients/srv.txt"
+printf 'S=1\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/srv.txt" "$FASTSECRETS_DIR/store/srv.env.age"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a scope for the server alone"
+out="$(V --offline)"; r=$?
+eq "a scope this machine is not in: verify passes" "$r" "0"
+has "and its file is skipped" "$out" "ok: store/srv.env.age: not for this machine"
+mkdir -p "$T/other-list"; printf '# server\n%s\n# third\n%s\n' "$SERVER" "$THIRD" >"$T/other-list/two.txt"
+printf '# me\n%s\n# server\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/two.txt"
+printf 'T=1\n' | "$_FASTSECRETS_BIN" _encrypt "$T/other-list/two.txt" "$FASTSECRETS_DIR/store/two.env.age"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a scope whose file this machine cannot open"
+out="$(V --offline)"; r=$?
+eq "a scope this machine is in and cannot open: verify fails" "$r" "1"
+has "and it is named" "$out" "problem: this machine is in recipients/two.txt but cannot decrypt store/two.env.age: run 'fastsecrets edit --reencrypt two' on a machine that can"
+git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~2
+
 # A script that others can write is a way in. Checked on a copy of the scripts.
 cp -R "$BIN" "$T/bincopy"; chmod 775 "$T/bincopy/fastsecrets-get"
 out="$("$T/bincopy/fastsecrets-verify" --offline 2>&1)"; r=$?

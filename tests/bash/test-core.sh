@@ -139,7 +139,7 @@ yes "and pushed" test "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)" = "$(git -C 
 # ---- reencrypt after a recipients change ----
 printf '# third\n%s\n' "$(mk_key "$T/third.key")" >>"$FASTSECRETS_DIR/recipients/all.txt"
 no "a recipients change with no re-encrypt is refused, not ignored" E "$T/ed-noop" all
-no "the new key cannot read yet" opens "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
+rc "the new key cannot read yet: not for this key" 3 opens "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "re-encrypt" S edit --reencrypt all
 yes "the new key can read after the re-encrypt" opens "$T/third.key" "$FASTSECRETS_DIR/store/all.env.age"
 eq "the content is unchanged by a re-encrypt" "$(S get ALPHA)" "alpha-NEW"
@@ -316,12 +316,15 @@ d="$T/h/.fastsecrets"
 eq "non-default values reach the binary" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s")" \
   "$T/d|$T/k|$T/s / $T/d|$T/k|$T/s"
 eq "all unset: the defaults, and nothing exported" "$(libenv)" "$d/store|$d/key.txt|$d/state / unset|unset|unset"
-eq "the store unset" "$(libenv FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s" | cut -d' ' -f1)" "$d/store|$T/k|$T/s"
-eq "the key unset" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_STATE_DIR="$T/s" | cut -d' ' -f1)" "$T/d|$d/key.txt|$T/s"
-eq "the state folder unset" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" | cut -d' ' -f1)" "$T/d|$T/k|$d/state"
-eq "the store empty" "$(libenv FASTSECRETS_DIR= FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s" | cut -d' ' -f1)" "$d/store|$T/k|$T/s"
-eq "the key empty" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY= FASTSECRETS_STATE_DIR="$T/s" | cut -d' ' -f1)" "$T/d|$d/key.txt|$T/s"
-eq "the state folder empty" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR= | cut -d' ' -f1)" "$T/d|$T/k|$d/state"
+eq "the store unset" "$(libenv FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s")" "$d/store|$T/k|$T/s / unset|$T/k|$T/s"
+eq "the key unset" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_STATE_DIR="$T/s")" "$T/d|$d/key.txt|$T/s / $T/d|unset|$T/s"
+eq "the state folder unset" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k")" "$T/d|$T/k|$d/state / $T/d|$T/k|unset"
+# An empty store or key name the caller exported is set to the default where it stands, so
+# a program the helper starts inherits the default; the state folder has a name of its own
+# in the library (STATE_DIR), so its empty value is passed on as it came.
+eq "the store empty" "$(libenv FASTSECRETS_DIR= FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s")" "$d/store|$T/k|$T/s / $d/store|$T/k|$T/s"
+eq "the key empty" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY= FASTSECRETS_STATE_DIR="$T/s")" "$T/d|$d/key.txt|$T/s / $T/d|$d/key.txt|$T/s"
+eq "the state folder empty" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR=)" "$T/d|$T/k|$d/state / $T/d|$T/k|"
 # The folder that holds a call's standard error: private, and gone when the helper ends.
 sd="$(_FASTSECRETS_BIN="$fake" /bin/bash -c '. "$1/_fastsecrets-lib"; _fs_start "fastsecrets test"; printf "%s %s" "$(ls -ld "$_fs_d" | cut -c1-10)" "$_fs_d"' _ "$BIN")"
 eq "the standard error folder is private" "${sd%% *}" "drwx------"

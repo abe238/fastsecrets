@@ -12,7 +12,7 @@ eq "note" "$(S login get github.com --field note)" "personal"
 eq "no trailing newline" "$(S login get github.com | wc -c | tr -d ' ')" "10"
 yes "logins go to the mac scope by default" test -f "$FASTSECRETS_DIR/store/mac.logins.age"
 no "and not to the scope the server reads" test -f "$FASTSECRETS_DIR/store/all.logins.age"
-no "the server's key cannot open them" opens "$T/server.key" "$FASTSECRETS_DIR/store/mac.logins.age"
+rc "the server's key cannot open them: not for this key" 3 opens "$T/server.key" "$FASTSECRETS_DIR/store/mac.logins.age"
 
 # The usage text in a direct run of the helper, with no binary named (no hand-off) and only
 # recipients/all.txt: the default it cannot work out is none, and --help and a usage error
@@ -102,6 +102,13 @@ yes "re-encrypt 'all' to this machine and a recovery key" S edit --reencrypt all
 yes "an 'all' that reaches only this machine is the default" bash -c "printf 'solo-pw' | '$FS' login set solo.example"
 eq "it went to 'all'" "$(S login get solo.example)" "solo-pw"
 has "and is in the all scope" "$(plain all logins)" "solo.example"
+# A machine's key under a '# recovery' comment, which recovery.pub does not record, is a
+# machine: 'all' then reaches two of them and is not the default.
+has "with the recorded recovery key, 'all' is the default" "$(S login --help 2>&1)" "(here: all)"
+cp "$FASTSECRETS_DIR/recipients/all.txt" "$T/all.keep"
+printf '# me\n%s\n# recovery\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/all.txt"
+has "a machine under a '# recovery' comment counts as a machine" "$(S login --help 2>&1)" "(here: none, pass --scope)"
+cp "$T/all.keep" "$FASTSECRETS_DIR/recipients/all.txt"
 
 hasnt "passwords are never logged" "$(cat "$T/state/access.log")" "new-pw-2"
 has "login reads are logged" "$(cat "$T/state/access.log")" "login-get"

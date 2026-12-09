@@ -103,7 +103,7 @@ git -C "$FASTSECRETS_DIR" push -q 2>/dev/null
 refused "set after the list was committed" bash -c "printf 'v' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
 yes "and the removed machine still reads" opens "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "a person can re-encrypt" S edit --reencrypt all
-no "and the removed machine is cut off" opens "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
+rc "and the removed machine is cut off: not for this key" 3 opens "$T/server.key" "$FASTSECRETS_DIR/store/all.env.age"
 yes "once the store carries the list, an agent's set works again" \
   bash -c "printf 'v' | FASTSECRETS_AGENT=1 '$FS' set ANY --scope all"
 # Adding a machine cuts nobody off: an agent's set still works mid-enrollment.
