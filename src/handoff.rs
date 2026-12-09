@@ -127,12 +127,16 @@ pub fn exec(cmd: &[u8], args: &[OsString]) -> i32 {
 
 /// Whether the hand-off checks the store before running `cmd` (canonical): the commands
 /// that read or change it, and `log seal` and `log verify`. Not when the first argument asks
-/// for help or the version, so help answers with no store. `sync run` checks the store
-/// itself, inside the script; `init`, `update`, `help`, the rest of `log` and of `sync`
-/// are not checked.
+/// for help or the version, so help answers with no store; for `log` and `login`, not when
+/// the second asks for help either (`log seal --help`, `login set -h`), which their scripts
+/// answer before they read the store. `sync run` checks the store itself, inside the
+/// script; `init`, `update`, `help`, the rest of `log` and of `sync` are not checked.
 fn store_checked(cmd: &[u8], args: &[OsString]) -> bool {
     let first = args.first().map(|a| a.as_bytes());
     if matches!(first, Some(b"-h" | b"--help" | b"-V" | b"--version")) {
+        return false;
+    }
+    if matches!(cmd, b"log" | b"login") && matches!(args.get(1).map(|a| a.as_bytes()), Some(b"-h" | b"--help")) {
         return false;
     }
     match cmd {

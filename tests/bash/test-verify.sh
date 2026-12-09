@@ -100,6 +100,39 @@ printf 'LEAK=1\n' >"$FASTSECRETS_DIR/store/$E.env"
 esc_problem "a plaintext file named with an escape" "problem: plaintext file inside the store folder: $FASTSECRETS_DIR/store/e?[31m.env"; restore
 cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/$E.txt"
 esc_problem "a private key in a file named with an escape" "problem: a private age key is inside the store folder: $FASTSECRETS_DIR/e?[31m.txt"; restore
+# The same three with U+009B and U+202E in the name: a ? for each byte outside printable
+# ASCII, and the name as it is never reaches the output. Written out: this script runs in
+# a UTF-8 locale.
+for i in 1 2; do
+  case "$i" in
+    1) N="$(printf 'x\302\23331m')"; shown='x??31m' ;;
+    2) N="$(printf 'a\342\200\256b')"; shown='a???b' ;;
+  esac
+  for w in unexpected plaintext key; do
+    case "$w" in
+      unexpected) printf 'LEAK=1\n' >"$FASTSECRETS_DIR/store/$N"; want="problem: unexpected file in the store: store/$shown (plain text" ;;
+      plaintext) printf 'LEAK=1\n' >"$FASTSECRETS_DIR/store/$N.env"; want="problem: plaintext file inside the store folder: $FASTSECRETS_DIR/store/$shown.env" ;;
+      key) cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/$N.txt"; want="problem: a private age key is inside the store folder: $FASTSECRETS_DIR/$shown.txt" ;;
+    esac
+    out="$(V --offline)"; r=$?
+    eq "$w named $shown: verify fails" "$r" "1"
+    has "$w named $shown: it is named" "$out" "$want"
+    case "$out" in *"$N"*) fail "$w named $shown: the name as it is reached the output" ;; *) pass ;; esac
+    restore
+  done
+done
+# The store's own folder is the person's path: it keeps its letters (only control bytes
+# become ?), and the name inside it is cleaned as above.
+CAFE="$T/caf$(printf '\303\251')"
+mv "$FASTSECRETS_DIR" "$CAFE"
+N="$(printf 'x\302\23331m')"
+printf 'LEAK=1\n' >"$CAFE/store/$N.env"; cp "$FASTSECRETS_KEY" "$CAFE/$N.txt"
+out="$(FASTSECRETS_DIR="$CAFE" V --offline)"; r=$?
+eq "a store at a path with a letter outside ASCII: verify fails" "$r" "1"
+has "the plaintext file is named under the path as it is" "$out" "problem: plaintext file inside the store folder: $CAFE/store/x??31m.env"
+has "the private key is named under the path as it is" "$out" "problem: a private age key is inside the store folder: $CAFE/x??31m.txt"
+rm -f "$CAFE/store/$N.env" "$CAFE/$N.txt"
+mv "$CAFE" "$FASTSECRETS_DIR"
 rm -f "$FASTSECRETS_DIR/.edit.lock"; mkdir "$FASTSECRETS_DIR/.edit.lock"; expect_problem "a version 1 lock directory" "left by version 1"; rmdir "$FASTSECRETS_DIR/.edit.lock"; restore
 plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age" <"$T/m"
 expect_problem "a name in two scopes" "defined in both"; restore
@@ -251,10 +284,18 @@ git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~1
 yes "with recovery.pub back, verify passes again" S verify --offline
 
 # ---- a list whose name is not a scope name ----
-# Named, its control bytes shown as ?, never sent to the terminal. Each list holds this
-# machine's key and the recovery key, so only the name speaks.
-for n in "$(printf 'e\033[31m')" Prod -h; do
-  shown="${n//[[:cntrl:]]/?}"
+# Named, each byte outside printable ASCII shown as ? (a control byte, U+009B, U+202E),
+# never sent to the terminal. Each list holds this machine's key and the recovery key, so
+# only the name speaks. The shown names are written out: this script runs in a UTF-8
+# locale, where a bash range would match by character.
+for i in 1 2 3 4 5; do
+  case "$i" in
+    1) n="$(printf 'e\033[31m')"; shown='e?[31m' ;;
+    2) n=Prod; shown=Prod ;;
+    3) n=-h; shown=-h ;;
+    4) n="$(printf 'x\302\23331m')"; shown='x??31m' ;;
+    5) n="$(printf 'a\342\200\256b')"; shown='a???b' ;;
+  esac
   printf '# me\n%s\n# recovery\n%s\n' "$ME" "$RK" >"$FASTSECRETS_DIR/recipients/$n.txt"
   git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a list named against the rule"
   out="$(V --offline)"; r=$?
@@ -262,6 +303,7 @@ for n in "$(printf 'e\033[31m')" Prod -h; do
   has "list $shown.txt: it is named" "$out" "problem: recipients/$shown.txt: not a scope name (a-z, 0-9, _ and - only, not starting with -, and not a Windows device name)"
   eq "list $shown.txt: nothing else is a problem" "$(printf '%s\n' "$out" | grep -c '^problem:')" "1"
   case "$out" in *$'\033'*) fail "list $shown.txt: an escape byte reached the output" ;; *) pass ;; esac
+  case "$n" in Prod|-h) ;; *) case "$out" in *"$n"*) fail "list $shown.txt: the name as it is reached the output" ;; *) pass ;; esac ;; esac
   git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~1
 done
 yes "with those lists gone, verify passes again" S verify --offline

@@ -105,6 +105,15 @@ pub fn sanitize(b: &[u8]) -> Vec<u8> {
     b.iter().map(|&c| if c < 0x20 || c == 0x7f { b'?' } else { c }).collect()
 }
 
+/// A file name from the store tree (a store file or a list), for a line on the terminal:
+/// bytes 0x20-0x7e as they are, every other byte `?`, one per byte, as bash
+/// `${x//[! -~]/?}` in the C locale. Such a name can come with a pull, and a UTF-8 C1
+/// control (U+009B) or a bidi override (U+202E) in it must not reach the terminal. Log
+/// fields and a person's own paths keep `sanitize`.
+pub fn printable_name(b: &[u8]) -> String {
+    b.iter().map(|&c| if (0x20..=0x7e).contains(&c) { c as char } else { '?' }).collect()
+}
+
 /// Reads `r` to its end, at most `limit` bytes, into a buffer that never leaves a copy
 /// behind: when it must grow, the bytes move to a new zeroizing buffer and the old one is
 /// wiped as it drops (a plain `read_to_end` reallocates and frees the old copy as is).
@@ -168,5 +177,12 @@ mod tests {
         assert_eq!(unhex(b"0G"), None);
         assert_eq!(unhex(b"ABCD"), None);
         assert_eq!(sanitize(b"a\tb\nc\x7f\xc3\xa9"), b"a?b?c?\xc3\xa9".to_vec());
+    }
+
+    #[test]
+    fn printable_name_is_one_question_mark_per_byte_outside_printable_ascii() {
+        assert_eq!(printable_name(b" a-z_~.env.age"), " a-z_~.env.age");
+        assert_eq!(printable_name("x\u{9b}31m\u{202e}\u{1b}\x7f\x00".as_bytes()), "x??31m??????");
+        assert_eq!(printable_name(b"\xff\xc3\xa9"), "???");
     }
 }

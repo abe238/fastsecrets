@@ -153,7 +153,7 @@ fn recorded_or_stop(store: &Path) -> Result<Option<String>, String> {
 
 /// A recipients file as `_encrypt` reads it, or its one-line reason.
 fn read_list(file: &Path) -> Result<pq::Recipients, String> {
-    let text = std::fs::read(file).map_err(|_| format!("cannot read the recipients file {}", file.display()))?;
+    let text = crate::store::read_regular(file).map_err(|_| format!("cannot read the recipients file {}", file.display()))?;
     pq::parse_recipients(&text).map_err(|why| format!("{}: {why}", file.display()))
 }
 
@@ -179,8 +179,9 @@ pub(crate) fn recorded_recovery_key(store: &Path) -> Recorded {
     if std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
         return Recorded::None;
     }
+    // A regular file only: a link (to a FIFO or anything else) or a FIFO cannot be read.
     let mut text = Vec::new();
-    let read = std::fs::File::open(&path).and_then(|f| f.take(MAX + 1).read_to_end(&mut text));
+    let read = crate::store::open_regular(&path).and_then(|f| f.take(MAX + 1).read_to_end(&mut text));
     if read.is_err() || text.len() as u64 > MAX {
         return Recorded::Unreadable;
     }
@@ -197,17 +198,21 @@ pub(crate) const COMMENT: &str = "# recovery (offline key in a passphrase-locked
 /// Adds the comment line and the key to a recipients list (a newline first if its last
 /// line has none), then checks that the list still parses and that its files' header stays
 /// under the limit (D14); if not, the list is put back. Returns the list as it was.
-/// `recovery init` and `_add_recovery` add the key here.
+/// `recovery init` and `_add_recovery` add the key here. Only a regular file is read (a
+/// link is refused, never followed), and the new list is written to a temp file and renamed
+/// over the old one (`pq::write_file`), never appended through a link.
 pub(crate) fn add_to_list(list: &Path, recipient: &str) -> Result<Vec<u8>, String> {
-    let original = std::fs::read(list).map_err(|e| format!("cannot read {}: {}", list.display(), e.kind()))?;
-    let mut add = Vec::new();
-    if original.last().is_some_and(|&b| b != b'\n') {
-        add.push(b'\n');
+    use crate::store::{read_regular, why};
+    let original = read_regular(list).map_err(|e| format!("cannot read {}: {}", list.display(), why(&e)))?;
+    let mut new = original.clone();
+    if new.last().is_some_and(|&b| b != b'\n') {
+        new.push(b'\n');
     }
-    add.extend_from_slice(format!("{COMMENT}\n{recipient}\n").as_bytes());
-    let appended = std::fs::OpenOptions::new().append(true).open(list).and_then(|mut f| f.write_all(&add));
-    let check = appended.map_err(|e| format!("cannot write {}: {}", list.display(), e.kind())).and_then(|()| {
-        let r = std::fs::read(list).map_err(|e| format!("cannot read {}: {}", list.display(), e.kind()))?;
+    new.extend_from_slice(format!("{COMMENT}\n{recipient}\n").as_bytes());
+    // A write that fails leaves the list as it was (the rename is its last step): nothing
+    // to put back.
+    pq::write_file(list, &new).map_err(|e| format!("cannot write {}: {}", list.display(), e.kind()))?;
+    let check = read_regular(list).map_err(|e| format!("cannot read {}: {}", list.display(), why(&e))).and_then(|r| {
         let r = pq::parse_recipients(&r).map_err(|why| format!("{} with the recovery key: {why}", list.display()))?;
         if r.header_bytes() > pq::MAX_HEADER {
             return Err(format!("its files would need up to {} header bytes, over the limit of {}", r.header_bytes(), pq::MAX_HEADER));
@@ -244,7 +249,7 @@ fn decrypt(args: &[OsString]) -> i32 {
         Ok(k) => k,
         Err(code) => return code,
     };
-    let Ok(ct) = std::fs::read(file) else {
+    let Ok(ct) = crate::store::read_regular(file) else {
         errln!("fastsecrets {OP}: cannot read {}", file.display());
         return UNREADABLE;
     };
@@ -280,7 +285,8 @@ fn decrypt(args: &[OsString]) -> i32 {
 
 /// `_check [FILE...]`: the policy pre-pass (W5), one process for all of a command's files,
 /// no key read. For each file the policy refuses, one line on standard output: the file as
-/// given (control bytes replaced), `: refused: ` and the reason `_decrypt` gives, from the
+/// given (control bytes replaced in its folder part, every byte outside printable ASCII in
+/// its name), `: refused: ` and the reason `_decrypt` gives, from the
 /// functions `pq::decrypt` calls. 4 when any was refused, else 0 (no file at all included).
 /// A file that cannot be read or holds no readable age header is not refused here:
 /// `_decrypt` gives it 5. A failed write is 1.
@@ -288,10 +294,15 @@ fn check(args: &[OsString]) -> i32 {
     const OP: &str = "_check";
     let mut out = String::new();
     for f in args {
-        let Ok(ct) = std::fs::read(f) else { continue };
+        let Ok(ct) = crate::store::read_regular(Path::new(f)) else { continue };
         let Ok(h) = pq::inspect(&ct) else { continue };
         if let Err(why) = pq::check(&h) {
-            out.push_str(&String::from_utf8_lossy(&util::sanitize(f.as_bytes())));
+            // The folder part is the caller's (`store/` from bash; a person's own path keeps
+            // today's rule); the file name can come with a pull: `util::printable_name`.
+            let b = f.as_bytes();
+            let cut = b.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
+            out.push_str(&String::from_utf8_lossy(&util::sanitize(&b[..cut])));
+            out.push_str(&util::printable_name(&b[cut..]));
             out.push_str(": refused: ");
             out.push_str(&why);
             out.push('\n');
@@ -406,7 +417,7 @@ fn inspect(args: &[OsString]) -> i32 {
     const OP: &str = "_inspect";
     let [file] = args else { return usage("_inspect FILE") };
     let file = Path::new(file);
-    let Ok(ct) = std::fs::read(file) else {
+    let Ok(ct) = crate::store::read_regular(file) else {
         return fail(OP, &format!("cannot read {}", file.display()));
     };
     let h = match pq::inspect(&ct) {

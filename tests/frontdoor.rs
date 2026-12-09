@@ -1237,6 +1237,12 @@ fn help_and_the_unchecked_commands_need_no_store() {
         vec!["log"],
         vec!["log", "NAME"],
         vec!["log", "-n", "3"],
+        // A sub-command's help: -h or --help right after `log seal`, `log verify` or any
+        // `login` sub-command.
+        vec!["log", "seal", "--help"],
+        vec!["log", "verify", "-h"],
+        vec!["login", "set", "--help"],
+        vec!["login", "list", "-h"],
     ]);
     for args in &handed {
         let o = run(args);
@@ -1244,6 +1250,20 @@ fn help_and_the_unchecked_commands_need_no_store() {
         let want = fastsecrets::handoff::canonical(args[0].as_bytes());
         assert_eq!(std::fs::read(&marker).unwrap(), [want, b" "].concat(), "{args:?}");
         std::fs::remove_file(&marker).unwrap();
+    }
+    // Not widened: help further on, a version flag in that place, and help after another
+    // command's option are still checked (exit 1 with no store, no script started).
+    for args in [
+        &["login", "set", "NAME", "--help"][..],
+        &["login", "list", "-V"],
+        &["log", "seal", "--version"],
+        &["edit", "--reencrypt", "--help"],
+        &["verify", "--offline", "--help"],
+    ] {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", s(&o.stderr));
+        assert!(s(&o.stderr).contains("fastsecrets: no store at"), "{args:?}: {}", s(&o.stderr));
+        assert!(!marker.exists(), "{args:?}: a script ran");
     }
     for (args, code) in [
         (&["version"][..], 0),

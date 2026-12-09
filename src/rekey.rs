@@ -11,7 +11,8 @@
 //! say which scopes moved. Nothing here undoes a scope another `edit` finished.
 //!
 //! git: the caller's, found on PATH (as `recovery init` runs it). The commands this binary
-//! runs itself: `rev-parse --git-dir` and `remote get-url origin` (is the store a repository,
+//! runs itself: `--version` (is git there and working, before the lock), `rev-parse
+//! --git-dir` and `remote get-url origin` (is the store a repository,
 //! with a remote); for the one commit that adds the recovery key to lists with no store file
 //! (`recovery::publish`), `rev-parse -q --verify HEAD`, `add`, `commit`, `pull --rebase
 //! --autostash`, `ls-files -u` and `push`, and to undo that commit, `rebase --abort`, `log -1`,
@@ -124,6 +125,16 @@ fn run() -> i32 {
         Ok(k) => k.recipient().to_string(),
         Err(code) => return code,
     };
+    // A git that is missing, or there and failing, stops the run before the lock and before
+    // any list is touched, as it stops `recovery init`: the commit of lists with no store file
+    // and every `edit` need it.
+    let git = Git(store);
+    if let Err(lines) = git.working() {
+        for l in &lines {
+            errln!("{REKEY}: {l}");
+        }
+        return 1;
+    }
 
     // Step 4: the store lock, held until the report (each `edit` inherits it), and signals
     // noted, as `recovery init` has them while it drives `edit`: a signal stops the wait
@@ -145,15 +156,16 @@ fn run() -> i32 {
     };
     let mut refused = 0;
     for n in &names {
-        // A file that cannot be read, or holds no age header, is not refused here (as
-        // `_check`): the `edit` of its scope names it.
-        let Ok(ct) = std::fs::read(files.join(n)) else { continue };
+        // A file that cannot be read (a link or a FIFO among them: never followed or waited
+        // on), or holds no age header, is not refused here (as `_check`): the `edit` of its
+        // scope names it.
+        let Ok(ct) = crate::store::read_regular(&files.join(n)) else { continue };
         let Ok(h) = pq::inspect(&ct) else { continue };
         if let Err(why) = pq::check(&h) {
             refused += 1;
             errln!(
                 "{REKEY}: not read: store/{}: refused: {why}. Nothing is read from a store that holds a file this tool refuses; restore or remove that file with git",
-                String::from_utf8_lossy(&util::sanitize(n.as_bytes()))
+                util::printable_name(n.as_bytes())
             );
         }
     }
@@ -223,7 +235,6 @@ fn run() -> i32 {
     // or undone (as `recovery init` adds it to them), so that `verify` finds it on every
     // list. A list without this machine's key too: with no file, adding a key locks no one
     // out and reads nothing.
-    let git = Git(store);
     let to_add: Vec<&Scope> = match &rk {
         Some(k) => before.iter().filter(|s| s.files.is_empty() && !holds_key(s, k)).collect(),
         None => Vec::new(),
@@ -260,7 +271,7 @@ fn run() -> i32 {
         added = Some(match res {
             Ok(how) => {
                 errln!("{REKEY}: added the recovery key to the recipients list of {} ({how})", names.join(" "));
-                Ok(to_add.iter().map(|s| (s.name.clone(), std::fs::read(&s.list).ok())).collect())
+                Ok(to_add.iter().map(|s| (s.name.clone(), crate::store::read_regular(&s.list).ok())).collect())
             }
             Err(why) => {
                 errln!("{REKEY}: {why}");
@@ -301,7 +312,7 @@ fn run() -> i32 {
         errln!("{REKEY}: scope {}: re-encrypting it to its list", s.name);
         let ran = handoff::spawn_and_wait("edit", &args, &[("_FASTSECRETS_LOCK_HELD", "1")], Some(lock.0.as_raw_fd()));
         // What `edit` installed: the list right after it returned (its pulls included).
-        let installed = std::fs::read(&s.list).ok();
+        let installed = crate::store::read_regular(&s.list).ok();
         done.push(match ran {
             Ok(st) if st.success() => Done::Moved(installed),
             Ok(st) => Done::Failed(match (st.code(), std::os::unix::process::ExitStatusExt::signal(&st)) {
@@ -320,8 +331,9 @@ fn run() -> i32 {
     // bring a scope or change a list after that scope's `edit` ran. A scope that was not
     // there before, and a scope whose list is not what it was left at (the list `edit`
     // installed for one it moved, the list as first read for the rest), changed during the
-    // run; so did a scope that had no store file and has one now. A failed scope is reported
-    // as failed.
+    // run; so did a scope whose set of store files is not what it was at the start (a scope
+    // that had none and has one now, or one a pull gave its env or logins file after its
+    // `edit` chose what to re-encrypt). A failed scope is reported as failed.
     let mut changed: Vec<String> = Vec::new();
     let mut late_lines: Vec<String> = Vec::new();
     match read_scopes(store, &me) {
@@ -333,8 +345,10 @@ fn run() -> i32 {
                     Done::Failed(_) | Done::NotStarted => continue,
                 };
                 let now = after.iter().find(|a| a.name == s.name);
-                let new_file = now.is_some_and(|a| s.files.is_empty() && !a.files.is_empty());
-                if now.is_none() || now.map(|a| a.text.as_slice()) != left || new_file {
+                // `files` is built in the same order both times (env, then logins), so this
+                // compares the two sets.
+                let files_changed = now.is_some_and(|a| a.files != s.files);
+                if now.is_none() || now.map(|a| a.text.as_slice()) != left || files_changed {
                     changed.push(s.name.clone());
                 }
             }

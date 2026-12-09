@@ -659,6 +659,91 @@ fn a_file_a_pull_brings_to_a_scope_with_none_is_named() {
     assert!(t.file("mm.env.age").exists(), "the pull did not bring mm's file");
 }
 
+/// A scope with only a logins file, whose env file another machine pushed under the old list:
+/// the pull of the scope's own `edit --reencrypt --logins` brings the env file, which that
+/// edit never re-encrypts. The scope is named "changed during the run", exit 1, never
+/// "moved"; a second run moves both files.
+#[test]
+fn a_logins_only_scope_that_gains_an_env_file_in_its_own_pull_is_named() {
+    let t = T::new("gains-env");
+    let b = other(&t, "b");
+    let ab = format!("# this machine\n{}\n# b\n{}\n", t.me, b.r);
+    std::fs::write(t.list("a"), &ab).unwrap();
+    std::fs::write(t.file("a.logins.age"), encrypt_to(&[&t.me, &b.r], TWO_LOGINS)).unwrap();
+    t.publish();
+    // Another machine writes a.env.age under the list as committed (b still on it).
+    let env = encrypt_to(&[&t.me, &b.r], ONE);
+    t.push_from_clone("env", |d| std::fs::write(d.join("store/a.env.age"), &env).unwrap());
+    // This machine takes b off the list, as the README says, and runs rekey.
+    std::fs::write(t.list("a"), format!("# this machine\n{}\n", t.me)).unwrap();
+    let (code, _, err) = rekey(&t);
+    assert_eq!(code, 1, "{err}");
+    has(&err, "fastsecrets rekey: scope a: changed during the run; run fastsecrets rekey again\n");
+    assert!(!err.contains("scope a: moved"), "{err}");
+    assert!(opens_with(&t.file("a.env.age"), &b.text), "the pulled env file was re-encrypted after all");
+    // The second run moves both: the env file, and the logins file after it.
+    let (code, _, err) = rekey(&t);
+    assert_eq!(code, 0, "{err}");
+    has(&err, "fastsecrets rekey: scope a: moved\n");
+    for f in ["a.env.age", "a.logins.age"] {
+        assert!(!opens_with(&t.file(f), &b.text), "{f} still opens with the key taken off");
+        assert!(opens_with(&t.file(f), &std::fs::read_to_string(t.s.key()).unwrap()), "{f} no longer opens here");
+    }
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+}
+
+/// A scope with only an env file, which gains a logins file (written under the old list by
+/// another machine) in a later scope's pull, after its own edit ran: named "changed during
+/// the run", exit 1; a second run moves both files.
+#[test]
+fn an_env_only_scope_that_gains_a_logins_file_in_a_later_pull_is_named() {
+    let t = T::new("gains-logins");
+    let b = other(&t, "b");
+    std::fs::write(t.list("aa"), format!("# this machine\n{}\n# b\n{}\n", t.me, b.r)).unwrap();
+    std::fs::write(t.file("aa.env.age"), encrypt_to(&[&t.me, &b.r], ONE)).unwrap();
+    std::fs::write(t.list("bb"), format!("# this machine\n{}\n", t.me)).unwrap();
+    std::fs::write(t.file("bb.env.age"), encrypt_to(&[&t.me], TWO)).unwrap();
+    t.publish();
+    let late = t.s.root.join("aa.logins.age");
+    std::fs::write(&late, encrypt_to(&[&t.me, &b.r], TWO_LOGINS)).unwrap();
+    std::fs::write(t.list("aa"), format!("# this machine\n{}\n", t.me)).unwrap();
+    // Once, at the first pull after aa's re-encryption reached the origin (bb's): another
+    // machine adds store/aa.logins.age and pushes.
+    let (git, gate, origin, other_dir) = (real_git(), t.gate(), t.s.root.join("origin.git"), t.s.root.join("other"));
+    exec_file(
+        &t.gate().join("on-pull"),
+        &format!(
+            "#!/bin/sh\n[ -e '{gate}/moved' ] && exit 0\n\
+             case \"$('{git}' -C '{origin}' log -1 --format=%s main)\" in\n  'fastsecrets edit: update aa scope'*) ;;\n  *) exit 0 ;;\nesac\n\
+             : >'{gate}/moved'\n\
+             '{git}' clone -q '{origin}' '{o}' || exit 1\n\
+             cp '{late}' '{o}/store/aa.logins.age' || exit 1\n\
+             '{git}' -C '{o}' add -A || exit 1\n\
+             '{git}' -C '{o}' commit -q -m 'another machine' || exit 1\n\
+             '{git}' -C '{o}' push -q origin main\n",
+            git = git.display(),
+            gate = gate.display(),
+            origin = origin.display(),
+            o = other_dir.display(),
+            late = late.display(),
+        ),
+    );
+    let (code, _, err) = rekey(&t);
+    assert!(t.gate().join("moved").exists(), "the other machine never pushed:\n{err}");
+    assert_eq!(code, 1, "{err}");
+    has(&err, "fastsecrets rekey: scope aa: changed during the run; run fastsecrets rekey again\n");
+    has(&err, "fastsecrets rekey: scope bb: moved\n");
+    assert!(!err.contains("scope aa: moved"), "{err}");
+    assert!(opens_with(&t.file("aa.logins.age"), &b.text), "the pulled logins file was re-encrypted after all");
+    let (code, _, err) = rekey(&t);
+    assert_eq!(code, 0, "{err}");
+    has(&err, "fastsecrets rekey: scope aa: moved\n");
+    for f in ["aa.env.age", "aa.logins.age"] {
+        assert!(!opens_with(&t.file(f), &b.text), "{f} still opens with the key taken off");
+    }
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+}
+
 /// A list with no store file that rekey gave the recorded recovery key, changed by a pull
 /// during the run (after rekey's commit, before the lists are compared): named "changed
 /// during the run", exit 1. The list is compared with what the commit left, read right
@@ -844,6 +929,47 @@ fn the_lock_held_by_another_process() {
     assert_eq!(t.state(), before);
     assert!(store_files(&t) == files, "a store file changed");
     drop(held);
+}
+
+/// A git that is there and fails (as an Xcode license prompt makes every git call exit 69),
+/// and no git at all: rekey stops before the lock and before any list is touched, as
+/// `recovery init` does, exit 1, nothing changed. The store has a list with no store file
+/// and a recorded recovery key, the one case where rekey writes a list itself.
+#[test]
+fn a_git_that_fails_or_is_missing_stops_it_before_anything() {
+    let t = T::new("badgit");
+    let (c, rk) = (other(&t, "c"), other(&t, "rk"));
+    std::fs::write(t.dir().join("recovery.pub"), format!("{}\n", rk.r)).unwrap();
+    std::fs::write(t.list("aa"), format!("# this machine\n{}\n", t.me)).unwrap();
+    std::fs::write(t.list("one"), format!("# this machine\n{}\n# recovery\n{}\n", t.me, rk.r)).unwrap();
+    std::fs::write(t.file("one.env.age"), encrypt_to(&[&t.me, &rk.r], ONE)).unwrap();
+    t.publish();
+    std::fs::write(t.list("one"), format!("# this machine\n{}\n# c\n{}\n# recovery\n{}\n", t.me, c.r, rk.r)).unwrap();
+    let bad = t.s.root.join("badgit");
+    std::fs::create_dir_all(&bad).unwrap();
+    exec_file(&bad.join("git"), "#!/bin/sh\necho 'xcode license stub' >&2\nexit 69\n");
+    let none = t.s.root.join("nogit");
+    std::fs::create_dir_all(&none).unwrap();
+    let (before, files) = (t.state(), store_files(&t));
+    // The failing git first on PATH; for no git, the empty folder alone (/usr/bin has one).
+    let failing = format!("{}:{}:{}:/usr/bin:/bin", bad.display(), t.s.root.join("decoys").display(), t.s.root.join("stubs").display());
+    for (what, path, want) in [
+        (
+            "a failing git",
+            failing,
+            "fastsecrets rekey: git is installed but not working; refusing to change the store until git works\n\
+             fastsecrets rekey:   xcode license stub\n",
+        ),
+        ("no git", none.display().to_string(), "fastsecrets rekey: git is not installed; cannot sync the store\n"),
+    ] {
+        let mut cmd = t.cmd(&["rekey"]);
+        cmd.env("PATH", path);
+        let (code, out, err) = run_cmd(&t, cmd);
+        assert_eq!((code, out.as_str()), (1, ""), "{what}: {err}");
+        assert_eq!(err, want, "{what}");
+        assert_eq!(t.state(), before, "{what}");
+        assert!(store_files(&t) == files, "{what}: a store file changed");
+    }
 }
 
 /// In an AI agent's shell rekey is refused, one line, before anything else; nothing changed.

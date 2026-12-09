@@ -1391,6 +1391,46 @@ fn recovery_test_names_each_result() {
     assert!(log.lines().any(|l| l.contains("\trecovery-test\t")), "no access log line");
 }
 
+/// A recipients list and a store file that are links to a FIFO outside the store: `recovery
+/// test` names each, never waits on the FIFO, and exits 1. (The old reads waited for ever: the
+/// short limit here fails the test instead.)
+#[test]
+fn recovery_test_names_a_list_or_store_file_that_is_not_a_regular_file() {
+    let t = T::new("test-links");
+    let (text, rk) = new_key();
+    std::fs::write(t.dir().join("recovery.pub"), format!("{rk}\n")).unwrap();
+    std::fs::write(t.list("all"), format!("# me\n{}\n{COMMENT}\n{rk}\n", t.me)).unwrap();
+    std::fs::write(t.file("all.env.age"), encrypt_to(&[&t.me, &rk], "ALPHA=alpha-value-1\n")).unwrap();
+    let away = t.s.root.join("away");
+    std::fs::create_dir(&away).unwrap();
+    let pipe = away.join("pipe");
+    let c = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+    // SAFETY: mkfifo with a NUL-terminated path inside the sandbox.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    std::os::unix::fs::symlink(&pipe, t.list("zz")).unwrap();
+    std::os::unix::fs::symlink(&pipe, t.file("zz.env.age")).unwrap();
+    let file = t.s.root.join("rk.age");
+    prefab(&file, &text, PREFAB);
+    let mut next = Some(PREFAB);
+    let (code, out) = on_pty(&mut t.cmd(&["recovery", "test", file.to_str().unwrap()]), Duration::from_secs(30), |_, prompt| {
+        if prompt {
+            next.take().map(|a| a.as_bytes().to_vec())
+        } else {
+            None
+        }
+    });
+    let out = scrubbed(&out, &[PREFAB.as_bytes()]);
+    assert_eq!(code, 1, "{}", last_lines(&out));
+    for want in [
+        "recipients/all.txt: holds this key",
+        "recipients/zz.txt: refused (not a regular file)",
+        "all.env.age: opens with the recovery key",
+        "zz.env.age: DOES NOT open (cannot be read)",
+    ] {
+        assert!(out.contains(want), "wanted {want:?} in: {}", last_lines(&out));
+    }
+}
+
 /// A folder of the store that is there and cannot be listed is never taken for an empty
 /// one: `recovery test` names it and exits 1 (store/ and recipients/ in turn), and `init`
 /// stops in step 1, before any prompt, and makes nothing. Each folder's mode is put back
