@@ -755,3 +755,246 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     assert_eq!(s(&head.stdout).trim(), "fastsecrets init: all scope");
     no_decoy_started(&decoys);
 }
+
+// ---- the store check (plan D9) ----------------------------------------------------------
+
+/// Every path below `dir` with its mode, size and modification time, sorted: a listing to
+/// compare before and after.
+fn listing(dir: &Path) -> Vec<String> {
+    let mut v = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            let m = std::fs::symlink_metadata(&p).unwrap();
+            v.push(format!("{} {:o} {} {:?}", p.display(), m.permissions().mode(), m.len(), m.modified().ok()));
+            if m.is_dir() {
+                todo.push(p);
+            }
+        }
+    }
+    v.sort();
+    v
+}
+
+/// A stub for every handed-off command that adds its name to `marker`.
+fn marking_stubs(p: &Prefix, marker: &Path) {
+    for c in fastsecrets::handoff::COMMANDS {
+        p.stub(c, &format!("printf '{c} ' >>'{}'", marker.display()));
+    }
+}
+
+/// The checked commands (plan D9) with the arguments each is run with, and whether the
+/// binary answers it itself. Usage errors and agent refusals of the handed-off ones come
+/// after the check; those of the native `get`, `run` and `recovery` stay before it.
+const CHECKED: &[(&[&str], bool)] = &[
+    (&["set", "NAME"], false),
+    (&["set"], false),
+    (&["rm", "NAME", "--yes"], false),
+    (&["delete", "NAME", "--yes"], false),
+    (&["remove", "NAME", "--yes"], false),
+    (&["list"], false),
+    (&["list", "--bogus"], false),
+    (&["edit"], false),
+    (&["edit", "--reencrypt", "all"], false),
+    (&["purge"], false),
+    (&["login", "list"], false),
+    (&["login", "rm", "example.com", "--yes"], false),
+    (&["load"], false),
+    (&["verify"], false),
+    (&["export", "x.csv"], false),
+    (&["log", "seal"], false),
+    (&["log", "verify"], false),
+    (&["get", "NAME", "--copy"], false),
+    (&["run", "P=login:example.com", "--", "true"], false),
+    (&["get", "NAME"], true),
+    (&["get", "A", "B"], true),
+    (&["run", "NAME", "--", "true"], true),
+    (&["recovery", "init"], true),
+    (&["recovery", "test", "x"], true),
+];
+
+/// Plan D9, through the real binary: every checked command, native and handed off, with and
+/// without an agent's marker, against each state a store can be in that this version does
+/// not read. Each stops with exit 1 and the state's one line, nothing on standard output, no
+/// script started, and HOME as it was. The control: on a fine store each goes on.
+#[test]
+fn every_checked_command_stops_on_a_store_this_version_does_not_read() {
+    let p = Prefix::new("matrix");
+    let marker = p.root.join("ran");
+    marking_stubs(&p, &marker);
+    let cases = p.root.join("cases");
+    std::fs::create_dir_all(cases.join("empty")).unwrap();
+    std::fs::create_dir_all(cases.join("no-format/.git")).unwrap();
+    std::fs::create_dir_all(cases.join("other-format")).unwrap();
+    std::fs::write(cases.join("other-format/format"), "2\n").unwrap();
+    std::fs::write(cases.join("a-file"), "x").unwrap();
+    std::fs::create_dir_all(cases.join("fine")).unwrap();
+    std::fs::write(cases.join("fine/format"), "1\n").unwrap();
+    let line = |case: &str| {
+        let d = cases.join(case).display().to_string();
+        match case {
+            "missing" | "empty" => format!("fastsecrets: no store at {d}; run: fastsecrets init\n"),
+            "no-format" => format!(
+                "fastsecrets: {d} has no format file, so fastsecrets 1.0 does not read it (a new store: run fastsecrets init; a cloned store: restore format with git)\n"
+            ),
+            "other-format" => format!("fastsecrets: {d}/format is not one this version reads (a newer fastsecrets made it, or it is damaged)\n"),
+            _ => format!("fastsecrets: {d} is not a folder\n"),
+        }
+    };
+    let run = |args: &[&str], case: &str, agent: bool| {
+        let mut c = p.cmd(&p.bin());
+        c.args(args).env("FASTSECRETS_DIR", cases.join(case)).stdin(Stdio::null());
+        if agent {
+            c.env("FASTSECRETS_AGENT", "1");
+        }
+        retry_busy(|| c.output())
+    };
+    let home = p.root.join("home");
+    let before = listing(&home);
+    for case in ["missing", "empty", "no-format", "other-format", "a-file"] {
+        for agent in [false, true] {
+            for (args, _) in CHECKED {
+                let o = run(args, case, agent);
+                let label = format!("{case}, agent {agent}, {args:?}");
+                assert_eq!(o.status.code(), Some(1), "{label}: {}", s(&o.stderr));
+                assert_eq!(s(&o.stderr), line(case), "{label}");
+                assert!(o.stdout.is_empty(), "{label}: {}", s(&o.stdout));
+                assert!(!marker.exists(), "{label}: a script ran: {}", std::fs::read_to_string(&marker).unwrap_or_default());
+                assert_eq!(listing(&home), before, "{label}: HOME changed");
+            }
+        }
+    }
+    // The control: a fine store. Each handed-off command runs its script; each native one
+    // goes on to the key or the terminal.
+    for (args, native) in CHECKED {
+        let o = run(args, "fine", false);
+        let err = s(&o.stderr);
+        assert!(!err.contains("no store at") && !err.contains("format"), "{args:?}: {err}");
+        assert_eq!(marker.exists(), !native, "{args:?}: {err}");
+        let _ = std::fs::remove_file(&marker);
+    }
+}
+
+/// Plan D9: what is not checked answers as before on a machine with no store. Help and the
+/// version of every checked command; init, sync, update, help and the rest of log; the
+/// native key, chip-helper and version, the usage errors of the native commands, and the
+/// hidden operations.
+#[test]
+fn help_and_the_unchecked_commands_need_no_store() {
+    let p = Prefix::new("unchecked");
+    let marker = p.root.join("ran");
+    marking_stubs(&p, &marker);
+    let missing = p.root.join("missing");
+    let run = |args: &[&str]| {
+        let mut c = p.cmd(&p.bin());
+        c.args(args).env("FASTSECRETS_DIR", &missing).stdin(Stdio::null());
+        retry_busy(|| c.output())
+    };
+    let mut handed: Vec<Vec<&str>> = Vec::new();
+    for w in ["set", "rm", "delete", "remove", "list", "edit", "purge", "login", "load", "verify", "export", "log"] {
+        for h in ["-h", "--help", "-V", "--version"] {
+            handed.push(vec![w, h]);
+        }
+    }
+    handed.extend([
+        vec!["get", "--help", "--copy"],
+        vec!["init"],
+        vec!["init", "--file"],
+        vec!["sync", "status"],
+        vec!["sync", "install"],
+        vec!["sync", "remove"],
+        vec!["sync", "run"],
+        vec!["update"],
+        vec!["help", "set"],
+        vec!["log"],
+        vec!["log", "NAME"],
+        vec!["log", "-n", "3"],
+    ]);
+    for args in &handed {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {}", s(&o.stderr));
+        let want = fastsecrets::handoff::canonical(args[0].as_bytes());
+        assert_eq!(std::fs::read(&marker).unwrap(), [want, b" "].concat(), "{args:?}");
+        std::fs::remove_file(&marker).unwrap();
+    }
+    for (args, code) in [
+        (&["version"][..], 0),
+        (&["-V"], 0),
+        (&["get", "--help"], 0),
+        (&["run", "--help"], 0),
+        (&["help", "get"], 0),
+        (&["help", "run"], 0),
+        (&["get", "1BAD"], 2),
+        (&["run", "NAME"], 2),
+        (&["recovery"], 2),
+        (&["recovery", "--help"], 0),
+        (&["recovery", "init", "--bogus"], 2),
+        (&["recovery", "test", "x", "y"], 2),
+        (&["chip-helper", "--help"], 0),
+        (&["key"], 1),
+        (&["key", "--help"], 0),
+        (&["_pubkey", "x", "y"], 2),
+        (&["_store"], 3),
+    ] {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(code), "{args:?}: {}", s(&o.stderr));
+        assert!(!s(&o.stderr).contains("no store at"), "{args:?}: {}", s(&o.stderr));
+        assert!(!marker.exists(), "{args:?}");
+    }
+}
+
+/// Plan 5.6: on a machine with no store and a 0.x store folder, one line after the "no
+/// store" line names it, once, as `~/.config/fastsecrets`. Only that the folder is there is
+/// looked at (mode 000 here). Never without the folder, with HOME unset or empty, or for a
+/// store that is there but refused.
+#[test]
+fn the_0x_notice_follows_only_the_no_store_line() {
+    let p = Prefix::new("notice");
+    let marker = p.root.join("ran");
+    marking_stubs(&p, &marker);
+    let home = p.root.join("home");
+    let missing = p.root.join("missing");
+    let notice = "fastsecrets: a 0.x store is at ~/.config/fastsecrets; 1.0.0 does not read it. \
+                  See https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md\n";
+    let line = |d: &Path| format!("fastsecrets: no store at {}; run: fastsecrets init\n", d.display());
+    let run = |args: &[&str], home: Option<&Path>, dir: Option<&Path>| {
+        let mut c = p.cmd(&p.bin());
+        c.env_remove("HOME").args(args).stdin(Stdio::null());
+        if let Some(h) = home {
+            c.env("HOME", h);
+        }
+        if let Some(d) = dir {
+            c.env("FASTSECRETS_DIR", d);
+        }
+        retry_busy(|| c.output())
+    };
+    let words: [&[&str]; 4] = [&["list"], &["get", "NAME"], &["run", "NAME", "--", "true"], &["recovery", "test", "x"]];
+    for args in words {
+        assert_eq!(s(&run(args, Some(&home), Some(&missing)).stderr), line(&missing), "no 0.x folder: {args:?}");
+    }
+    let old = home.join(".config/fastsecrets");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o000)).unwrap();
+    for args in words {
+        let o = run(args, Some(&home), Some(&missing));
+        assert_eq!(o.status.code(), Some(1));
+        assert_eq!(s(&o.stderr), format!("{}{notice}", line(&missing)), "{args:?}");
+    }
+    // The default store path, as on a machine that only ever had 0.x.
+    std::fs::remove_dir_all(home.join(".fastsecrets")).unwrap();
+    let default = home.join(".fastsecrets/store");
+    assert_eq!(s(&run(&["list"], Some(&home), None).stderr), format!("{}{notice}", line(&default)));
+    // HOME unset or empty: no notice.
+    let empty = Path::new("");
+    for h in [None, Some(empty)] {
+        assert_eq!(s(&run(&["list"], h, Some(&missing)).stderr), line(&missing), "HOME {h:?}");
+        assert_eq!(s(&run(&["get", "NAME"], h, Some(&missing)).stderr), line(&missing), "HOME {h:?}");
+    }
+    // A store that is there but refused: its own line only.
+    std::fs::create_dir_all(missing.join(".git")).unwrap();
+    let err = s(&run(&["list"], Some(&home), Some(&missing)).stderr);
+    assert!(err.contains("has no format file") && !err.contains("0.x"), "{err}");
+    assert!(!marker.exists());
+    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o700)).unwrap();
+}

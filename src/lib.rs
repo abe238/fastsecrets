@@ -507,6 +507,14 @@ impl Read {
 pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Read, i32> {
     let cfg = Config::from_env();
     trace::mark("args, hygiene, config");
+    // The store's format file, before the key and anything else (plan D9, 5.3 item 1).
+    let state = store::format(&cfg.secrets_dir);
+    if state != store::Format::Fine {
+        disarm_watchdog();
+        store::report(&cfg.secrets_dir, &state);
+        return Err(1);
+    }
+    trace::mark("store format checked");
 
     // Any readable non-directory, as `age -i` takes it: a pipe (FASTSECRETS_KEY=/dev/stdin) is valid, not only a regular file.
     // Opened first and looked at through the open file: on macOS, `stat` of /dev/stdin fails

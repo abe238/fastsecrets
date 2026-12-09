@@ -163,9 +163,206 @@ pub fn resolve(name: &[u8], readable: &[(&str, &[u8])], now: i64) -> Answer {
     }
 }
 
+// ---- the store's format file (plan D9) ------------------------------------------------
+
+/// What the store's `format` file says. [`format`] is the one place that decides it: the
+/// hand-off, the native reads, `recovery` and `_store` all ask it, and bash never decides
+/// it itself.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Format {
+    /// `format` is a regular file holding exactly `1\n`.
+    Fine,
+    /// The store path does not exist, or is a folder with nothing in it.
+    NoStore,
+    /// A folder with entries (`.git` alone counts) and no `format` file.
+    NoFormat,
+    /// `format` holds other bytes, is empty or too long, is not a regular file, or cannot be
+    /// opened or read; or the folder cannot be listed.
+    Unreadable,
+    /// The store path is a file, a link that leads nowhere, or below a file.
+    NotAFolder,
+}
+
+/// The longest `format` this version reads; a longer one is refused after 17 bytes.
+const FORMAT_MAX: usize = 16;
+
+/// The store's state, for one open on the read path: `<dir>/format` opened once
+/// (non-blocking, never following a link at its last component), its fstat, and a read of at
+/// most 17 bytes. The folder is listed only when `format` is missing, to tell "no store yet"
+/// from "no format file".
+pub fn format(dir: &Path) -> Format {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY)
+        .open(dir.join("format"));
+    let mut f = match opened {
+        Ok(f) => f,
+        Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) => return missing(dir),
+        Err(_) => return Format::Unreadable,
+    };
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Format::Unreadable;
+    }
+    let mut buf = [0u8; FORMAT_MAX + 1];
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return Format::Unreadable,
+        }
+    }
+    if &buf[..n] == b"1\n" {
+        Format::Fine
+    } else {
+        Format::Unreadable
+    }
+}
+
+/// `format` is not there: no store yet, a folder without one, or no folder at all.
+fn missing(dir: &Path) -> Format {
+    match std::fs::metadata(dir) {
+        Ok(m) if m.is_dir() => match std::fs::read_dir(dir).map(|mut d| d.next()) {
+            Ok(None) => Format::NoStore,
+            Ok(Some(Ok(_))) => Format::NoFormat,
+            Ok(Some(Err(_))) | Err(_) => Format::Unreadable,
+        },
+        Ok(_) => Format::NotAFolder,
+        // Nothing there, or a link that leads nowhere.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if std::fs::symlink_metadata(dir).is_ok() {
+                Format::NotAFolder
+            } else {
+                Format::NoStore
+            }
+        }
+        Err(e) if e.raw_os_error() == Some(libc::ENOTDIR) => Format::NotAFolder,
+        Err(_) => Format::Unreadable,
+    }
+}
+
+/// The line for a store that is not fine, with the path as given and its control bytes as
+/// `?`. None for a fine store.
+pub fn format_line(dir: &Path, state: &Format) -> Option<String> {
+    let d = String::from_utf8_lossy(&crate::util::sanitize(dir.as_os_str().as_bytes())).into_owned();
+    Some(match state {
+        Format::Fine => return None,
+        Format::NoStore => format!("fastsecrets: no store at {d}; run: fastsecrets init"),
+        Format::NoFormat => format!(
+            "fastsecrets: {d} has no format file, so fastsecrets 1.0 does not read it \
+             (a new store: run fastsecrets init; a cloned store: restore format with git)"
+        ),
+        Format::Unreadable => {
+            format!("fastsecrets: {d}/format is not one this version reads (a newer fastsecrets made it, or it is damaged)")
+        }
+        Format::NotAFolder => format!("fastsecrets: {d} is not a folder"),
+    })
+}
+
+/// The one line about a 0.x store (plan 5.6), after the "no store" line.
+const OLD_STORE_NOTICE: &str = "fastsecrets: a 0.x store is at ~/.config/fastsecrets; 1.0.0 does not read it. \
+See https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md";
+
+/// The check's lines on standard error for a store that is not fine: its line, then, when
+/// there is no store yet and `$HOME/.config/fastsecrets` is a folder, the 0.x notice. Only
+/// whether that folder exists is looked at: nothing in it is read, listed or opened.
+pub fn report(dir: &Path, state: &Format) {
+    use std::io::Write;
+    let Some(line) = format_line(dir, state) else { return };
+    // Each line in one write, so a terminal never shows part of one.
+    let say = |l: &str| {
+        let _ = std::io::stderr().write_all(format!("{l}\n").as_bytes());
+    };
+    say(&line);
+    if *state == Format::NoStore {
+        let old = crate::util::env_nonempty("HOME").map(|h| Path::new(&h).join(".config/fastsecrets"));
+        if old.is_some_and(|p| std::fs::metadata(p).is_ok_and(|m| m.is_dir())) {
+            say(OLD_STORE_NOTICE);
+        }
+    }
+}
+
+/// The check before a command reads or writes anything (plan D9, 5.3 item 1): true for a
+/// fine store; otherwise its lines (`report`) and false, and the command exits 1.
+pub fn check(dir: &Path) -> bool {
+    let state = format(dir);
+    report(dir, &state);
+    state == Format::Fine
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every row of plan D9's table, through the one function that decides it.
+    #[test]
+    fn format_states() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = crate::testutil::TempDir::new("format");
+        let d = |n: &str| t.path().join(n);
+        let store = |n: &str, bytes: Option<&[u8]>| {
+            std::fs::create_dir_all(d(n)).unwrap();
+            if let Some(b) = bytes {
+                std::fs::write(d(n).join("format"), b).unwrap();
+            }
+            d(n)
+        };
+        assert_eq!(format(&store("fine", Some(b"1\n"))), Format::Fine);
+        assert_eq!(format(&d("nothing-there")), Format::NoStore);
+        assert_eq!(format(&d("nothing-there/below")), Format::NoStore);
+        assert_eq!(format(&store("empty", None)), Format::NoStore);
+        std::fs::create_dir(store("git-only", None).join(".git")).unwrap();
+        assert_eq!(format(&d("git-only")), Format::NoFormat);
+        std::fs::create_dir(store("files", None).join("store")).unwrap();
+        assert_eq!(format(&d("files")), Format::NoFormat);
+        for (n, b) in [
+            ("two", &b"2\n"[..]),
+            ("empty-file", b""),
+            ("no-newline", b"1"),
+            ("crlf", b"1\r\n"),
+            ("twice", b"1\n1\n"),
+            ("long", &[b'1'; 17]),
+            ("longer", &[b'1'; 4096]),
+        ] {
+            assert_eq!(format(&store(n, Some(b))), Format::Unreadable, "{n}");
+        }
+        // Not a regular file: a link (even to a good one), a folder, a FIFO.
+        std::os::unix::fs::symlink(d("fine/format"), store("link", None).join("format")).unwrap();
+        assert_eq!(format(&d("link")), Format::Unreadable);
+        std::fs::create_dir(store("folder", None).join("format")).unwrap();
+        assert_eq!(format(&d("folder")), Format::Unreadable);
+        let fifo = std::ffi::CString::new(store("fifo", None).join("format").as_os_str().as_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert_eq!(format(&d("fifo")), Format::Unreadable);
+        // The store path: a file, a link that leads nowhere, below a file; a link to a good
+        // store is that store.
+        std::fs::write(d("a-file"), "x").unwrap();
+        assert_eq!(format(&d("a-file")), Format::NotAFolder);
+        assert_eq!(format(&d("a-file/below")), Format::NotAFolder);
+        std::os::unix::fs::symlink(d("gone"), d("dangling")).unwrap();
+        assert_eq!(format(&d("dangling")), Format::NotAFolder);
+        std::os::unix::fs::symlink(d("fine"), d("to-fine")).unwrap();
+        assert_eq!(format(&d("to-fine")), Format::Fine);
+        // A folder that cannot be listed, with no format in it (root lists anything).
+        let locked = store("locked", None);
+        std::fs::create_dir(locked.join("store")).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o300)).unwrap();
+        if std::fs::read_dir(&locked).is_err() {
+            assert_eq!(format(&locked), Format::Unreadable);
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // The lines: one each, the path's control bytes as `?`, none for a fine store.
+        assert_eq!(format_line(&d("fine"), &Format::Fine), None);
+        let odd = Path::new("/tmp/a\x1b[31mb");
+        assert_eq!(format_line(odd, &Format::NoStore).unwrap(), "fastsecrets: no store at /tmp/a?[31mb; run: fastsecrets init");
+        assert_eq!(format_line(odd, &Format::NotAFolder).unwrap(), "fastsecrets: /tmp/a?[31mb is not a folder");
+        assert!(format_line(odd, &Format::Unreadable).unwrap().starts_with("fastsecrets: /tmp/a?[31mb/format is not one"));
+        assert!(format_line(odd, &Format::NoFormat).unwrap().starts_with("fastsecrets: /tmp/a?[31mb has no format file"));
+    }
 
     #[test]
     fn name_check() {

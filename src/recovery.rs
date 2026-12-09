@@ -138,6 +138,11 @@ pub fn main(args: &[OsString]) -> i32 {
             _ => file = Some(PathBuf::from(a)),
         }
     }
+    let cfg = Config::from_env();
+    // The store's format file (plan D9), before the terminal, the passphrase and the key.
+    if !crate::store::check(&cfg.secrets_dir) {
+        return 1;
+    }
     // The passphrase is typed by a person, at a terminal: never through a pipe, an argument
     // or the environment.
     // SAFETY: isatty has no preconditions.
@@ -145,7 +150,6 @@ pub fn main(args: &[OsString]) -> i32 {
         errln!("fastsecrets recovery: needs a terminal: you type the passphrase yourself");
         return 1;
     }
-    let cfg = Config::from_env();
     if !init {
         let Some(file) = file else {
             errln!("{TEST}: which file? e.g. fastsecrets recovery test ~/fastsecrets-pq-recovery-key.age");
