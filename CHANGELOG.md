@@ -66,6 +66,10 @@
 
 ### Changed
 
+- The Mac binary loads Security.framework and CoreFoundation the first time a chip key is
+  used; 0.6.0 linked them at launch. Measured on an Apple silicon Mac, a chip read with the
+  helper that stays running is 0.83 ms faster at p50 and a key-file read 1.05 ms faster.
+  `cargo install` builds the same; `--features prelink-frameworks` gives the old linking.
 - With no store, `verify` and `log verify` print the one line that says there is no store,
   on standard error.
 

@@ -738,12 +738,13 @@ fn an_index_that_is_not_a_regular_file_is_ignored() {
     }
 }
 
-/// macOS: which libraries a software-key read loads. The default build links
-/// Security.framework and CoreFoundation at launch (this is also the detector's positive
-/// control); built with `--no-default-features` a software-key read loads neither.
+/// macOS: which libraries a software-key read loads. Built with `--features
+/// prelink-frameworks` it links Security.framework and CoreFoundation at launch (this is also
+/// the detector's positive control, run by CI's macOS test legs); the default build's
+/// software-key read loads neither.
 #[cfg(target_os = "macos")]
 #[test]
-fn software_key_read_loads_the_frameworks_only_in_the_default_build() {
+fn software_key_read_loads_the_frameworks_only_in_the_prelinked_build() {
     let s = Sandbox::new("dyld");
     s.scope("a.env.age", b"FOO=1\n");
     let o = s.cmd().args(["get", "FOO"]).env("DYLD_PRINT_LIBRARIES", "1").output().unwrap();

@@ -83,7 +83,8 @@ checked only when it is done for the release at hand.
       `FASTSECRETS_SPEED_BASELINE` the tarball's `bin/fastsecrets`), the cargo command
       prefixed with `/usr/bin/caffeinate -i` so the Mac does not sleep in the 45 minutes:
       `/usr/bin/caffeinate -i cargo test --locked --test chip_speed -- --ignored --nocapture`.
-      The gate (row 3 against row 1): a post-quantum chip read at most 4 ms slower at p50
+      The gate (row 8, the on-demand build the release ships, against row 1): a
+      post-quantum chip read with the helper that stays running at most 4 ms slower at p50
       than 0.6.0's, back to back. A row that is busy, has more than 1% failed reads, has
       too few successful reads or is not served gives no verdict, and so does a run whose
       results.txt says "run: NOT VALID": run again (2 more Secure Enclave keys, so the

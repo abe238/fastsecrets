@@ -47,6 +47,11 @@ jobs:
         run: cargo test --locked
       - name: bash suite
         run: tests/bash/run-all.sh
+      # The prelinked build (feature prelink-frameworks, not shipped since 1.0.0) stays built,
+      # and its software-key read is the library detector's positive control.
+      - name: cargo test, the prelinked build
+        if: runner.os == 'macOS' && matrix.age == 'v1.4.0'
+        run: cargo test --locked --features prelink-frameworks --test cli software_key_read_loads_the_frameworks_only_in_the_prelinked_build
       # tests/install-local.sh runs v0.6.0's installer and updater from that tag, and fails
       # in CI when the tag is missing: fetch that one tag (the checkout has none).
       - name: The v0.6.0 tag for install-local
