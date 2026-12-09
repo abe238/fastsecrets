@@ -137,7 +137,13 @@ for damage in list recovery; do
     sed -i '$d' "$T/stubs.log"
   fi
   eq "$damage: verify finds a problem" "$r" "1"
-  has "$damage: verify names the list" "$out" "problem: recipients/srv.txt does not read: $FASTSECRETS_DIR/$want"
+  if [ "$damage" = list ]; then
+    has "$damage: verify names the list" "$out" "problem: recipients/srv.txt does not read: $FASTSECRETS_DIR/$want"
+  else
+    # recovery.pub once, not once for each list that reads through it.
+    has "$damage: verify names recovery.pub" "$out" "problem: recovery.pub does not read: $FASTSECRETS_DIR/recovery.pub"
+    hasnt "$damage: and no list for it" "$out" "problem: recipients/"
+  fi
   has "$damage: and goes on" "$out" "fastsecrets verify: "
   out="$(printf 'pw' | S login set new.example 2>&1 >/dev/null)"; r=$?
   eq "$damage: login set has no default scope" "$r" "1"

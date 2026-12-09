@@ -38,7 +38,7 @@ if command -v sha256sum >/dev/null 2>&1; then (cd "$W/rel" && sha256sum "fastsec
 else (cd "$W/rel" && shasum -a 256 "fastsecrets-$T.tar.gz" >SHA256SUMS); fi
 
 mkdir -p "$W/home" "$W/stubs" "$W/decoys"
-for c in security launchctl crontab osascript pbcopy pbpaste sudo; do
+for c in security launchctl crontab osascript pbcopy pbpaste sudo tmutil fdesetup; do
   printf '#!/bin/sh\nexit 1\n' >"$W/stubs/$c"; chmod +x "$W/stubs/$c"
 done
 # Nothing here runs stock age: decoys named age, age-keygen and age-plugin-se come first on

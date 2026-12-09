@@ -6,7 +6,8 @@
 #   - HOME itself is moved into a fresh temp dir, so a path a test forgets to name still
 #     resolves inside it; FASTSECRETS_DIR, FASTSECRETS_KEY and the state dir are set inside it too;
 #   - the backend is 'age', so no read or write goes to a keychain;
-#   - launchctl, crontab, security, osascript, pbcopy, pbpaste and sudo are replaced on
+#   - launchctl, crontab, security, osascript, pbcopy, pbpaste and sudo (and, always,
+#     tmutil and fdesetup) are replaced on
 #     PATH by stubs that fail, so a path that would reach the login session, the
 #     keychain, the clipboard or root cannot (the one absolute path, /usr/bin/dscl in
 #     'export', sits behind a terminal check that no test passes);
@@ -104,6 +105,10 @@ printf '#!/bin/sh\nprintf "%%s\\n" "${0##*/}" >>"%s/stubs.log"\nexit 1\n' "$T" >
 stubs="crontab sudo"
 system_tests || stubs="$stubs security osascript pbcopy pbpaste"
 for c in $stubs; do cp "$T/nope/launchctl" "$T/nope/$c"; done
+# verify's Time Machine and FileVault questions: failing stand-ins in every mode, system
+# tests included, so verify says "could not check"; a test that wants an answer puts its
+# own first on PATH. Not logged: a question changes nothing.
+for c in tmutil fdesetup; do printf '#!/bin/sh\nexit 1\n' >"$T/nope/$c"; done
 chmod +x "$T/nope"/*
 export PATH="$T/nope:$PATH"
 # No helper runs stock age (W5): decoys named age, age-keygen and age-plugin-se come first

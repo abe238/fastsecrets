@@ -1485,16 +1485,6 @@ mod tests {
         assert!(same(b"", b""));
     }
 
-    /// The comment line the bash side still reads (fastsecrets-verify's recovery check, until
-    /// it reads recovery.pub). fastsecrets-login tells the recovery key by recovery.pub.
-    #[test]
-    fn the_comment_line_is_the_one_bash_reads() {
-        assert!(COMMENT.starts_with("# recovery"));
-        let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
-        let text = std::fs::read_to_string(lib.join("fastsecrets-verify")).unwrap();
-        assert!(text.contains("'^# recovery") || text.contains("/^# recovery/"), "fastsecrets-verify");
-    }
-
     /// A list without a final newline gets one before the comment; the key lands on its
     /// own line under the comment, and the list still parses.
     #[test]
