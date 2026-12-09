@@ -181,10 +181,12 @@ checked only when it is done for the release at hand.
       `gh release create` only when none has a higher version than the tag, `--latest=false`
       otherwise, so `releases/latest`, which `install.sh` and `fastsecrets update` read,
       stays on the newer release. A list that fails stops the release job before the
-      release is made. After the release is made, the job reads `releases/latest` back, 3
-      times at most, 5 seconds apart: after `--latest` one read must name the tag; after
-      `--latest=false` all 3 are read, and none may. Otherwise, or when a read fails, the release job
-      fails and the `tap` and `crates-io` jobs do not run (recovery below). The `tap` job
+      release is made. After the release is made, the job reads `releases/latest` back, 5
+      tries at most, 5 seconds apart; a read that fails uses up a try. After `--latest` it
+      passes on the first read that names the tag; after `--latest=false` it passes after
+      3 reads that worked, and fails at once on a read that names the tag. Out of tries, the
+      release job fails, says how many reads failed, and the `tap` and `crates-io` jobs do
+      not run (recovery below). The `tap` job
       then writes nothing to the tap: with the tap token it ends with a warning and exit
       0, and with none its warning says not to push this formula to the tap. Both only
       when the latest release has a higher version: when the tag is not the latest and
