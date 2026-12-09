@@ -65,7 +65,10 @@ fn encrypt_and_decrypt_round_trip_with_stock_age() {
     std::fs::write(&rcpt, format!("# this machine\n{}\n", s.recipient)).unwrap();
     let age = stock_age();
     if age.is_none() {
-        println!("stock age not found at an explicit path: the stock-age half was skipped");
+        // CI's test job installs stock age on every leg (as for the stock drill of
+        // tests/recovery.rs), so there a missing one is a broken job, not a skip.
+        assert!(std::env::var_os("CI").is_none(), "stock age not found at an explicit path, in CI");
+        println!("!!! stock age not found at an explicit path: THE STOCK-AGE HALF DID NOT RUN !!!");
     }
     for (what, plain) in values() {
         let out = dir.join("all.env.age");
@@ -409,19 +412,19 @@ fn check_refuses_exactly_what_decrypt_refuses() {
     }
     let committed = files.len();
     assert!(committed >= 12, "{committed} committed age files");
-    // Every bad file of T3, and its armored form.
-    let mut bad = Vec::new();
-    for (i, (_, bytes, _)) in common::bad_files().into_iter().enumerate() {
+    // Every bad file of T3, and its armored form, each with the reason it is refused for.
+    let mut bad: Vec<(PathBuf, &str)> = Vec::new();
+    for (i, (_, bytes, reason)) in common::bad_files().into_iter().enumerate() {
         let f = dir.join(format!("bad-{i}.age"));
         std::fs::write(&f, &bytes).unwrap();
-        bad.push(f);
+        bad.push((f, reason));
         if !bytes.starts_with(b"-----BEGIN") {
             let f = dir.join(format!("bad-{i}-armored.age"));
             std::fs::write(&f, armored(&bytes)).unwrap();
-            bad.push(f);
+            bad.push((f, reason));
         }
     }
-    files.extend(bad.iter().cloned());
+    files.extend(bad.iter().map(|(f, _)| f.clone()));
     // Files the policy passes, and files with no readable age header.
     let mine = common::encrypt(&s.recipient, b"A=1\n");
     for (name, bytes) in [
@@ -452,12 +455,15 @@ fn check_refuses_exactly_what_decrypt_refuses() {
         assert!(c.stderr.is_empty(), "{}: {}", f.display(), String::from_utf8_lossy(&c.stderr));
         if code(&d) == 4 {
             let why = derr.trim_end().split_once(": refused: ").unwrap().1;
+            if let Some((_, reason)) = bad.iter().find(|(b, _)| b == f) {
+                assert!(why.contains(reason), "{}: refused for {why:?}, not {reason:?}", f.display());
+            }
             let line = format!("{}: refused: {why}\n", f.display());
             assert_eq!((code(&c), String::from_utf8_lossy(&c.stdout).into_owned()), (4, line.clone()), "{}", f.display());
             want += &line;
         } else {
             assert_eq!((code(&c), c.stdout.len()), (0, 0), "{}: _decrypt gave {}: {derr}", f.display(), code(&d));
-            assert!(!bad.contains(f), "{}: a bad file of T3 that _decrypt did not refuse: {derr}", f.display());
+            assert!(!bad.iter().any(|(b, _)| b == f), "{}: a bad file of T3 that _decrypt did not refuse: {derr}", f.display());
         }
     }
     assert!(want.lines().count() > bad.len(), "{want}");
@@ -669,42 +675,113 @@ fn add_recovery_adds_once_or_changes_nothing() {
 /// The bad files of T3 the bash suite puts in a store (tests/bash/test-refused.sh), as
 /// committed under tests/fixtures/bad: each of `common::bad_files()` (deterministic: the
 /// committed classic files, and edits of the header lines of a committed post-quantum file)
-/// and, for each one not already armored, its ASCII-armored form.
-fn bad_fixtures() -> Vec<(String, Vec<u8>)> {
+/// and, for each one not already armored, its ASCII-armored form, with the reason it is
+/// refused for.
+fn bad_fixtures() -> Vec<(String, Vec<u8>, &'static str)> {
     let mut v = Vec::new();
-    for (what, bytes, _) in common::bad_files() {
+    for (what, bytes, reason) in common::bad_files() {
         let slug: String = what.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
         if !bytes.starts_with(b"-----BEGIN") {
-            v.push((format!("{slug}-armored.age"), armored(&bytes)));
+            v.push((format!("{slug}-armored.age"), armored(&bytes), reason));
         }
-        v.push((format!("{slug}.age"), bytes));
+        v.push((format!("{slug}.age"), bytes, reason));
     }
     v.sort();
     v
 }
 
 /// W5: tests/fixtures/bad holds exactly `bad_fixtures()`, byte for byte, and `_decrypt`
-/// refuses each (4). With FASTSECRETS_WRITE_BAD_FIXTURES set to an existing folder, the
-/// test only writes the files there (how they were made: tests/fixtures/bad/README).
+/// refuses each (4) for its reason. With FASTSECRETS_WRITE_BAD_FIXTURES set to an existing
+/// folder, the test writes the files there and then fails, so a run that wrote them is
+/// never read as a pass (how they were made: tests/fixtures/bad/README).
 #[test]
 fn the_bad_fixtures_are_the_bad_files() {
     let want = bad_fixtures();
     if let Some(out) = std::env::var_os("FASTSECRETS_WRITE_BAD_FIXTURES") {
-        for (name, bytes) in &want {
+        for (name, bytes, _) in &want {
             std::fs::write(Path::new(&out).join(name), bytes).unwrap();
         }
-        return;
+        panic!("written; rerun without the variable");
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bad");
     let mut names = names_in(&dir);
     names.retain(|n| n != "README");
-    assert_eq!(names, want.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>());
+    assert_eq!(names, want.iter().map(|(n, _, _)| n.clone()).collect::<Vec<_>>());
     let s = Sandbox::new("hop-badfix");
-    for (name, bytes) in &want {
+    for (name, bytes, reason) in &want {
         let f = dir.join(name);
         assert!(read(&f) == *bytes, "{name} is not what bad_files() makes");
         let o = op(&s, &[os(Path::new("_decrypt")), os(&f)], b"");
-        assert_eq!(code(&o), 4, "{name}: {}", String::from_utf8_lossy(&o.stderr));
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(code(&o), 4, "{name}: {err}");
+        assert!(err.contains(reason), "{name}: refused, but not for {reason:?}: {err}");
+    }
+    no_logs(&s);
+}
+
+/// A recipient that gives the post-quantum entry of `to`, then an entry of each tag in
+/// `extra` (with the same labels, so age takes the mix): a file this machine's key opens,
+/// with a header the policy refuses.
+struct WithExtra {
+    to: age::pq::Recipient,
+    extra: &'static [&'static str],
+}
+
+impl age::Recipient for WithExtra {
+    fn wrap_file_key(
+        &self,
+        file_key: &age_core::format::FileKey,
+    ) -> Result<(Vec<age_core::format::Stanza>, std::collections::HashSet<String>), age::EncryptError> {
+        let (mut stanzas, labels) = age::Recipient::wrap_file_key(&self.to, file_key)?;
+        for tag in self.extra {
+            stanzas.push(age_core::format::Stanza { tag: (*tag).into(), args: vec!["AAAA".into()], body: vec![7; 32] });
+        }
+        Ok((stanzas, labels))
+    }
+}
+
+/// W5 fix round 1: a file this machine's key opens, with a header the policy refuses (its
+/// post-quantum entry next to one of an unknown type, or next to two filler entries), is
+/// refused before any key is tried: `pq::decrypt` gives Refused, `_decrypt` 4 with nothing
+/// on standard output, `_check` 4. age itself opens each one, so the refusal is the policy's.
+#[test]
+fn a_refused_file_this_key_opens_is_refused() {
+    use std::io::Read as _;
+    let s = Sandbox::new("hop-mixopen");
+    let dir = s.root.join("w");
+    std::fs::create_dir(&dir).unwrap();
+    let key = fastsecrets::pq::parse_key_file(&read(&s.key())).unwrap();
+    let plain = b"A=refused-but-it-opens\n";
+    for (what, extra, reason) in [
+        ("an unknown entry type", &["mlkem1024x448"][..], "entry type \"mlkem1024x448\" is not an allowed post-quantum type"),
+        ("two filler entries", &["a-grease", "b-grease"][..], "filler entries, at most one is allowed"),
+    ] {
+        let r = WithExtra { to: s.recipient.clone(), extra };
+        let enc = age::Encryptor::with_recipients(std::iter::once(&r as &dyn age::Recipient)).unwrap();
+        let mut bytes = Vec::new();
+        let mut w = enc.wrap_output(&mut bytes).unwrap();
+        w.write_all(plain).unwrap();
+        w.finish().unwrap();
+        // The control: age opens it with this machine's key.
+        let mut opened = Vec::new();
+        let ids = [key.identity() as &dyn age::Identity];
+        match age::Decryptor::new_buffered(&bytes[..]).and_then(|d| d.decrypt(ids.iter().copied())) {
+            Ok(mut reader) => {
+                reader.read_to_end(&mut opened).unwrap();
+            }
+            Err(e) => panic!("{what}: age does not open it: {e}"),
+        }
+        assert!(opened == plain, "{what}: age gave other bytes");
+        match fastsecrets::pq::decrypt(&bytes, &ids) {
+            fastsecrets::pq::Opened::Refused(why) => assert!(why.contains(reason), "{what}: {why}"),
+            other => panic!("{what}: {other:?}"),
+        }
+        let f = dir.join("opens.age");
+        std::fs::write(&f, &bytes).unwrap();
+        let o = op(&s, &[os(Path::new("_decrypt")), os(&f)], b"");
+        assert_eq!((code(&o), o.stdout.len()), (4, 0), "{what}: {}", String::from_utf8_lossy(&o.stderr));
+        let o = op(&s, &[os(Path::new("_check")), os(&f)], b"");
+        assert_eq!(code(&o), 4, "{what}: {}", String::from_utf8_lossy(&o.stderr));
     }
     no_logs(&s);
 }
