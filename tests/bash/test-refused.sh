@@ -194,9 +194,10 @@ yes "a repaired format is read again: load" S load
 # from the other checkout), after this machine's commit and before its push.
 printf '#!/bin/sh\n"%s" 2 >/dev/null 2>&1\nexit 0\n' "$T/fmt-push" >"$FASTSECRETS_DIR/.git/hooks/pre-commit"
 chmod +x "$FASTSECRETS_DIR/.git/hooks/pre-commit"
-# The state folder is left out here: the edit has logged its access by then.
+# The state folder is left out here: the edit has logged its access by then. A name of its
+# own, so that this set has a change to commit whatever the cases above did.
 before="$(cksum "$FASTSECRETS_DIR"/store/*.age)"
-out="$(printf 'v' | S set FMT_NEW --scope all 2>&1 >"$T/out")"; r=$?
+out="$(printf 'w' | S set FMT_LATE --scope all 2>&1 >"$T/out")"; r=$?
 rm -f "$FASTSECRETS_DIR/.git/hooks/pre-commit"
 origin="$(git -C "$T/origin.git" rev-parse main)"
 eq "a format 2 at the second pull stops set: exit" "$r" "1"
@@ -207,4 +208,5 @@ eq "this machine's commit was not pushed" "$(git -C "$FASTSECRETS_DIR" rev-parse
 eq "the ciphertext as it was" "$(cksum "$FASTSECRETS_DIR"/store/*.age)" "$before"
 "$T/fmt-push" 1 >/dev/null 2>&1 || fail "setup: push format 1 again"
 yes "read again after the repair: load" S load
+no "and the stopped set is in no store file" S get FMT_LATE
 finish
