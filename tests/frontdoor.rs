@@ -493,6 +493,8 @@ fn init_then_set_then_get_on_a_fresh_home() {
     let o = fs(&["init", "--file"], None);
     assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
     assert!(s(&o.stdout).starts_with("age1"), "{}", s(&o.stdout));
+    // Fast chip reads are for a chip key: init with a file key says nothing of them.
+    assert!(!s(&o.stderr).contains("chip reads") && !s(&o.stderr).contains("chip-helper"), "{}", s(&o.stderr));
     // The defaults: the store, the key and the recipients list live under this HOME.
     let store = home.join(".fastsecrets/store");
     assert!(store.join(".git").is_dir());

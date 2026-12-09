@@ -39,6 +39,11 @@ pub struct ServedSys {
     state: PathBuf,
     /// The per-read helper's path: the same program, started with `serve`.
     helper: PathBuf,
+    /// This read may start a helper (`chipserve::may_start`: native `get` and `run`, never
+    /// as root). Without it a read uses a helper only when `run` passes its check and a
+    /// socket is there: it never makes the state folder or `run`, never opens the lock file,
+    /// never removes a socket, never starts a helper and writes no `last-fallback`.
+    may_start: bool,
     on: OnceCell<bool>,
 }
 
@@ -184,16 +189,17 @@ pub(crate) fn left_ms(deadline: Instant) -> Option<libc::c_int> {
 }
 
 impl ServedSys {
-    pub fn new(state: &Path, helper: PathBuf) -> ServedSys {
-        ServedSys { state: state.to_path_buf(), helper, on: OnceCell::new() }
+    /// `may_start`: the read asks to be one that may start a helper (`chipserve::may_start`
+    /// adds the root rule).
+    pub fn new(state: &Path, helper: PathBuf, may_start: bool) -> ServedSys {
+        ServedSys { state: state.to_path_buf(), helper, may_start: chipserve::may_start(may_start, euid()), on: OnceCell::new() }
     }
 
-    /// The gate: the marker, looked at once per process and only by a chip read that would
-    /// start a helper. A regular file only (`lstat`): anything else leaves the option off.
+    /// The gate (`chipserve::marker`), looked at once per process and only by a chip read
+    /// that would start a helper: on unless something is at the off marker's path or its
+    /// `lstat` fails.
     pub fn on(&self) -> bool {
-        *self.on.get_or_init(|| {
-            std::fs::symlink_metadata(self.state.join(chipserve::MARKER)).is_ok_and(|m| m.file_type().is_file())
-        })
+        *self.on.get_or_init(|| chipserve::marker(&self.state).on())
     }
 
     fn run(&self) -> PathBuf {
@@ -202,7 +208,12 @@ impl ServedSys {
 
     /// The start rows: with the lock taken, start a helper; held, one is alive or starting.
     /// Either way this read goes per-read at once: it never waits for a helper to come up.
+    /// A read that may not start one opens no lock.
     fn start_if_free(&self, run: &Path) {
+        if !self.may_start {
+            trace::mark("served: no socket, and this read may not start a helper");
+            return;
+        }
         match take_lock(run) {
             Lock::Taken(lock) => self.start(run, lock),
             Lock::Held => trace::mark("served: no socket, a helper is starting"),
@@ -333,7 +344,17 @@ impl Served for ServedSys {
         match run_state(&run) {
             RunState::Bad => return Err(Some(Reason::Folder)),
             RunState::Missing => {
-                // The normal first read. `run` is made only here, about to start a helper.
+                if !self.may_start {
+                    trace::mark("served: no run folder, and this read may not start a helper");
+                    return Err(None);
+                }
+                // The normal first read. The state folder (as `chip-helper off` makes it: an
+                // existing folder, or a link to one, is used as it is) and `run` are made only
+                // here, about to start a helper; a read with `run` there makes neither.
+                if !crate::audit::ensure_dir(&self.state) {
+                    trace::mark("served: cannot make the state folder");
+                    return Err(None);
+                }
                 let made = std::fs::DirBuilder::new().mode(0o700).create(&run);
                 if made.is_err_and(|e| e.kind() != std::io::ErrorKind::AlreadyExists) {
                     trace::mark("served: cannot make the run folder");
@@ -366,6 +387,12 @@ impl Served for ServedSys {
                 return Err(None);
             }
             Err(Connect::Failed) => return Err(None),
+            // Which refused row this is needs the lock, which a read that may not start a
+            // helper never opens: the socket is left alone.
+            Err(Connect::Refused) if !self.may_start => {
+                trace::mark("served: refused, and this read may not start a helper");
+                return Err(None);
+            }
             Err(Connect::Refused) => {
                 return match take_lock(&run) {
                     Lock::Taken(lock) => {
@@ -391,7 +418,9 @@ impl Served for ServedSys {
         // A failed `getpeereid` is a failed check, as another user is.
         if peer != 0 || !chipserve::peer_is_us(uid, euid()) {
             drop(fd);
-            remove_if_same(&sock, id);
+            if self.may_start {
+                remove_if_same(&sock, id);
+            }
             return Err(Some(Reason::Peer));
         }
         trace::mark("served: connected");
@@ -399,6 +428,7 @@ impl Served for ServedSys {
             fd,
             sock,
             id,
+            may_remove: self.may_start,
             request: chipread::mlkem_request(mlkem_blob, cts),
             written: 0,
             writing: true,
@@ -412,8 +442,9 @@ impl Served for ServedSys {
     fn record(&self, why: Reason) {
         trace::mark_with("served: fallback", format_args!("{}", why.word()));
         // The reason file lives in `run`; when that folder failed the check, the trace is
-        // the only place for it. `run` is never made just for this file.
-        if why == Reason::Folder || !self.state.is_absolute() || run_state(&self.run()) != RunState::Ok {
+        // the only place for it. `run` is never made just for this file. A read that may not
+        // start a helper (a hidden operation) writes no file at all.
+        if !self.may_start || why == Reason::Folder || !self.state.is_absolute() || run_state(&self.run()) != RunState::Ok {
             return;
         }
         write_last_fallback(&self.run().join(chipserve::LAST_FALLBACK), why);
@@ -450,6 +481,8 @@ struct Conn {
     sock: PathBuf,
     /// The socket file's device and inode before the connect.
     id: (u64, u64),
+    /// False for a read that may not start a helper: it never removes a socket.
+    may_remove: bool,
     request: Vec<u8>,
     written: usize,
     writing: bool,
@@ -538,7 +571,9 @@ impl ServedConn for Conn {
     }
 
     fn remove_socket(&self) {
-        remove_if_same(&self.sock, self.id);
+        if self.may_remove {
+            remove_if_same(&self.sock, self.id);
+        }
     }
 }
 
@@ -642,20 +677,81 @@ mod tests {
         assert!(!p.exists());
     }
 
-    /// Off without the marker; a marker that is a link or a folder leaves it off too.
+    /// On without the off marker; the marker, or a folder or a link in its place, turns it
+    /// off (`chipserve::the_gate_fails_toward_off` has every case).
     #[test]
     fn the_gate() {
         let d = TempDir::new("served-gate");
         let helper = PathBuf::from("/nonexistent/_fastsecrets-chip");
-        assert!(!ServedSys::new(d.path(), helper.clone()).on());
-        std::fs::create_dir(d.path().join(chipserve::MARKER)).unwrap();
-        assert!(!ServedSys::new(d.path(), helper.clone()).on(), "a folder");
-        std::fs::remove_dir(d.path().join(chipserve::MARKER)).unwrap();
-        std::fs::write(d.path().join("elsewhere"), b"").unwrap();
-        std::os::unix::fs::symlink(d.path().join("elsewhere"), d.path().join(chipserve::MARKER)).unwrap();
-        assert!(!ServedSys::new(d.path(), helper.clone()).on(), "a link");
-        std::fs::remove_file(d.path().join(chipserve::MARKER)).unwrap();
-        std::fs::write(d.path().join(chipserve::MARKER), b"").unwrap();
-        assert!(ServedSys::new(d.path(), helper).on());
+        let m = d.path().join(chipserve::OFF_MARKER);
+        assert!(ServedSys::new(d.path(), helper.clone(), true).on(), "no marker");
+        assert!(ServedSys::new(&d.path().join("missing"), helper.clone(), false).on(), "no state folder");
+        std::fs::write(&m, b"").unwrap();
+        assert!(!ServedSys::new(d.path(), helper.clone(), true).on(), "the marker");
+        std::fs::remove_file(&m).unwrap();
+        std::fs::create_dir(&m).unwrap();
+        assert!(!ServedSys::new(d.path(), helper.clone(), true).on(), "a folder");
+        std::fs::remove_dir(&m).unwrap();
+        std::os::unix::fs::symlink(d.path().join("nothing"), &m).unwrap();
+        assert!(!ServedSys::new(d.path(), helper, true).on(), "a link");
+    }
+
+    /// A short folder under /tmp, so the socket path fits `sun_path` whatever $TMPDIR is.
+    struct Short(PathBuf);
+
+    impl Short {
+        fn new() -> Short {
+            let mut t = *b"/tmp/fsu.XXXXXX\0";
+            // SAFETY: a writable NUL-terminated template.
+            assert!(!unsafe { libc::mkdtemp(t.as_mut_ptr().cast()) }.is_null(), "mkdtemp under /tmp");
+            Short(PathBuf::from(std::str::from_utf8(&t[..t.len() - 1]).unwrap()))
+        }
+    }
+
+    impl Drop for Short {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A read that may not start a helper (a hidden operation) makes and removes nothing: no
+    /// state folder, no `run`, no lock file, no `last-fallback`; a socket that refuses and a
+    /// file in the socket's place both stay. A read that may start one, on the same missing
+    /// state folder, makes the folder, `run` and the lock (its helper path does not exist, so
+    /// nothing starts).
+    #[test]
+    fn a_read_that_may_not_start_makes_nothing() {
+        let d = Short::new();
+        let helper = PathBuf::from("/nonexistent/_fastsecrets-chip");
+        let state = d.0.join("state");
+        let s = ServedSys::new(&state, helper.clone(), false);
+        let run = s.run();
+        let sock = run.join(chipserve::socket_name());
+        let lock = run.join(chipserve::lock_name());
+        assert!(matches!(s.connect(&[], &[]), Err(None)));
+        assert!(!state.exists(), "the state folder was made");
+        std::fs::create_dir(&state).unwrap();
+        assert!(matches!(s.connect(&[], &[]), Err(None)));
+        assert!(!run.exists(), "run was made");
+        std::fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
+        assert!(matches!(s.connect(&[], &[]), Err(None)), "no socket");
+        // A socket nobody listens on any more: refused.
+        drop(std::os::unix::net::UnixListener::bind(&sock).unwrap());
+        assert!(matches!(s.connect(&[], &[]), Err(None)), "refused");
+        assert!(std::fs::symlink_metadata(&sock).unwrap().file_type().is_socket(), "the socket was removed");
+        std::fs::remove_file(&sock).unwrap();
+        std::fs::write(&sock, b"").unwrap();
+        assert!(matches!(s.connect(&[], &[]), Err(None)), "a file in the socket's place");
+        assert!(sock.is_file(), "the file was removed");
+        s.record(Reason::Stale);
+        assert!(!lock.exists(), "the lock file was opened");
+        assert!(!run.join(chipserve::LAST_FALLBACK).exists(), "last-fallback was written");
+        assert_eq!(std::fs::read_dir(&run).unwrap().count(), 1, "only the file stays in run");
+
+        let state2 = d.0.join("state2");
+        let s2 = ServedSys::new(&state2, helper, true);
+        assert!(matches!(s2.connect(&[], &[]), Err(None)));
+        assert!(state2.is_dir() && run_state(&s2.run()) == RunState::Ok, "the state folder and run");
+        assert!(s2.run().join(chipserve::lock_name()).is_file(), "the lock file");
     }
 }

@@ -6,10 +6,17 @@
 //! never the one cargo builds for this test.
 //!
 //! The gate: a post-quantum chip read is at most 4 ms slower at p50 than a 0.6.0 chip read
-//! with the released 0.6.0 binary, on the same Mac in the same run. The cells that gate: the
-//! default build, back to back, `__CF_USER_TEXT_ENCODING` set, the option of plan 5.9
-//! (`chip-helper on`) off, which is row 3 against row 1. Every other cell is recorded only.
-//! Gate lines are printed and written, never asserted, and a busy Mac never fails a run.
+//! with the released 0.6.0 binary, on the same Mac in the same run. The cells that gate: back
+//! to back, `__CF_USER_TEXT_ENCODING` set, fast chip reads on (plan 5.9's helper that stays
+//! running, the default: no off marker), which is row 4 (the default build) and row 8 (the
+//! on-demand build) against row 1. After rest, rows 4 and 8 are recorded, and a gap above 4 ms
+//! goes to the owner. The per-read rows 3 and 7 (the off marker, as `chip-helper off` leaves
+//! it) are recorded only, as is every other cell. Gate lines are printed and written, never
+//! asserted, and a busy Mac never fails a run.
+//!
+//! Option on: no off marker in the row's state folder (the default). Off: the marker
+//! `chip-helper.off`, written at setup (never the command); after the checked reads an off
+//! row must have no `run` folder and no helper.
 //!
 //!   row  binary            key                    option  variable
 //!    1   0.6.0 baseline    classic chip key       n/a     set
@@ -1058,10 +1065,14 @@ fn under_line(what: &str, a: (u8, &Input), limit: f64) -> String {
 fn gate_lines(inputs: &dyn Fn(usize, u8) -> Input, test_mode: bool) -> Vec<String> {
     let mut out = Vec::new();
     let chip = [
-        ("gate, chip, back to back, default build", 0, 3u8, "meets", "does not meet"),
-        ("gate, chip, back to back, on-demand build", 0, 7, "meets", "does not meet"),
-        ("after rest, chip, default build (recorded)", 1, 3, "within 4.0 ms", "goes to the owner"),
-        ("after rest, chip, on-demand build (recorded)", 1, 7, "within 4.0 ms", "goes to the owner"),
+        ("gate, chip, back to back, default build", 0, 4u8, "meets", "does not meet"),
+        ("gate, chip, back to back, on-demand build", 0, 8, "meets", "does not meet"),
+        ("after rest, chip, default build (recorded)", 1, 4, "within 4.0 ms", "goes to the owner"),
+        ("after rest, chip, on-demand build (recorded)", 1, 8, "within 4.0 ms", "goes to the owner"),
+        ("back to back, chip, per-read, default build (recorded only)", 0, 3, "within 4.0 ms", "above 4.0 ms"),
+        ("back to back, chip, per-read, on-demand build (recorded only)", 0, 7, "within 4.0 ms", "above 4.0 ms"),
+        ("after rest, chip, per-read, default build (recorded only)", 1, 3, "within 4.0 ms", "above 4.0 ms"),
+        ("after rest, chip, per-read, on-demand build (recorded only)", 1, 7, "within 4.0 ms", "above 4.0 ms"),
     ];
     for (what, phase, a, within, above) in chip {
         if test_mode {
@@ -1277,6 +1288,7 @@ fn chip_read_speed() {
     // test-mode 0.6.0 probe, rN for row N.
     let root = mkdtemp_tmp();
     let on_rows: Vec<u8> = ROWS.iter().filter(|r| on(r)).map(|r| r.n).collect();
+    let off_rows: Vec<u8> = ROWS.iter().filter(|r| r.on == Some(false)).map(|r| r.n).collect();
     let (user, real_home) = me();
     let run = Run {
         home: root.join("home"),
@@ -1285,16 +1297,18 @@ fn chip_read_speed() {
         real_home,
         root: root.clone(),
     };
-    let _guard = Guard { root: root.clone(), runs: on_rows.iter().map(|&n| run.run_dir(n)).collect() };
+    // Every row's run folder: an off row that started a helper against its marker is ended too.
+    let _guard = Guard { root: root.clone(), runs: ROWS.iter().map(|r| run.run_dir(r.n)).collect() };
     std::fs::create_dir(&run.home).unwrap();
     let probe = Row { n: 0, ..*row(1) };
     for r in ROWS.iter().chain([&probe]) {
         std::fs::create_dir_all(run.store_dir(r.n).join("store")).unwrap();
         std::fs::write(run.store_dir(r.n).join("format"), "1\n").unwrap(); // plan D9
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(run.state(r.n)).unwrap();
-        if on(r) {
-            // As `turn_on` does: the marker, never `chip-helper on`.
-            std::fs::write(run.state(r.n).join("chip-helper.on"), b"").unwrap();
+        if r.on == Some(false) {
+            // As `chip-helper off` leaves it: the off marker, never the command. An "on" row
+            // has none, the default.
+            std::fs::write(run.state(r.n).join("chip-helper.off"), b"").unwrap();
         }
     }
     // The isolation guard on every environment, before the first start.
@@ -1416,6 +1430,12 @@ fn chip_read_speed() {
         assert!(o.stdout == VALUE, "row {}: the checked read gave other bytes", r.n);
     }
     println!("checked reads: rows 1 to 10 read the temp value");
+    // The off rows read per-read: their marker made the read start no helper and no `run`.
+    for &n in &off_rows {
+        assert!(std::fs::symlink_metadata(run.run_dir(n)).is_err(), "row {n}: the off marker is there, and a run folder was made");
+        assert!(helper_pids(&run.run_dir(n)).is_empty(), "row {n}: the off marker is there, and a helper runs");
+    }
+    println!("off rows {off_rows:?}: no run folder and no helper after their checked reads");
 
     // The "on" rows: until the helper serves, 5 more reads, no `last-fallback`.
     let mut served: BTreeMap<u8, Served> = BTreeMap::new();
@@ -1590,6 +1610,7 @@ fn chip_read_speed() {
     w("  rows 3 to 10: the post-quantum chip key, then an age1pq1 recovery recipient (the age crate)");
     w("  rows 11 to 13: the post-quantum file key, then the same age1pq1 recovery recipient; the same file bytes in each");
     w("  rows 1 and 2: two p256tag entries (0.6.0's tag rule, written by the harness): the classic chip key (the P-256 half of the key above), then a throwaway software P-256 key made in memory, which stands in for the classic recovery key");
+    w("option: on is no off marker in the row's state folder (fast chip reads on, the default); off is the off marker chip-helper.off, written at setup; the off rows had no run folder and no helper after their checked reads");
     w(&format!("reads: a fresh process per read, the key file over a pipe on standard input; back to back {n} per row in six rounds, the row order shuffled each round (seed {}); after rest {rest_n} rounds of one read per row, {rest_ms} ms of rest before each, the row order shuffled each round (seed {SEED}), six blocks", SEED + 1));
     w("a row gives no verdict when fewer of its reads succeeded than the plan's minimum (300 back to back, 150 after rest; the defaults take 306 and 156), when more than 1% of its reads failed (up to 1% are left out of the numbers and named), when its phase is busy, when it was not served, or when the run is not valid");
     if raw.failed {
@@ -1649,7 +1670,7 @@ fn chip_read_speed() {
         w(&format!("  {g}"));
     }
     w("");
-    w("the helper that stays running (rows 4, 6, 8, 10; recorded, none gates): \"served\" when at every block boundary the row's helper is the same single process (found by its run folder) and no last-fallback appeared, and every positive proof (a traced read before and after each phase: served: read, no helper start) passed");
+    w("the helper that stays running (rows 4, 6, 8, 10; rows 4 and 8 back to back gate): \"served\" when at every block boundary the row's helper is the same single process (found by its run folder) and no last-fallback appeared, and every positive proof (a traced read before and after each phase: served: read, no helper start) passed");
     for (&n, sv) in &served {
         let phases: Vec<String> = (0..2)
             .filter(|&p| in_phase(row(n), p))
@@ -1728,7 +1749,7 @@ fn chip_read_speed() {
 /// successful reads give no verdict.
 #[test]
 fn gate_arithmetic_on_made_up_numbers() {
-    let table = |p50: [(u8, Input); 5], rest: [(u8, Input); 3]| {
+    let table = |p50: [(u8, Input); 7], rest: [(u8, Input); 5]| {
         move |phase: usize, row: u8| -> Input {
             let t: &[(u8, Input)] = if phase == 0 { &p50 } else { &rest };
             t.iter().find(|(n, _)| *n == row).map(|(_, i)| i.clone()).unwrap_or(Err("missing".into()))
@@ -1736,34 +1757,41 @@ fn gate_arithmetic_on_made_up_numbers() {
     };
     let p = |ms: f64| -> Input { Ok(P50 { ms, left_out: 0 }) };
     let ok = table(
-        [(1, p(11.6)), (3, p(15.6)), (7, p(15.601)), (11, p(4.9)), (12, p(5.9))],
-        [(1, p(21.28)), (3, p(25.28)), (7, p(25.30))],
+        [(1, p(11.6)), (3, p(18.6)), (4, p(15.6)), (7, p(15.0)), (8, p(15.601)), (11, p(4.9)), (12, p(5.9))],
+        [(1, p(21.28)), (3, p(25.0)), (4, p(25.28)), (7, p(26.0)), (8, p(25.30))],
     );
     let g = gate_lines(&ok, false);
-    assert_eq!(g[0], "gate, chip, back to back, default build: row 3 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): meets");
-    assert_eq!(g[1], "gate, chip, back to back, on-demand build: row 7 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): does not meet");
-    assert_eq!(g[2], "after rest, chip, default build (recorded): row 3 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): within 4.0 ms");
-    assert_eq!(g[3], "after rest, chip, on-demand build (recorded): row 7 p50 minus row 1 p50 = 4.02 ms (limit 4.0 ms): goes to the owner");
-    assert_eq!(g[4], "gate, file key, back to back: row 12 p50 minus row 11 p50 = 1.00 ms (limit 1.0 ms): meets");
-    assert_eq!(g[5], "gate, file key, back to back: row 12 p50 = 5.90 ms (under 10 ms): meets");
+    assert_eq!(g.len(), 10);
+    assert_eq!(g[0], "gate, chip, back to back, default build: row 4 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): meets");
+    assert_eq!(g[1], "gate, chip, back to back, on-demand build: row 8 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): does not meet");
+    assert_eq!(g[2], "after rest, chip, default build (recorded): row 4 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): within 4.0 ms");
+    assert_eq!(g[3], "after rest, chip, on-demand build (recorded): row 8 p50 minus row 1 p50 = 4.02 ms (limit 4.0 ms): goes to the owner");
+    assert_eq!(g[4], "back to back, chip, per-read, default build (recorded only): row 3 p50 minus row 1 p50 = 7.00 ms (limit 4.0 ms): above 4.0 ms");
+    assert_eq!(g[5], "back to back, chip, per-read, on-demand build (recorded only): row 7 p50 minus row 1 p50 = 3.40 ms (limit 4.0 ms): within 4.0 ms");
+    assert_eq!(g[6], "after rest, chip, per-read, default build (recorded only): row 3 p50 minus row 1 p50 = 3.72 ms (limit 4.0 ms): within 4.0 ms");
+    assert_eq!(g[7], "after rest, chip, per-read, on-demand build (recorded only): row 7 p50 minus row 1 p50 = 4.72 ms (limit 4.0 ms): above 4.0 ms");
+    assert_eq!(g[8], "gate, file key, back to back: row 12 p50 minus row 11 p50 = 1.00 ms (limit 1.0 ms): meets");
+    assert_eq!(g[9], "gate, file key, back to back: row 12 p50 = 5.90 ms (under 10 ms): meets");
 
     let bad = table(
-        [(1, Err("4 failed reads of 300, above 1%".into())), (3, p(14.4)), (7, Err("busy: does not count".into())), (11, p(4.0)), (12, p(10.0))],
-        [(1, p(20.0)), (3, Err("not served".into())), (7, p(23.0))],
+        [(1, Err("4 failed reads of 300, above 1%".into())), (3, p(16.0)), (4, p(14.4)), (7, p(17.0)), (8, Err("busy: does not count".into())), (11, p(4.0)), (12, p(10.0))],
+        [(1, p(20.0)), (3, p(22.0)), (4, Err("not served".into())), (7, p(25.0)), (8, p(23.0))],
     );
     let g = gate_lines(&bad, false);
     assert_eq!(g[0], "gate, chip, back to back, default build: row 1 is not valid (4 failed reads of 300, above 1%): no verdict");
-    assert_eq!(g[1], "gate, chip, back to back, on-demand build: row 7 is not valid (busy: does not count): no verdict");
-    assert_eq!(g[2], "after rest, chip, default build (recorded): row 3 is not valid (not served): no verdict");
+    assert_eq!(g[1], "gate, chip, back to back, on-demand build: row 8 is not valid (busy: does not count): no verdict");
+    assert_eq!(g[2], "after rest, chip, default build (recorded): row 4 is not valid (not served): no verdict");
     assert!(g[3].ends_with("= 3.00 ms (limit 4.0 ms): within 4.0 ms"), "{}", g[3]);
-    assert!(g[4].ends_with("= 6.00 ms (limit 1.0 ms): does not meet"), "{}", g[4]);
-    assert_eq!(g[5], "gate, file key, back to back: row 12 p50 = 10.00 ms (under 10 ms): does not meet");
+    assert_eq!(g[4], "back to back, chip, per-read, default build (recorded only): row 1 is not valid (4 failed reads of 300, above 1%): no verdict");
+    assert!(g[7].ends_with("= 5.00 ms (limit 4.0 ms): above 4.0 ms"), "{}", g[7]);
+    assert!(g[8].ends_with("= 6.00 ms (limit 1.0 ms): does not meet"), "{}", g[8]);
+    assert_eq!(g[9], "gate, file key, back to back: row 12 p50 = 10.00 ms (under 10 ms): does not meet");
 
     let g = gate_lines(&ok, true);
-    for l in &g[..4] {
+    for l in &g[..8] {
         assert!(l.ends_with("against row 1: no baseline in test mode"), "{l}");
     }
-    assert!(g[4].ends_with(": meets") && g[5].ends_with(": meets"), "the file-key lines in test mode: {g:?}");
+    assert!(g[8].ends_with(": meets") && g[9].ends_with(": meets"), "the file-key lines in test mode: {g:?}");
 
     // Both sides of the 1% line, at the default of 306 reads taken and the plan's minimum of
     // 300 successful reads.
@@ -1784,13 +1812,13 @@ fn gate_arithmetic_on_made_up_numbers() {
     assert_eq!(judge(&reads(155), 1, 150, None).expect("1 of 156 failed: under 1%, a verdict").left_out, 1);
     assert_eq!(judge(&reads(154), 2, 150, None).unwrap_err(), "2 failed reads of 156, above 1%");
     let left = table(
-        [(1, Ok(P50 { ms: 11.6, left_out: 3 })), (3, p(15.6)), (7, p(15.0)), (11, p(4.9)), (12, Ok(P50 { ms: 5.9, left_out: 1 }))],
-        [(1, p(21.28)), (3, p(25.28)), (7, p(25.30))],
+        [(1, Ok(P50 { ms: 11.6, left_out: 3 })), (3, p(18.0)), (4, p(15.6)), (7, p(15.0)), (8, p(15.0)), (11, p(4.9)), (12, Ok(P50 { ms: 5.9, left_out: 1 }))],
+        [(1, p(21.28)), (3, p(25.0)), (4, p(25.28)), (7, p(25.0)), (8, p(25.30))],
     );
     let g = gate_lines(&left, false);
-    assert_eq!(g[0], "gate, chip, back to back, default build: row 3 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): meets (row 1: 3 failed reads left out)");
-    assert_eq!(g[4], "gate, file key, back to back: row 12 p50 minus row 11 p50 = 1.00 ms (limit 1.0 ms): meets (row 12: 1 failed read left out)");
-    assert_eq!(g[5], "gate, file key, back to back: row 12 p50 = 5.90 ms (under 10 ms): meets (row 12: 1 failed read left out)");
+    assert_eq!(g[0], "gate, chip, back to back, default build: row 4 p50 minus row 1 p50 = 4.00 ms (limit 4.0 ms): meets (row 1: 3 failed reads left out)");
+    assert_eq!(g[8], "gate, file key, back to back: row 12 p50 minus row 11 p50 = 1.00 ms (limit 1.0 ms): meets (row 12: 1 failed read left out)");
+    assert_eq!(g[9], "gate, file key, back to back: row 12 p50 = 5.90 ms (under 10 ms): meets (row 12: 1 failed read left out)");
 }
 
 /// The header's claim for this seed: in the six back-to-back rounds no row always follows

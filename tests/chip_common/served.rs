@@ -14,6 +14,9 @@
 //! (`/tmp/fsc.XXXXXX`, short enough for `sun_path`), removed by the box's drop, which also
 //! kills every helper whose command line still holds the box's `run` folder. `end` checks
 //! that none is left and lists the `run` folder.
+//!
+//! Fast chip reads are on by default (no off marker), so a box starts with the off marker
+//! (`ChipBox::new`, `turn_off`): a test turns them on when it means a helper to start.
 
 use super::*;
 use std::io::ErrorKind;
@@ -244,11 +247,22 @@ impl Sampler {
 pub struct HeldLock(std::fs::File);
 
 impl ChipBox {
-    /// A box whose state folder is a fresh short folder under /tmp.
+    /// A box whose state folder is a fresh short folder under /tmp, with the off marker.
     pub fn new_served(tag: &str) -> ChipBox {
         let mut b = ChipBox::new(tag);
         let tmp = mkdtemp_short();
         b.served = Some((tmp.clone(), tmp));
+        b.turn_off();
+        b
+    }
+
+    /// As a new user's Mac: a state folder not made yet (`state` in a fresh short folder
+    /// under /tmp) and no off marker, so fast chip reads are on, the default.
+    pub fn new_served_fresh(tag: &str) -> ChipBox {
+        let mut b = ChipBox::new(tag);
+        let tmp = mkdtemp_short();
+        b.served = Some((tmp.clone(), tmp.join("state")));
+        assert!(!b.state().exists());
         b
     }
 
@@ -263,6 +277,7 @@ impl ChipBox {
         std::fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
         b.served = Some((tmp, state));
         assert_eq!(b.sock().as_os_str().len(), len);
+        b.turn_off();
         b
     }
 
@@ -275,15 +290,20 @@ impl ChipBox {
     pub fn lock_file(&self) -> PathBuf {
         self.run_dir().join(format!("chip-{VERSION}.lock"))
     }
+    /// The off marker `chip-helper off` makes.
     pub fn marker(&self) -> PathBuf {
-        self.state().join("chip-helper.on")
+        self.state().join("chip-helper.off")
     }
+    /// No off marker: fast chip reads on, the default.
     pub fn turn_on(&self) {
+        let _ = std::fs::remove_file(self.marker());
+        let _ = std::fs::remove_dir(self.marker());
+        assert!(std::fs::symlink_metadata(self.marker()).is_err(), "the off marker is still there");
+    }
+    /// The off marker, a regular file, in the state folder (made 0700 if missing).
+    pub fn turn_off(&self) {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(self.state()).unwrap();
         std::fs::write(self.marker(), b"").unwrap();
-    }
-    pub fn turn_off(&self) {
-        let _ = std::fs::remove_file(self.marker());
     }
     /// `run`, 0700, as the binary makes it.
     pub fn make_run_dir(&self) {
@@ -795,7 +815,7 @@ impl FakeListener {
 /// Set C (T24): `chip-helper status` and `off` against the chip build of the helper, with
 /// the key the test already made (no further chip key). A read starts a helper; `status`
 /// says it answers (5 tries: a busy machine can make it slow to close); `off` ends it with
-/// the exit request and removes the marker, the socket, the lock file and `run`.
+/// the exit request, makes the off marker, and removes the socket, the lock file and `run`.
 pub fn status_and_off(b: &ChipBox, key: &str) {
     b.turn_on();
     b.get_ok(key);
@@ -803,7 +823,8 @@ pub fn status_and_off(b: &ChipBox, key: &str) {
     let pid = b.helper_pids()[0];
     let mut last = String::new();
     let answered = (0..5).any(|_| {
-        let (o, _) = b.run(&["chip-helper", "status"], "");
+        // `status` reads the key: with no chip key, fast chip reads do not apply.
+        let (o, _) = b.run(&["chip-helper", "status"], key);
         assert_eq!(o.status.code(), Some(0), "status: {}", s(&o.stderr));
         last = s(&o.stdout);
         last.lines().any(|l| l == "It answers.")
@@ -813,7 +834,8 @@ pub fn status_and_off(b: &ChipBox, key: &str) {
     assert_eq!(o.status.code(), Some(0), "off: {}", s(&o.stderr));
     assert_eq!(s(&o.stdout), "Fast chip reads are off: each chip read starts its own helper again.\n", "off took {took:?}");
     assert!(wait_gone(pid, Duration::from_secs(2)), "the chip build outlived off by 2 seconds");
-    for p in [b.marker(), b.sock(), b.lock_file(), b.run_dir()] {
+    assert!(b.marker().is_file(), "off made no off marker");
+    for p in [b.sock(), b.lock_file(), b.run_dir()] {
         assert!(std::fs::symlink_metadata(&p).is_err(), "off left {}", p.display());
     }
     println!("chip-helper status and off with the chip build: it answered, off took {took:?} and ended it");

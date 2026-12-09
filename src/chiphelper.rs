@@ -1,16 +1,19 @@
 //! `fastsecrets chip-helper on|off|status` (plan 5.9, T24): fast chip reads, the helper that
-//! stays running, turned on and off for this user, and reported on. A whole command inside
-//! the binary (D13), answered before the hand-off (src/lib.rs), like `key`.
+//! stays running, on by default, turned off and back on for this user, and reported on. A
+//! whole command inside the binary (D13), answered before the hand-off (src/lib.rs), like
+//! `key`.
 //!
-//! The setting is the marker `chip-helper.on` in the state folder; the helper's socket, its
-//! lock and the fallback file are in `run` there (`chipserve.rs`). `off` and `status` never
-//! make the state folder or anything in it: every file they open is opened without
+//! The setting is the off marker `chip-helper.off` in the state folder (`chipserve::marker`
+//! is the gate: anything at that path, or an `lstat` that fails, means off); the helper's
+//! socket, its lock and the fallback file are in `run` there (`chipserve.rs`). `off` makes
+//! the state folder and the marker and nothing else; `on` removes only the marker, never
+//! recursively; `status` makes nothing. Every other file they open is opened without
 //! `O_CREAT`, and the only lock they take is a shared probe (`LOCK_SH | LOCK_NB`), so two of
 //! them never block each other, and a read that tries `LOCK_EX | LOCK_NB` meanwhile sees the
 //! lock held and starts nothing.
 //!
 //! Limits, said plainly (DESIGN.md has them too): a read process that looked at the marker
-//! before `off` removed it can still, after `off` returns, write `last-fallback` or start a
+//! before `off` made it can still, after `off` returns, write `last-fallback` or start a
 //! helper. That helper exits after 10 minutes without a read, or within 10 seconds once its
 //! socket is gone. Running `off` again clears what is left.
 
@@ -22,19 +25,21 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
-use crate::chipserve::{self, Reason};
+use crate::chipserve::{self, Marker, Reason};
 use crate::{audit, harden_process, util, Config};
 
 const USAGE: &str = "usage: fastsecrets chip-helper on|off|status
 
-Fast chip reads: an option for a Mac whose key is a Secure Enclave key, off by default.
-With it on, a small helper program stays running for your user and answers chip reads on
-a local socket; with it off, each chip read starts its own helper.
+Fast chip reads: for a Mac whose key is a Secure Enclave key, on by default. A small
+helper program stays running for your user and answers chip reads on a local socket. A
+chip read by fastsecrets get or run starts it, and it exits after 10 minutes without a
+read. With them off, each chip read starts its own helper.
 
-  on       turn fast chip reads on for this user on this Mac. Starts nothing: the
-           helper starts with the next chip read
-  off      turn them off: a running helper is told to exit, and the marker, its
-           socket, its lock file and the run folder are removed
+  on       turn fast chip reads back on for this user on this Mac: the off marker is
+           removed. Starts nothing: the helper starts with the next chip read
+  off      turn them off for this user on this Mac: the off marker is made, a running
+           helper is told to exit, and its socket, its lock file and the run folder
+           are removed
   status   on or off, whether a helper is running and since when, and the reason for
            the last fallback to the per-read helper
 
@@ -48,9 +53,10 @@ exit status:
   2  usage error
 
 environment:
-  FASTSECRETS_STATE_DIR  default $HOME/.fastsecrets/state (the marker chip-helper.on and
-                         the run folder)
-  FASTSECRETS_KEY        default $HOME/.fastsecrets/key.txt (on: it must be a chip key)
+  FASTSECRETS_STATE_DIR  default $HOME/.fastsecrets/state (the off marker chip-helper.off
+                         and the run folder)
+  FASTSECRETS_KEY        default $HOME/.fastsecrets/key.txt (on: it must be a chip key;
+                         status: with no chip key, fast chip reads do not apply)
 ";
 
 const ON: &str = "fastsecrets chip-helper on";
@@ -89,8 +95,11 @@ const _: () = assert!(
     "T16: a 1.x build needs the measured numbers in chiphelper::MEASURED (plan 5.9)"
 );
 
+/// `on`'s first line.
 const FIRST_ON: &str = "Fast chip reads are on.";
-const FIRST_OFF: &str = "Fast chip reads are off.";
+/// `status`'s first lines with a chip key.
+const STATUS_ON: &str = "Fast chip reads are on (the default).";
+const STATUS_OFF: &str = "Fast chip reads are off (turned off with fastsecrets chip-helper off).";
 
 /// The "on" text of plan 5.9 under its first line, word for word but for the "Why" lines.
 fn on_text() -> Vec<String> {
@@ -175,41 +184,20 @@ fn on(cfg: &Config) -> i32 {
         errln!("{ON}: there is no chip key here ({why}), so nothing changes");
         return 1;
     }
-    // Made as a read makes it: a folder that exists is used as it is, a link to one too.
-    if !audit::ensure_dir(&cfg.state_dir) {
-        errln!("{ON}: cannot make the state folder {}; fast chip reads stay off", cfg.state_dir.display());
+    // The off marker goes, whatever it is: `unlink` for anything but a folder (a link as a
+    // link, never followed), `rmdir` for an empty folder, never recursive. Nothing is made:
+    // with no marker this changes nothing (on twice is fine).
+    let marker = cfg.state_dir.join(chipserve::OFF_MARKER);
+    let removed = match std::fs::symlink_metadata(&marker) {
+        Ok(m) if m.is_dir() => std::fs::remove_dir(&marker),
+        Ok(_) => std::fs::remove_file(&marker),
+        Err(e) => Err(e),
+    };
+    // Then the gate a read uses: anything still there, or an `lstat` that fails, is off.
+    if !chipserve::marker(&cfg.state_dir).on() {
+        let why = removed.err().map(|e| format!(": {}", e.kind())).unwrap_or_default();
+        errln!("{ON}: cannot remove {}{why}; fast chip reads stay off", marker.display());
         return 1;
-    }
-    let marker = cfg.state_dir.join(chipserve::MARKER);
-    match std::fs::symlink_metadata(&marker) {
-        // On twice is fine.
-        Ok(m) if m.file_type().is_file() => {}
-        Ok(_) => {
-            errln!("{ON}: {} is there and is not a regular file; it was left as it is, and nothing changes", marker.display());
-            return 1;
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // Never through a link, never waiting on a FIFO, never over what appeared since.
-            let made = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(&marker);
-            if let Err(e) = made {
-                // Another `on` that made it in between is fine: it is the marker, a regular file.
-                let raced = e.kind() == std::io::ErrorKind::AlreadyExists
-                    && std::fs::symlink_metadata(&marker).is_ok_and(|m| m.file_type().is_file());
-                if !raced {
-                    errln!("{ON}: cannot make {}: {}; fast chip reads stay off", marker.display(), e.kind());
-                    return 1;
-                }
-            }
-        }
-        Err(e) => {
-            errln!("{ON}: cannot look at {}: {}; nothing changes", marker.display(), e.kind());
-            return 1;
-        }
     }
     // A setup that fails the folder check behaves as off: the user sees why at once.
     let mut lines = vec![FIRST_ON.to_string()];
@@ -456,15 +444,19 @@ fn off(cfg: &Config) -> i32 {
         return refused_here(OFF);
     }
     let mut notes = Vec::new();
-    // 1. The marker first (`unlink`: a link is removed as a link, never followed). From here
-    // on no new read uses the option.
-    let marker = cfg.state_dir.join(chipserve::MARKER);
-    if std::fs::symlink_metadata(&marker).is_ok_and(|m| m.is_dir()) {
-        notes.push(format!("{} is a folder, not the marker, so it was left as it is", marker.display()));
-    } else if let Err(e) = std::fs::remove_file(&marker) {
-        // Nothing there, or a state "folder" that is not one: off already.
-        if e.kind() != std::io::ErrorKind::NotFound && e.raw_os_error() != Some(libc::ENOTDIR) {
-            errln!("{OFF}: cannot remove {}: {}; nothing else was changed", marker.display(), e.kind());
+    // 1. The marker first. From here on no new read uses the helper. The state folder is
+    // made as a read makes it: a folder that exists is used as it is, a link to one too.
+    if !audit::ensure_dir(&cfg.state_dir) {
+        errln!("{OFF}: cannot make the state folder {}; fast chip reads stay on", cfg.state_dir.display());
+        return 1;
+    }
+    // Never through a link, never over what is there: anything already at the path, of any
+    // type, is the marker to the gate (off twice is fine).
+    let marker = cfg.state_dir.join(chipserve::OFF_MARKER);
+    let made = OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&marker);
+    if let Err(e) = made {
+        if e.kind() != std::io::ErrorKind::AlreadyExists {
+            errln!("{OFF}: cannot make {}: {}; fast chip reads stay on", marker.display(), e.kind());
             return 1;
         }
     }
@@ -522,9 +514,19 @@ fn stop_and_clean(run: &Path) -> Cleaned {
 // ---- status -------------------------------------------------------------------------
 
 fn status(cfg: &Config) -> i32 {
-    // Exactly the gate a read uses (`ServedSys::on`): a regular file, by `lstat`.
-    let on = std::fs::symlink_metadata(cfg.state_dir.join(chipserve::MARKER)).is_ok_and(|m| m.file_type().is_file());
-    let mut lines = vec![if on { FIRST_ON } else { FIRST_OFF }.to_string()];
+    // The chip key first, the check `on` makes: with none, fast chip reads do not apply and
+    // neither the on text nor the off text is shown. Then exactly the gate a read uses
+    // (`ServedSys::on`).
+    let key = chip_key_here(&cfg.age_key);
+    let gate = chipserve::marker(&cfg.state_dir);
+    let mut lines = vec![match &key {
+        Err(why) => format!("Fast chip reads do not apply here ({why})."),
+        Ok(()) if gate.on() => STATUS_ON.to_string(),
+        Ok(()) => STATUS_OFF.to_string(),
+    }];
+    if key.is_ok() {
+        lines.extend(odd_marker(&cfg.state_dir, gate));
+    }
     let (folder_lines, checked) = folders(&cfg.state_dir);
     lines.extend(folder_lines);
     let run = cfg.state_dir.join(chipserve::RUN_DIR);
@@ -539,13 +541,25 @@ fn status(cfg: &Config) -> i32 {
         Run::Missing => lines.push("No helper is running.".to_string()),
         _ => {}
     }
-    if on {
-        lines.extend(on_text());
-    } else {
-        lines.extend(OFF_TEXT.map(String::from));
+    match key {
+        Err(_) => {}
+        Ok(()) if gate.on() => lines.extend(on_text()),
+        Ok(()) => lines.extend(OFF_TEXT.map(String::from)),
     }
     print(&lines);
     0
+}
+
+/// `status`'s line when the gate reads off but not from the marker `off` makes: something
+/// else at its path, or an `lstat` that failed.
+fn odd_marker(state: &Path, gate: Marker) -> Option<String> {
+    const FIX: &str = "run fastsecrets chip-helper on, or remove it yourself if that fails";
+    let m = state.join(chipserve::OFF_MARKER);
+    match gate {
+        Marker::Absent | Marker::File => None,
+        Marker::Other => Some(format!("{} is there and is not a regular file, so fast chip reads are off; {FIX}.", m.display())),
+        Marker::Unknown(kind) => Some(format!("{} cannot be looked at ({kind}), so fast chip reads are off; {FIX}.", m.display())),
+    }
 }
 
 // ---- the helper, on a Mac -----------------------------------------------------------

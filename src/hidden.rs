@@ -248,7 +248,9 @@ fn decrypt(args: &[OsString]) -> i32 {
         errln!("fastsecrets {OP}: cannot read {}", file.display());
         return UNREADABLE;
     };
-    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::with_state(&cfg.state_dir)));
+    // A hidden operation never starts a helper: it uses one only when a native `get` or `run`
+    // already started it (plan 5.9).
+    let chip_id = key.chip().map(|k| chipread::ChipIdentity::new(k, chipread::SystemBackend::with_state(&cfg.state_dir, false)));
     let opened = match (&chip_id, key.file()) {
         (Some(id), _) => pq::decrypt(&ct, &[id as &dyn age::Identity]),
         (None, Some(k)) => pq::decrypt(&ct, &[k.identity() as &dyn age::Identity]),

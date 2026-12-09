@@ -49,12 +49,12 @@ fn until_word(b: &ChipBox, key: &str, want: &str, tries: usize) -> bool {
     false
 }
 
-/// T24 "off by default", and the file-key path: without the marker no command makes a
-/// `run` folder, a socket, a lock or a process, and every chip read is one per-read start.
-/// With the marker on, a file-key read makes nothing either (it never builds the chip
+/// T24 "off", and the file-key path: with the off marker no command makes a `run` folder,
+/// a socket, a lock or a process, and every chip read is one per-read start. With fast chip
+/// reads on (no marker), a file-key read makes nothing either (it never builds the chip
 /// identity, the only code that looks at the marker).
 #[test]
-fn off_by_default_nothing_is_made() {
+fn the_off_marker_makes_nothing() {
     let (b, _, _, key) = setup("off");
     let f = b.store().join("a.env.age");
     for args in [
@@ -70,7 +70,7 @@ fn off_by_default_nothing_is_made() {
         assert_eq!(b.per_read_starts(), before + 1, "{args:?}: one per-read start");
     }
     assert_eq!(b.serve_starts(), 0);
-    assert!(!b.run_dir().exists() && !b.marker().exists(), "a run folder or a marker was made");
+    assert!(!b.run_dir().exists() && b.marker().is_file(), "a run folder was made, or the marker went");
     assert!(b.helper_pids().is_empty());
 
     let (file_key, recipient) = fastsecrets::pq::generate_key();
@@ -87,6 +87,89 @@ fn off_by_default_nothing_is_made() {
     assert!(o.stdout == b"made-up-value-3");
     assert!(!b.run_dir().exists() && b.helper_pids().is_empty(), "a file-key read made something");
     assert_eq!(b.serve_starts() + b.per_read_starts(), 5, "a file-key read started a helper");
+    b.end();
+}
+
+/// Fast chip reads on by default (plan 5.9, the owner's choice A): a hidden operation
+/// (`_decrypt`, which the sync job, `load`, `list` and the other bash commands use) never
+/// starts a helper and makes nothing. On a new Mac's state folder (not made yet, no
+/// marker), a cold `_decrypt` leaves no state folder, so no `run`, no lock file, and no
+/// helper. A cold native `get` makes the state folder and `run` and starts exactly one
+/// helper; with it running, `_decrypt` is served.
+#[test]
+fn a_hidden_read_starts_nothing_and_a_native_read_starts_the_helper() {
+    let helper = helper_from(VAR);
+    let made = make_key(&helper, 2);
+    let mut b = ChipBox::new_served_fresh("fresh");
+    b.trace = true;
+    b.install_serving(&helper);
+    b.scope("a.env.age", &encrypt_to(&[&made.recipient()], PLAIN, false));
+    let key = made.key_file();
+    let f = b.store().join("a.env.age");
+    let f = f.to_str().unwrap();
+    let (o, _) = b.run(&["_decrypt", f], &key);
+    assert_eq!(o.status.code(), Some(0), "_decrypt: {}", s(&o.stderr));
+    assert!(o.stdout == PLAIN, "_decrypt: other bytes");
+    assert_eq!((b.serve_starts(), b.per_read_starts()), (0, 1), "a cold _decrypt: one per-read start");
+    assert!(std::fs::symlink_metadata(b.state()).is_err(), "a cold _decrypt made the state folder");
+    assert!(b.helper_pids().is_empty(), "a cold _decrypt started a helper");
+
+    b.get_ok(&key);
+    assert!(b.state().is_dir() && b.run_dir().is_dir(), "a cold get made no state folder or no run");
+    assert!(b.wait_serving(), "a cold get started no helper that serves");
+    assert_eq!(b.serve_starts(), 1, "a cold get: exactly one helper");
+    assert_eq!(b.helper_pids().len(), 1);
+    // Served: no new per-read start, once in 10 tries (a busy machine can make one slow).
+    let served = (0..10).any(|_| {
+        let before = b.per_read_starts();
+        let (o, _) = b.run(&["_decrypt", f], &key);
+        assert_eq!(o.status.code(), Some(0), "_decrypt: {}", s(&o.stderr));
+        assert!(o.stdout == PLAIN, "_decrypt: other bytes");
+        b.per_read_starts() == before
+    });
+    assert!(served, "_decrypt was never served by the running helper");
+    assert_eq!(b.serve_starts(), 1, "_decrypt started a helper");
+    b.end();
+}
+
+/// A hidden operation uses a socket only as it finds it: with a dead socket (the lock
+/// free), and with a helper that answers garbage or fails a check, `_decrypt` reads
+/// per-read, leaves the socket where it is, makes no lock file, writes no
+/// `last-fallback` and starts no helper. (A native read removes such a socket:
+/// `stale_and_refused_sockets`, `garbage_and_lying_helpers_lose_their_socket`.)
+#[test]
+fn a_hidden_read_removes_and_writes_nothing() {
+    let (b, _, _, key) = setup("hidden");
+    b.turn_on();
+    let f = b.store().join("a.env.age");
+    let f = f.to_str().unwrap();
+    let hidden = |what: &str| {
+        let before = b.per_read_starts();
+        let (o, _) = b.run(&["_decrypt", f], &key);
+        assert_eq!(o.status.code(), Some(0), "{what}: {}", s(&o.stderr));
+        assert!(o.stdout == PLAIN, "{what}: other bytes");
+        assert_eq!(b.per_read_starts(), before + 1, "{what}: not per-read");
+        assert_eq!(b.fallback(), None, "{what}: last-fallback was written");
+    };
+    b.make_run_dir();
+    dead_socket(&b.sock());
+    let id = b.sock_id();
+    hidden("a dead socket");
+    assert_eq!(b.sock_id(), id, "a dead socket was removed");
+    assert!(std::fs::symlink_metadata(b.lock_file()).is_err(), "the lock file was made");
+    assert_eq!(b.serve_starts(), 0, "a helper was started");
+    std::fs::remove_file(b.sock()).unwrap();
+    for (what, mode) in [("garbage", "bytes"), ("check failed", "secrets")] {
+        let mut h = b.start_test_helper(&["--garbage", mode]);
+        let id = b.sock_id();
+        hidden(what);
+        assert_eq!(b.sock_id(), id, "{what}: the socket was removed");
+        assert!(h.try_wait().unwrap().is_none(), "{what}: the helper exited");
+        b.kill_helpers();
+        let _ = h.wait();
+        let _ = std::fs::remove_file(b.sock());
+    }
+    assert_eq!(b.serve_starts(), 0, "a helper was started");
     b.end();
 }
 
@@ -687,6 +770,8 @@ const OFF_LINE: &str = "Fast chip reads are off: each chip read starts its own h
 const STILL_RUNNING: &str = " A helper that does not answer is still running; it exits once it can run again and sees its socket is gone. To remove what is left, run fastsecrets chip-helper off again later.";
 const NO_ANSWER: &str = "It did not answer within 500 ms (busy, starting or stopped).";
 const AS_OFF: &str = ", so fast chip reads behave as off.";
+const STATUS_ON: &str = "Fast chip reads are on (the default).";
+const STATUS_OFF: &str = "Fast chip reads are off (turned off with fastsecrets chip-helper off).";
 
 /// `fastsecrets chip-helper WORD`, the key (when one is needed) on standard input.
 fn chip_helper(b: &ChipBox, word: &str, key: &str) -> (std::process::Output, Duration) {
@@ -726,9 +811,9 @@ fn stamp_of(path: &std::path::Path) -> String {
     fastsecrets::util::utc_stamp(secs.parse().unwrap())
 }
 
-/// `on` with a chip key makes the marker and starts nothing; the next read starts a helper;
-/// `status` then says on, running since the lock file's start time, and that it answers
-/// (5 tries: a busy machine can make a helper slow to close).
+/// `on` with a chip key removes the off marker and starts nothing; the next read starts a
+/// helper; `status` then says on, running since the lock file's start time, and that it
+/// answers (5 tries: a busy machine can make a helper slow to close).
 #[test]
 fn chip_helper_on_then_a_read_starts_the_helper() {
     let (b, _, _, key) = setup("ch-on");
@@ -738,7 +823,7 @@ fn chip_helper_on_then_a_read_starts_the_helper() {
     assert!(out.starts_with("Fast chip reads are on.\n") && out.ends_with("Turn it off: fastsecrets chip-helper off\n"), "{out}");
     assert!(!out.contains(AS_OFF), "a short state folder fails no check: {out}");
     println!("chip-helper on:\n{out}");
-    assert!(std::fs::symlink_metadata(b.marker()).unwrap().file_type().is_file(), "the marker");
+    assert!(std::fs::symlink_metadata(b.marker()).is_err(), "on left the off marker");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(b.serve_starts() + b.per_read_starts(), 0, "on started a helper");
     assert!(b.helper_pids().is_empty() && !b.run_dir().exists(), "on started or made something");
@@ -751,11 +836,11 @@ fn chip_helper_on_then_a_read_starts_the_helper() {
     let since = format!("A helper is running since {} (UTC).", stamp_of(&b.lock_file()));
     let mut last = String::new();
     let answered = (0..5).any(|_| {
-        let (o, _) = chip_helper(&b, "status", "");
+        let (o, _) = chip_helper(&b, "status", &key);
         assert_eq!(o.status.code(), Some(0));
         last = out_of(&o);
         let lines: Vec<&str> = last.lines().collect();
-        assert_eq!(lines[..2], ["Fast chip reads are on.", since.as_str()], "{last}");
+        assert_eq!(lines[..2], [STATUS_ON, since.as_str()], "{last}");
         lines[2] == "It answers."
     });
     assert!(answered, "status never said the helper answers: {last}");
@@ -774,7 +859,7 @@ fn chip_helper_status_shows_the_last_fallback() {
     b.get_ok(&key);
     assert_eq!(b.fallback().as_deref(), Some("stale"));
     let want = format!("Last fallback to the per-read helper: stale ({}).", stamp_of(&b.run_dir().join("last-fallback")));
-    let (o, _) = chip_helper(&b, "status", "");
+    let (o, _) = chip_helper(&b, "status", &key);
     let out = out_of(&o);
     assert!(out.lines().any(|l| l == want), "{out}");
     println!("chip-helper status, after a stale socket:\n{out}");
@@ -782,8 +867,8 @@ fn chip_helper_status_shows_the_last_fallback() {
 }
 
 /// `off` with a live helper: the helper is gone within 1 second of `off` returning, the
-/// line says nothing is left running, and the marker, the socket, the lock file, the
-/// fallback file and `run` are gone; `status` then says off and no helper.
+/// line says nothing is left running, the off marker is made, and the socket, the lock
+/// file, the fallback file and `run` are gone; `status` then says off and no helper.
 #[test]
 fn chip_helper_off_stops_a_live_helper() {
     let (b, _, _, key) = setup("ch-off");
@@ -797,12 +882,13 @@ fn chip_helper_off_stops_a_live_helper() {
     assert!(wait_gone(pid, Duration::from_secs(1)), "the helper outlived off by more than 1 second");
     assert_eq!((o.status.code(), out_of(&o)), (Some(0), format!("{OFF_LINE}\n")), "{}", s(&o.stderr));
     println!("chip-helper off, a live helper ({took:?}): {}", out_of(&o));
-    for (what, p) in [("marker", b.marker()), ("socket", b.sock()), ("lock file", b.lock_file()), ("fallback file", b.run_dir().join("last-fallback")), ("run folder", b.run_dir())] {
+    assert!(b.marker().is_file(), "off made no off marker");
+    for (what, p) in [("socket", b.sock()), ("lock file", b.lock_file()), ("fallback file", b.run_dir().join("last-fallback")), ("run folder", b.run_dir())] {
         assert!(std::fs::symlink_metadata(&p).is_err(), "off left the {what}");
     }
-    let (o, _) = chip_helper(&b, "status", "");
+    let (o, _) = chip_helper(&b, "status", &key);
     let out = out_of(&o);
-    assert!(out.starts_with("Fast chip reads are off.\nNo helper is running.\n"), "{out}");
+    assert!(out.starts_with(&format!("{STATUS_OFF}\nNo helper is running.\n")), "{out}");
     println!("chip-helper status, after off:\n{out}");
     assert!(b.helper_pids().is_empty());
     b.end();
@@ -810,19 +896,19 @@ fn chip_helper_off_stops_a_live_helper() {
 
 /// A helper stopped as a whole process (SIGSTOP; started by the test with `--check-ms 500`):
 /// `status` says it did not answer, within 3 seconds; `off` returns within 6 seconds,
-/// removes the marker, the socket and the fallback file, leaves the lock file and `run`,
-/// and says a helper is still running. Continued, the helper exits within 5 seconds (its
-/// socket is gone), and a second `off` removes the lock file and `run`.
+/// makes the off marker, removes the socket and the fallback file, leaves the lock file and
+/// `run`, and says a helper is still running. Continued, the helper exits within 5 seconds
+/// (its socket is gone), and a second `off` removes the lock file and `run`.
 #[test]
 fn chip_helper_with_a_stopped_helper() {
-    let (b, _, _, _) = setup("ch-stopped");
+    let (b, _, _, key) = setup("ch-stopped");
     b.turn_on();
     let mut h = b.start_test_helper(&["--check-ms", "500"]);
     std::fs::write(b.run_dir().join("last-fallback"), "slow 1765000000\n").unwrap();
     let pid = h.id() as i32;
     // SAFETY: the helper this test started.
     assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
-    let (o, took) = chip_helper(&b, "status", "");
+    let (o, took) = chip_helper(&b, "status", &key);
     let out = out_of(&o);
     assert!(took < Duration::from_secs(3), "status took {took:?}");
     let lines: Vec<&str> = out.lines().collect();
@@ -832,7 +918,8 @@ fn chip_helper_with_a_stopped_helper() {
     assert!(took < Duration::from_secs(6), "off took {took:?}");
     assert_eq!((o.status.code(), out_of(&o)), (Some(0), format!("{OFF_LINE}{STILL_RUNNING}\n")), "{}", s(&o.stderr));
     println!("chip-helper off, a stopped helper ({took:?}): {}", out_of(&o));
-    for (what, p) in [("marker", b.marker()), ("socket", b.sock()), ("fallback file", b.run_dir().join("last-fallback"))] {
+    assert!(b.marker().is_file(), "off made no off marker");
+    for (what, p) in [("socket", b.sock()), ("fallback file", b.run_dir().join("last-fallback"))] {
         assert!(std::fs::symlink_metadata(&p).is_err(), "off left the {what}");
     }
     assert!(b.lock_file().is_file() && b.run_dir().is_dir(), "off removed the lock file or run of a helper still alive");
@@ -852,7 +939,7 @@ fn chip_helper_with_a_stopped_helper() {
 #[test]
 fn chip_helper_status_says_why_a_folder_is_not_used() {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    let (b, _, _, _) = setup("ch-why");
+    let (b, _, _, key) = setup("ch-why");
     b.turn_on();
     let target = b.state().join("elsewhere");
     std::fs::DirBuilder::new().mode(0o700).create(&target).unwrap();
@@ -868,11 +955,11 @@ fn chip_helper_status_says_why_a_folder_is_not_used() {
             std::fs::set_permissions(b.run_dir(), std::fs::Permissions::from_mode(0o750)).unwrap();
         }
         let before = listing(&b.state());
-        let (o, _) = chip_helper(&b, "status", "");
+        let (o, _) = chip_helper(&b, "status", &key);
         let out = out_of(&o);
         assert_eq!(o.status.code(), Some(0));
         let lines: Vec<&str> = out.lines().collect();
-        assert_eq!(lines[..2], ["Fast chip reads are on.", want.as_str()], "{what}: {out}");
+        assert_eq!(lines[..2], [STATUS_ON, want.as_str()], "{what}: {out}");
         assert!(!out.contains("helper is running") && !out.contains("Last fallback"), "{what}: helper lines for a run not used: {out}");
         assert_eq!(listing(&b.state()), before, "{what}: status changed something");
         println!("chip-helper status, a run folder {what}:\n{out}");
@@ -882,7 +969,7 @@ fn chip_helper_status_says_why_a_folder_is_not_used() {
     let b = ChipBox::new_served_with_socket_len("ch-why-len", 104);
     b.turn_on();
     let before = listing(&b.state());
-    let (o, _) = chip_helper(&b, "status", "");
+    let (o, _) = chip_helper(&b, "status", &key);
     let out = out_of(&o);
     let want = format!("The socket path {} is longer than this system allows{AS_OFF}", b.sock().display());
     assert!(out.lines().any(|l| l == want), "{out}");
@@ -906,7 +993,7 @@ fn chip_helper_off_and_other_files_in_run() {
     let (o, _) = chip_helper(&b, "off", "");
     assert_eq!((o.status.code(), out_of(&o)), (Some(0), format!("{OFF_LINE}\n")), "{}", s(&o.stderr));
     assert!(std::fs::symlink_metadata(&other_sock).is_err() && std::fs::symlink_metadata(&other_lock).is_err(), "another version's files stayed");
-    assert!(unknown.is_file() && b.run_dir().is_dir() && !b.marker().exists(), "off removed an unknown file or run, or left the marker");
+    assert!(unknown.is_file() && b.run_dir().is_dir() && b.marker().is_file(), "off removed an unknown file or run, or made no marker");
 
     std::fs::write(&other_lock, b"").unwrap();
     let held = std::fs::OpenOptions::new().read(true).open(&other_lock).unwrap();
@@ -922,7 +1009,7 @@ fn chip_helper_off_and_other_files_in_run() {
     b.end();
 }
 
-/// A `run` that is a link: `off` removes the marker, touches nothing where the link points
+/// A `run` that is a link: `off` makes the off marker, touches nothing where the link points
 /// (files named as this version's and another's included), and says why.
 #[test]
 fn chip_helper_off_with_a_run_folder_that_is_a_link() {
@@ -942,7 +1029,7 @@ fn chip_helper_off_with_a_run_folder_that_is_a_link() {
     let want = format!("{OFF_LINE} Note: {} is a link, so it was left as it is.\n", b.run_dir().display());
     assert_eq!((o.status.code(), out_of(&o)), (Some(0), want), "{}", s(&o.stderr));
     println!("chip-helper off, a run folder that is a link: {}", out_of(&o));
-    assert!(!b.marker().exists(), "off left the marker");
+    assert!(b.marker().is_file(), "off made no off marker");
     assert!(std::fs::symlink_metadata(b.run_dir()).unwrap().file_type().is_symlink(), "off removed the link");
     assert_eq!(listing(&target), before, "off changed something where the link points");
     std::fs::remove_file(b.run_dir()).unwrap();

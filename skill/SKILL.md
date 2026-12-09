@@ -65,10 +65,12 @@ You use credentials. You never see them.
 - Never run `fastsecrets export`, `fastsecrets recovery` or `fastsecrets edit` (it opens
   every value in an editor). They are for the user at their own terminal, and `export`,
   `recovery init` and `edit` refuse a recognized agent's shell anyway.
-- Never run `fastsecrets chip-helper on` or `fastsecrets chip-helper off`. Turning fast chip
-  reads (a helper that stays running) on or off is for the user at their own terminal, and
-  both refuse in a recognized agent shell. `fastsecrets chip-helper status` is fine: it
-  writes, removes and starts nothing.
+- Never run `fastsecrets chip-helper on` or `fastsecrets chip-helper off`. Fast chip reads
+  (a helper that stays running for the user, on by default with a chip key) are turned off
+  or back on by the user at their own terminal, and both refuse in a recognized agent
+  shell. `fastsecrets chip-helper status` is fine: it writes, removes and starts nothing.
+  A chip read by `get` or `run` starts that helper; it exits after 10 minutes without a
+  read.
 - Never delete. `fastsecrets rm`, `fastsecrets login rm`, `fastsecrets purge` and
   `fastsecrets edit --reencrypt` (which cuts a machine off) are for the user. In a recognized
   agent shell they refuse with exit 1 and one line, `refused in an AI agent's shell; ask the

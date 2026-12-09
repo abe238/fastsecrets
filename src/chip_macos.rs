@@ -48,7 +48,7 @@ pub struct System {
     /// when the version folder cannot be resolved: not installed.
     pub helper: PathBuf,
     /// The helper that stays running, for the reads whose state folder is known (`get`,
-    /// `run`, `_decrypt`); used only when the user turned the option on.
+    /// `run`, `_decrypt`); used unless the user turned it off (`chip-helper off`).
     served: Option<ServedSys>,
 }
 
@@ -58,10 +58,12 @@ impl System {
         System { helper: chipread::helper_path().unwrap_or_default(), served: None }
     }
 
-    /// Per-read, or served when `state_dir` holds the option's marker.
-    pub fn with_state(state_dir: &Path) -> System {
+    /// Served, unless `state_dir` holds the off marker: then per-read. `may_start`: this
+    /// read may start a helper (native `get` and `run`); a hidden operation passes false and
+    /// only uses one that is already running.
+    pub fn with_state(state_dir: &Path, may_start: bool) -> System {
         let helper = chipread::helper_path().unwrap_or_default();
-        System { served: Some(ServedSys::new(state_dir, helper.clone())), helper }
+        System { served: Some(ServedSys::new(state_dir, helper.clone(), may_start)), helper }
     }
 }
 
