@@ -236,8 +236,7 @@ and <version> is its version (for 'cargo install':
 ~/.cargo/libexec/fastsecrets/<version>). Run it again after every
 'cargo install' upgrade. Of the other versions' folders it keeps the one in
 use until now and removes the older ones. The release tarball and Homebrew
-include the scripts already. They need bash, git and age
-(https://age-encryption.org) on this machine.
+include the scripts already. They need bash and git on this machine.
 It cannot install the chip helper (_fastsecrets-chip, not built in): after
 'cargo install', keys are file keys.
 ";
@@ -283,7 +282,7 @@ pub fn setup_libexec(args: &[OsString]) -> i32 {
             }
         }
     }
-    errln!("fastsecrets setup-libexec: next: fastsecrets init (needs age: https://age-encryption.org)");
+    errln!("fastsecrets setup-libexec: next: fastsecrets init");
     0
 }
 

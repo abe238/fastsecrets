@@ -220,17 +220,6 @@ case ":$PATH:" in
   *) say "$prefix/bin is not on your PATH; add it, for example:"
      say "  echo 'export PATH=\"$prefix/bin:\$PATH\"' >> ~/.profile" ;;
 esac
-if command -v age >/dev/null 2>&1 || [ -x /opt/homebrew/bin/age ] || [ -x /usr/local/bin/age ]; then
-  :
-else
-  say "age is not installed. fastsecrets get and run work without it; init, set and"
-  say "every other command that writes need age 1.3 or newer (https://age-encryption.org):"
-  case "$os" in
-    Darwin) say "  brew install age age-plugin-se    (age-plugin-se: Secure Enclave keys)" ;;
-    *) say "  your distribution's age package if it is 1.3 or newer, else a static binary from"
-       say "  https://github.com/FiloSottile/age/releases" ;;
-  esac
-fi
 command -v git >/dev/null 2>&1 || say "git is not installed; the store is a git repository, so install git too"
 say "next: fastsecrets init     (then: fastsecrets set NAME; fastsecrets run NAME -- COMMAND)"
 }

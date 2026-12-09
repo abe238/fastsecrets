@@ -30,8 +30,6 @@ class Fastsecrets < Formula
     end
   end
 
-  depends_on "age"
-
   def install
     # The binary finds its helper scripts at <its own folder>/../libexec/fastsecrets/<version>;
     # the tarball holds one folder named for the version.
@@ -42,8 +40,6 @@ class Fastsecrets < Formula
   def caveats
     <<~EOS
       Start with: fastsecrets init
-      On a Mac, for a key kept in the Secure Enclave: brew install age-plugin-se
-      (before the first init).
     EOS
   end
 
