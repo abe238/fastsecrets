@@ -163,14 +163,16 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   `rust-version` among the locked dependencies).
 - Release profile: opt-level 3, lto = true, codegen-units = 1, panic = "abort", strip = true.
 - macOS, two builds of the same code (`se_macos.rs`):
-  - default (feature `prelink-frameworks`): Security.framework and CoreFoundation are launch-time
-    dependencies, as in every earlier version. Fastest for a Secure Enclave key, the Mac default.
-  - `--no-default-features`: the two frameworks are loaded with `dlopen` (absolute system paths) the first
-    time a Secure Enclave key is used. A software-key read never loads them: 1 to 2 ms less per `get` or
-    `run` on an Apple silicon Mac. A Secure Enclave read is then up to 0.7 ms slower than the default build, so this
-    build is for a Mac in software-key mode. Before loading, it sets `__CF_USER_TEXT_ENCODING` to
+  - default, the build the release ships (1.0.0 and later): Security.framework and CoreFoundation are loaded
+    with `dlopen` (absolute system paths) the first time a Secure Enclave key is used, and a software-key read never
+    loads them. Before loading, it sets `__CF_USER_TEXT_ENCODING` to
     CoreFoundation's own default (`0x<uid>:0x0:0x0`) when the variable is absent, which avoids a slower
     CoreFoundation start (0.7 to 1.0 ms measured, cause not traced); `run` never passes that on (section 8).
+  - feature `prelink-frameworks` (the default through 0.6.0): Security.framework and CoreFoundation are
+    launch-time dependencies. Not shipped; kept so plan T16 can compare the two, and built and tested in CI.
+  - Measured on an Apple silicon Mac (plan T16, `docs/pqc/evidence/t16-rerun/`), p50, back to back: a chip read
+    with the helper that stays running 11.76 ms against 12.59 ms, a key-file read 1.84 ms against
+    2.89 ms, a chip read with one helper per read 16.36 ms against 16.34 ms (the default build's number first).
   Both builds read both key types and give the same answers.
 - Release targets (`.github/workflows/release.yml`): `aarch64-apple-darwin` and `x86_64-apple-darwin`
   (MACOSX_DEPLOYMENT_TARGET=14.0), `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`.

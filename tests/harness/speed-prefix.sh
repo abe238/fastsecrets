@@ -14,7 +14,10 @@
 # libexec/fastsecrets/VERSION, as scripts/package.sh names the folder: the binary finds the
 # helper in its own version folder.
 #
-#   --no-default-features  the on-demand build (Apple's libraries loaded on first chip use)
+#   (no flag)              the prelinked build, --features prelink-frameworks ("default build"
+#                          in T16's tables: the Cargo default through 0.6.0)
+#   --no-default-features  the on-demand build (Apple's libraries loaded on first chip use): the
+#                          Cargo default since 1.0.0, and the build the release ships
 #   --test-keys            the feature insecure-test-keys-never-ship, and the helper's
 #                          --test-keys build: software keys, never a chip key. Never ship one.
 #
@@ -57,12 +60,14 @@ if [ -z "$(git -C "$here" status --porcelain)" ]; then tree=clean; else tree=dir
 
 target=aarch64-apple-darwin
 kind=default
-features="default (prelink-frameworks)"
+features="prelink-frameworks"
 set -- --release --locked --target "$target"
 if [ "$nodefault" = 1 ]; then
   kind=ondemand
   features="none (--no-default-features)"
   set -- "$@" --no-default-features
+else
+  set -- "$@" --features prelink-frameworks
 fi
 if [ "$testkeys" = 1 ]; then
   kind="$kind-test-keys"

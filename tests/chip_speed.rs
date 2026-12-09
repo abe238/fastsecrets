@@ -14,6 +14,10 @@
 //! it) are recorded only, as is every other cell. Gate lines are printed and written, never
 //! asserted, and a busy Mac never fails a run.
 //!
+//! "Default build" in this file is the prelinked build (feature `prelink-frameworks`, the
+//! Cargo default through 0.6.0; speed-prefix.sh with no flag). The on-demand build
+//! (`--no-default-features`) is the Cargo default since 1.0.0 and the build the release ships.
+//!
 //! Option on: no off marker in the row's state folder (the default). Off: the marker
 //! `chip-helper.off`, written at setup (never the command); after the checked reads an off
 //! row must have no `run` folder and no helper.
