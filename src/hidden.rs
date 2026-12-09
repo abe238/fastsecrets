@@ -190,8 +190,8 @@ pub(crate) fn recorded_recovery_key(store: &Path) -> Recorded {
     }
 }
 
-/// The line above the recovery key in a recipients list. `verify`'s recovery check still
-/// looks for it, so it stays exactly this; `login` tells the recovery key by `recovery.pub`.
+/// The line above the recovery key in a recipients list, for the person reading it. No
+/// command looks for it: `verify` and `login` tell the recovery key by `recovery.pub`.
 pub(crate) const COMMENT: &str = "# recovery (offline key in a passphrase-locked file; see README)";
 
 /// Adds the comment line and the key to a recipients list (a newline first if its last
@@ -312,21 +312,35 @@ fn check(args: &[OsString]) -> i32 {
 /// the form `Recipients::contains` compares (what `_pubkey` prints for the same key). No
 /// key is read. 1 with one line, and nothing on standard output, when the list cannot be
 /// read or does not parse, or `recovery.pub` cannot be read or is refused.
+///
+/// `_recipients --chip FILE`: the list's chip-key recipients only, one per line, R as
+/// above; nothing when it holds none. `recovery.pub` is not read: a recovery key is never a
+/// chip key. `verify` asks it whether the store has a chip key with no recovery key.
 fn recipients(args: &[OsString]) -> i32 {
     const OP: &str = "_recipients";
-    let [file] = args else { return usage("_recipients FILE") };
+    let (chip, file) = match args {
+        [file] if file.as_bytes() != b"--chip" => (false, file),
+        [flag, file] if flag.as_bytes() == b"--chip" => (true, file),
+        _ => return usage("_recipients [--chip] FILE"),
+    };
     let list = match read_list(Path::new(file)) {
         Ok(l) => l,
         Err(why) => return fail(OP, &why),
     };
-    let recovery = match recorded_or_stop(&Config::from_env().secrets_dir) {
-        Ok(k) => k,
-        Err(why) => return fail(OP, &why),
-    };
     let mut out = String::new();
-    for r in list.canonical() {
-        let kind = if recovery.as_deref() == Some(r.as_str()) { "recovery" } else { "key" };
-        out.push_str(&format!("{kind} {r}\n"));
+    if chip {
+        for r in list.chip_keys() {
+            out.push_str(&format!("{r}\n"));
+        }
+    } else {
+        let recovery = match recorded_or_stop(&Config::from_env().secrets_dir) {
+            Ok(k) => k,
+            Err(why) => return fail(OP, &why),
+        };
+        for r in list.canonical() {
+            let kind = if recovery.as_deref() == Some(r.as_str()) { "recovery" } else { "key" };
+            out.push_str(&format!("{kind} {r}\n"));
+        }
     }
     if !STDOUT_CLOSED_AT_EXEC.load(Ordering::Relaxed) && std::io::stdout().write_all(out.as_bytes()).is_ok() {
         0

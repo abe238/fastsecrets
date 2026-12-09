@@ -191,14 +191,16 @@ pub fn main(args: &[OsString]) -> i32 {
 
 // ---- init -------------------------------------------------------------------------------
 
-/// A scope, as `recipients/<name>.txt` names it.
-struct Scope {
-    name: String,
-    list: PathBuf,
+/// A scope, as `recipients/<name>.txt` names it. Shared with `rekey` (src/rekey.rs).
+pub(crate) struct Scope {
+    pub(crate) name: String,
+    pub(crate) list: PathBuf,
+    /// The list's bytes, as read and parsed here.
+    pub(crate) text: Vec<u8>,
     /// This machine's key is on the list: it can read and re-encrypt the scope's files.
-    mine: bool,
+    pub(crate) mine: bool,
     /// Its store files that exist, env first.
-    files: Vec<PathBuf>,
+    pub(crate) files: Vec<PathBuf>,
 }
 
 /// What steps 4 and 5 need from step 1.
@@ -443,20 +445,36 @@ fn keep_line(file: &Path) -> String {
 /// store file that cannot be looked at: only "not there" means not there, or a scope with
 /// a file would be taken for an empty one, listed and never re-encrypted. The lines say
 /// what failed; the caller says what that leaves.
-fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
+pub(crate) fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
     let dir = store.join("recipients");
     let names = sorted_names(&dir, b".txt").map_err(|e| vec![format!("cannot read {}: {}", dir.display(), e.kind())])?;
+    // The scope-name rule (B8), on every list and every store file, before anything is
+    // read: each file whose scope part breaks it is named.
+    let files_dir = store.join("store");
+    let files = sorted_names(&files_dir, b".age").map_err(|e| vec![format!("cannot look at {}: {}", files_dir.display(), e.kind())])?;
+    let mut bad = Vec::new();
+    for (folder, n, scope) in names
+        .iter()
+        .map(|n| ("recipients", n, n.as_bytes().strip_suffix(b".txt")))
+        .chain(files.iter().map(|n| {
+            let b = n.as_bytes();
+            ("store", n, b.strip_suffix(b".env.age").or_else(|| b.strip_suffix(b".logins.age")))
+        }))
+    {
+        if scope.is_some_and(|s| !crate::store::scope_name_ok(s)) {
+            bad.push(format!(
+                "{folder}/{}: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)",
+                String::from_utf8_lossy(&util::sanitize(n.as_bytes()))
+            ));
+        }
+    }
+    if !bad.is_empty() {
+        return Err(bad);
+    }
     let mut out = Vec::new();
     for n in names {
         let b = n.as_bytes();
-        let name = &b[..b.len() - 4];
-        if name.is_empty() || !name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-') {
-            return Err(vec![format!(
-                "recipients/{}: not a scope name (letters, digits, _ and - only)",
-                String::from_utf8_lossy(&util::sanitize(b))
-            )]);
-        }
-        let name = String::from_utf8_lossy(name).into_owned();
+        let name = String::from_utf8_lossy(&b[..b.len() - 4]).into_owned();
         let list = dir.join(&n);
         let text = std::fs::read(&list).map_err(|e| vec![format!("cannot read {}: {}", list.display(), e.kind())])?;
         let r = pq::parse_recipients(&text).map_err(|why| vec![format!("recipients/{name}.txt: {why}")])?;
@@ -469,7 +487,7 @@ fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<String>> {
                 Err(e) => return Err(vec![format!("cannot look at {}: {}", p.display(), e.kind())]),
             }
         }
-        out.push(Scope { mine: r.contains(me), name, list, files });
+        out.push(Scope { mine: r.contains(me), name, list, text, files });
     }
     Ok(out)
 }
@@ -725,7 +743,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
             signals(Signals::Ignore);
             // It was there before this run, and no undo touches it: its saved state is the
             // file as it is (HEAD, even after a pull moved it, has no recovery.pub).
-            let res = publish(plan, git, RECORD, &["recovery.pub"], || Ok(()), |_| true);
+            let res = publish(INIT, plan.repo, plan.origin, git, RECORD, &["recovery.pub"], || Ok(()), |_| true);
             signals(Signals::Note);
             return match res {
                 Ok(how) => {
@@ -759,7 +777,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
     // From here until the change is published or undone, signals wait, as in
     // fastsecrets-edit: git inherits the ignored signals and finishes.
     signals(Signals::Ignore);
-    let res = publish(plan, git, RECORD, &["recovery.pub"], || {
+    let res = publish(INIT, plan.repo, plan.origin, git, RECORD, &["recovery.pub"], || {
         pq::write_file(&rp, format!("{}\n", rkey.recipient()).as_bytes())
             .map_err(|e| format!("cannot write {}: {}", rp.display(), e.kind()))
     }, |_| {
@@ -779,9 +797,13 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
 /// Writes a change (`write`), then commits exactly `paths` and pushes, as one change that
 /// reaches the remote or is undone (`restore` puts one of `paths` back as it was before the
 /// write; a write that fails half way is put back the same way). Returns how far it went,
-/// or the line of what failed.
-fn publish(
-    plan: &Plan,
+/// or the line of what failed. `who` heads the undo's lines; `repo` and `origin` say whether
+/// the store is a git repository and has a remote. Shared with `rekey`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn publish(
+    who: &str,
+    repo: bool,
+    origin: bool,
     git: &Git,
     msg: &str,
     paths: &[&str],
@@ -795,7 +817,7 @@ fn publish(
         });
         return Err(why);
     }
-    if !plan.repo {
+    if !repo {
         return Ok("the store is not a git repository");
     }
     let mut add = vec!["add", "--"];
@@ -804,24 +826,24 @@ fn publish(
     commit.extend_from_slice(paths);
     let before = git.head();
     if !(git.loud(&add) && git.loud(&commit)) {
-        undo(git, msg, paths, false, before.as_deref(), restore);
+        undo(who, git, msg, paths, false, before.as_deref(), restore);
         return Err("git commit failed (see above)".into());
     }
-    if !plan.origin {
+    if !origin {
         return Ok("committed, no remote configured");
     }
     if git.loud(&["pull", "--rebase", "--autostash", "--quiet"]) && git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty()) {
         // A format file that came with the pull (plan D9): nothing is pushed to a store this
         // version does not read, and the commit is undone.
         if !crate::store::check(git.0) {
-            undo(git, msg, paths, true, before.as_deref(), restore);
+            undo(who, git, msg, paths, true, before.as_deref(), restore);
             return Err(unread_after_pull("nothing was pushed"));
         }
         if git.loud(&["push", "--quiet"]) {
             return Ok("pushed");
         }
     }
-    undo(git, msg, paths, true, before.as_deref(), restore);
+    undo(who, git, msg, paths, true, before.as_deref(), restore);
     Err("could not publish it (the remote moved or cannot be reached)".into())
 }
 
@@ -841,12 +863,12 @@ fn unread_after_pull(what: &str) -> String {
 /// was not committed yet, or a recovery.pub an earlier run left, stays as it was. Nothing is
 /// put back after a stop at COMMITTED LOCALLY. A put-back that fails (`restore` says false,
 /// having named it) is never reported as nothing changed.
-fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl Fn(&str) -> bool) {
+fn undo(who: &str, git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl Fn(&str) -> bool) {
     git.quiet(&["rebase", "--abort"]);
     if committed {
         if git.output(&["log", "-1", "--format=%s"]).is_none_or(|s| s.strip_suffix(b"\n").unwrap_or(&s) != msg.as_bytes()) {
-            errln!("{INIT}: COMMITTED LOCALLY BUT NOT PUSHED, and the checkout is not where it was left.");
-            errln!("{INIT}: look at it before anything else: git -C {} status", git.0.display());
+            errln!("{who}: COMMITTED LOCALLY BUT NOT PUSHED, and the checkout is not where it was left.");
+            errln!("{who}: look at it before anything else: git -C {} status", git.0.display());
             return;
         }
         git.quiet(&["reset", "-q", "--mixed", "HEAD~1"]);
@@ -864,9 +886,9 @@ fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[
         }
     }
     if all_back {
-        errln!("{INIT}: the change was undone on this machine; nothing changed anywhere");
+        errln!("{who}: the change was undone on this machine; nothing changed anywhere");
     } else {
-        errln!("{INIT}: the commit was undone on this machine; what is named above was not put back");
+        errln!("{who}: the commit was undone on this machine; what is named above was not put back");
     }
 }
 
@@ -898,7 +920,9 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
         let originals = std::cell::RefCell::new(Vec::new());
         signals(Signals::Ignore);
         let res = publish(
-            plan,
+            INIT,
+            plan.repo,
+            plan.origin,
             git,
             &format!("fastsecrets recovery init: add the recovery key to {}", names.join(" ")),
             &rel,
@@ -909,7 +933,7 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
                 }
                 Ok(())
             },
-            |p| restore_list(&originals.borrow(), &git.0.join(p)),
+            |p| restore_list(INIT, &originals.borrow(), &git.0.join(p)),
         );
         signals(Signals::Note);
         match res {
@@ -1033,9 +1057,9 @@ fn published(plan: &Plan, git: &Git, done: &[String]) -> Result<(), Vec<String>>
     Ok(())
 }
 
-/// Puts `list` back as it was, when `originals` saved it. False, the scope named, when that
-/// failed.
-fn restore_list(originals: &[(PathBuf, Vec<u8>)], list: &Path) -> bool {
+/// Puts `list` back as it was, when `originals` saved it. False, the scope named under
+/// `who`, when that failed.
+pub(crate) fn restore_list(who: &str, originals: &[(PathBuf, Vec<u8>)], list: &Path) -> bool {
     let Some((p, b)) = originals.iter().find(|(p, _)| p == list) else {
         return true;
     };
@@ -1043,14 +1067,14 @@ fn restore_list(originals: &[(PathBuf, Vec<u8>)], list: &Path) -> bool {
         Ok(()) => true,
         Err(why) => {
             let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            errln!("{INIT}: scope {name}: {why}");
+            errln!("{who}: scope {name}: {why}");
             false
         }
     }
 }
 
 /// The scope's recipients list, as it is now, parses and holds `recipient`.
-fn holds_key(s: &Scope, recipient: &str) -> bool {
+pub(crate) fn holds_key(s: &Scope, recipient: &str) -> bool {
     std::fs::read(&s.list).ok().and_then(|t| pq::parse_recipients(&t).ok()).is_some_and(|r| r.contains(recipient))
 }
 
@@ -1203,7 +1227,7 @@ fn test(cfg: &Config, file: &Path) -> i32 {
 /// glob order in the C locale). A folder that is not there has none; any other error (a
 /// folder that cannot be listed, an entry that cannot be read) is returned, never taken
 /// for an empty folder.
-fn sorted_names(dir: &Path, suffix: &[u8]) -> std::io::Result<Vec<OsString>> {
+pub(crate) fn sorted_names(dir: &Path, suffix: &[u8]) -> std::io::Result<Vec<OsString>> {
     let mut v: Vec<OsString> = match std::fs::read_dir(dir) {
         Ok(rd) => rd.map(|e| e.map(|e| e.file_name())).collect::<std::io::Result<_>>()?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -1218,13 +1242,13 @@ fn sorted_names(dir: &Path, suffix: &[u8]) -> std::io::Result<Vec<OsString>> {
 
 /// The store lock, held for as long as this value lives (the kernel drops it when the
 /// process dies, however it dies). See the module comment.
-struct StoreLock(std::fs::File);
+pub(crate) struct StoreLock(pub(crate) std::fs::File);
 
 impl StoreLock {
     /// `_lock_acquire`: one try, then the "waiting" line and one try a second for
     /// FASTSECRETS_LOCK_WAIT seconds (default 120), then the "giving up" line. None after
     /// a line that says why.
-    fn take(store: &Path, who: &str) -> Option<StoreLock> {
+    pub(crate) fn take(store: &Path, who: &str) -> Option<StoreLock> {
         let path = store.join(".edit.lock");
         // A directory here is a lock left by version 1 (bash: `[ -d ] && rm -rf`, which
         // removes a link to one, not what it leads to).
@@ -1264,10 +1288,10 @@ impl StoreLock {
 }
 
 /// The caller's git on the store (`git -C <store>`), standard input closed.
-struct Git<'a>(&'a Path);
+pub(crate) struct Git<'a>(pub(crate) &'a Path);
 
 impl Git<'_> {
-    fn cmd(&self, args: &[&str]) -> Command {
+    pub(crate) fn cmd(&self, args: &[&str]) -> Command {
         let mut c = Command::new("git");
         c.arg("-C").arg(self.0).args(args).stdin(Stdio::null());
         c
@@ -1284,7 +1308,7 @@ impl Git<'_> {
     }
 
     /// Its standard output, when it succeeded.
-    fn output(&self, args: &[&str]) -> Option<Vec<u8>> {
+    pub(crate) fn output(&self, args: &[&str]) -> Option<Vec<u8>> {
         self.cmd(args).stderr(Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| o.stdout)
     }
 
@@ -1317,12 +1341,12 @@ extern "C" fn note_signal(_: libc::c_int) {
     INTERRUPTED.store(true, Ordering::SeqCst);
 }
 
-fn interrupted() -> bool {
+pub(crate) fn interrupted() -> bool {
     INTERRUPTED.load(Ordering::SeqCst)
 }
 
 #[derive(Clone, Copy)]
-enum Signals {
+pub(crate) enum Signals {
     Default,
     /// Noted, and acted on where nothing is half done. Without SA_RESTART, so a read at a
     /// prompt returns and the terminal's echo is put back. A program this process starts
@@ -1334,7 +1358,7 @@ enum Signals {
 }
 
 /// INT, TERM and HUP.
-fn signals(how: Signals) {
+pub(crate) fn signals(how: Signals) {
     let handler = match how {
         Signals::Default => libc::SIG_DFL,
         Signals::Ignore => libc::SIG_IGN,
@@ -1477,16 +1501,6 @@ mod tests {
         assert!(same(b"", b""));
     }
 
-    /// The comment line the bash side still reads (fastsecrets-verify's recovery check, until
-    /// it reads recovery.pub). fastsecrets-login tells the recovery key by recovery.pub.
-    #[test]
-    fn the_comment_line_is_the_one_bash_reads() {
-        assert!(COMMENT.starts_with("# recovery"));
-        let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
-        let text = std::fs::read_to_string(lib.join("fastsecrets-verify")).unwrap();
-        assert!(text.contains("'^# recovery") || text.contains("/^# recovery/"), "fastsecrets-verify");
-    }
-
     /// A list without a final newline gets one before the comment; the key lands on its
     /// own line under the comment, and the list still parses.
     #[test]
@@ -1533,7 +1547,7 @@ mod tests {
         // Twice is a repeated recipient: refused, and the put-back fails.
         let why = add_to_list(&list, &rk).unwrap_err();
         assert!(why.ends_with("; could not put its list back (permission denied)"), "the failed put-back was not reported");
-        assert!(!restore_list(&[(list.clone(), b"# me\n".to_vec())], &list));
-        assert!(restore_list(&[], &list), "a list that was never saved is not a failure");
+        assert!(!restore_list(INIT, &[(list.clone(), b"# me\n".to_vec())], &list));
+        assert!(restore_list(INIT, &[], &list), "a list that was never saved is not a failure");
     }
 }

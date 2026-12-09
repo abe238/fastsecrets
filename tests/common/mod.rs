@@ -408,3 +408,317 @@ pub fn scrubbed(out: &[u8], secrets: &[&[u8]]) -> String {
     }
     String::from_utf8_lossy(&t).into_owned()
 }
+
+/// A store driven through a prefix of its own, for the commands that run the helper
+/// scripts from the binary's version folder (`recovery init`, `rekey`): tests/recovery.rs
+/// and tests/rekey.rs. `use common::repo::*;` brings `T` and the helpers.
+pub mod repo {
+    use super::{old_names, Sandbox};
+    use std::ffi::OsStr;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    pub fn stock_age() -> Option<PathBuf> {
+        ["/opt/homebrew/bin/age", "/usr/local/bin/age", "/usr/bin/age"].iter().map(PathBuf::from).find(|p| p.is_file())
+    }
+
+    /// Every stock age to run the stock steps with: the installed one, and the one in
+    /// FASTSECRETS_TEST_STOCK_BIN when it is set (so one run on a Mac covers 1.3.2 and 1.4.0;
+    /// CI's test job covers each version in a leg of its own).
+    pub fn stock_ages() -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = stock_age().into_iter().collect();
+        if let Some(d) = std::env::var_os("FASTSECRETS_TEST_STOCK_BIN") {
+            let p = PathBuf::from(d).join("age");
+            assert!(p.is_file(), "FASTSECRETS_TEST_STOCK_BIN has no age");
+            v.push(p);
+        }
+        v
+    }
+
+    pub fn no_stock_age(test: &str) -> bool {
+        if stock_age().is_some() {
+            return false;
+        }
+        // CI's test job installs stock age on every leg, so there a missing one is a broken
+        // job, never a skip that passes.
+        assert!(std::env::var_os("CI").is_none(), "{test}: stock age not found at an explicit path, in CI");
+        println!("!!! {test}: stock age not found at an explicit path: THIS TEST DID NOT RUN !!!");
+        true
+    }
+
+    /// stock_ages() for the part of a test that compares with stock age on purpose. None
+    /// there: the loud line (a failure when CI is set), and the rest of the test still runs.
+    pub fn stock_ages_or_say(test: &str) -> Vec<PathBuf> {
+        let v = stock_ages();
+        if v.is_empty() {
+            no_stock_age(test);
+        }
+        v
+    }
+
+    pub fn real_git() -> PathBuf {
+        ["/usr/bin/git", "/bin/git"].iter().map(PathBuf::from).find(|p| p.is_file()).expect("git")
+    }
+
+    pub fn exec_file(p: &Path, body: &str) {
+        std::fs::write(p, body).unwrap();
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    pub struct T {
+        pub s: Sandbox,
+        pub me: String,
+    }
+
+    /// Every test that made a T: no decoy was started. Not while a test is already failing:
+    /// a second panic would abort the run. Runs before the sandbox is removed.
+    impl Drop for T {
+        fn drop(&mut self) {
+            if !std::thread::panicking() {
+                let starts = self.decoy_starts();
+                assert!(starts.is_empty(), "stock age was run: {starts}");
+            }
+        }
+    }
+
+    impl T {
+        pub fn new(tag: &str) -> T {
+            let s = Sandbox::new(&format!("repo-{tag}"));
+            let root = s.root.clone();
+            // The prefix: the binary and every helper script of this version.
+            let lib = root.join("prefix/libexec/fastsecrets").join(env!("CARGO_PKG_VERSION"));
+            std::fs::create_dir_all(&lib).unwrap();
+            std::fs::create_dir_all(root.join("prefix/bin")).unwrap();
+            std::fs::copy(env!("CARGO_BIN_EXE_fastsecrets"), root.join("prefix/bin/fastsecrets")).unwrap();
+            let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("libexec/fastsecrets");
+            for e in std::fs::read_dir(&src).unwrap() {
+                let e = e.unwrap();
+                if e.file_type().unwrap().is_file() {
+                    std::fs::copy(e.path(), lib.join(e.file_name())).unwrap();
+                }
+            }
+            // Programs that must never reach this Mac's keychain, scheduler, clipboard, Time
+            // Machine settings or FileVault.
+            std::fs::create_dir_all(root.join("stubs")).unwrap();
+            for c in ["security", "osascript", "launchctl", "crontab", "sudo", "pbcopy", "pbpaste", "tmutil", "fdesetup"] {
+                exec_file(&root.join("stubs").join(c), "#!/bin/sh\nexit 1\n");
+            }
+            // Decoys named age, age-keygen and age-plugin-se, first on PATH: each start writes
+            // a line to decoys/decoys.log and fails, and the drop of T fails the test if there
+            // is one. No helper runs stock age (W5), and the helpers add Homebrew's folders at
+            // the end of PATH, where an installed age may be.
+            std::fs::create_dir_all(root.join("decoys")).unwrap();
+            for c in ["age", "age-keygen", "age-plugin-se"] {
+                exec_file(
+                    &root.join("decoys").join(c),
+                    &format!("#!/bin/sh\nprintf '%s\\n' \"${{0##*/}} $*\" >>'{}'\nexit 1\n", root.join("decoys/decoys.log").display()),
+                );
+            }
+            // git, except that a pull first runs gate/on-pull when that is there, and waits
+            // while gate/block exists, until gate/go appears (at most two minutes); each
+            // waiting pull leaves gate/waiting.<pid>.
+            std::fs::create_dir_all(root.join("gate")).unwrap();
+            std::fs::create_dir_all(root.join("gitwrap")).unwrap();
+            exec_file(
+                &root.join("gitwrap/git"),
+                &format!(
+                    "#!/bin/sh\ng='{}'\nsub=\"$1\"; [ \"$1\" = -C ] && sub=\"$3\"\n\
+                     if [ \"$sub\" = pull ] && [ -x \"$g/on-pull\" ]; then \"$g/on-pull\"; fi\n\
+                     if [ \"$sub\" = pull ] && [ -e \"$g/block\" ]; then\n  : >\"$g/waiting.$$\"\n  i=0\n  \
+                     while [ ! -e \"$g/go\" ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\nfi\nexec '{}' \"$@\"\n",
+                    root.join("gate").display(),
+                    real_git().display()
+                ),
+            );
+            std::fs::write(
+                s.home().join(".gitconfig"),
+                "[user]\n\tname = Test\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n",
+            )
+            .unwrap();
+            // As `key new` writes it: `verify` refuses a key file others can read.
+            std::fs::set_permissions(s.key(), std::fs::Permissions::from_mode(0o600)).unwrap();
+            let me = s.recipient.to_string();
+            let t = T { s, me };
+            std::fs::create_dir_all(t.dir().join("recipients")).unwrap();
+            std::fs::write(t.dir().join(".gitignore"), ".edit.lock\n").unwrap();
+            t
+        }
+
+        /// The lines the decoys of `new` wrote, one per start.
+        pub fn decoy_starts(&self) -> String {
+            std::fs::read_to_string(self.s.root.join("decoys/decoys.log")).unwrap_or_default()
+        }
+
+        /// FASTSECRETS_DIR: the store's top (recipients/, store/, recovery.pub).
+        pub fn dir(&self) -> PathBuf {
+            self.s.home().join(".fastsecrets/store")
+        }
+        pub fn file(&self, name: &str) -> PathBuf {
+            self.dir().join("store").join(name)
+        }
+        pub fn list(&self, scope: &str) -> PathBuf {
+            self.dir().join("recipients").join(format!("{scope}.txt"))
+        }
+        pub fn gate(&self) -> PathBuf {
+            self.s.root.join("gate")
+        }
+
+        pub fn cmd(&self, args: &[&str]) -> Command {
+            let root = &self.s.root;
+            let mut c = Command::new(root.join("prefix/bin/fastsecrets"));
+            c.args(args)
+                .env_clear()
+                .env("HOME", self.s.home())
+                .env("FASTSECRETS_DIR", self.dir())
+                .env("FASTSECRETS_KEY", self.s.key())
+                .env("FASTSECRETS_STATE_DIR", self.s.state())
+                .envs(old_names(root))
+                .env("FASTSECRETS_BACKEND", "age")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env(
+                    "PATH",
+                    format!(
+                        "{}:{}:{}:/usr/bin:/bin",
+                        root.join("decoys").display(),
+                        root.join("stubs").display(),
+                        root.join("gitwrap").display()
+                    ),
+                )
+                .current_dir(root);
+            c
+        }
+
+        /// Stock git on the store, as the test (not through the wrapper).
+        pub fn git(&self, args: &[&str]) -> String {
+            let o = Command::new(real_git())
+                .arg("-C")
+                .arg(self.dir())
+                .args(args)
+                .env_clear()
+                .env("HOME", self.s.home())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("PATH", "/usr/bin:/bin")
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        }
+
+        /// The store as it is, committed and pushed to a bare origin next to it.
+        pub fn publish(&self) {
+            self.git(&["init", "-q"]);
+            self.git(&["add", "-A"]);
+            self.git(&["commit", "-q", "-m", "test store"]);
+            let origin = self.s.root.join("origin.git");
+            // Its HEAD names main, the branch pushed below, whatever git's own default branch
+            // is (master on the Linux runners): a clone then checks main out.
+            let o = Command::new(real_git())
+                .args(["init", "-q", "--bare", "--initial-branch=main"])
+                .arg(&origin)
+                .env_clear()
+                .output()
+                .unwrap();
+            assert!(o.status.success());
+            self.git(&["remote", "add", "origin", origin.to_str().unwrap()]);
+            self.git(&["push", "-q", "-u", "origin", "main"]);
+        }
+
+        /// Another machine: a clone of the origin, changed by `change`, committed and pushed.
+        pub fn push_from_clone(&self, tag: &str, change: impl FnOnce(&Path)) {
+            let d = self.s.root.join(format!("clone-{tag}"));
+            let run = |args: &[&OsStr]| {
+                let o = Command::new(real_git())
+                    .args(args)
+                    .env_clear()
+                    .env("HOME", self.s.home())
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("PATH", "/usr/bin:/bin")
+                    .output()
+                    .unwrap();
+                assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            };
+            let o: &OsStr = "-C".as_ref();
+            run(&["clone".as_ref(), "-q".as_ref(), self.s.root.join("origin.git").as_os_str(), d.as_os_str()]);
+            change(&d);
+            run(&[o, d.as_os_str(), "add".as_ref(), "-A".as_ref()]);
+            run(&[o, d.as_os_str(), "commit".as_ref(), "-q".as_ref(), "-m".as_ref(), "another machine".as_ref()]);
+            run(&[o, d.as_os_str(), "push".as_ref(), "-q".as_ref(), "origin".as_ref(), "main".as_ref()]);
+        }
+
+        pub fn origin_head(&self) -> String {
+            self.origin_file_or_rev(&["rev-parse", "main"])
+        }
+
+        /// A file as the origin's main holds it ("" when it does not).
+        pub fn origin_file(&self, path: &str) -> String {
+            self.origin_file_or_rev(&["show", &format!("main:{path}")])
+        }
+
+        pub fn origin_file_or_rev(&self, args: &[&str]) -> String {
+            let o = Command::new(real_git()).arg("-C").arg(self.s.root.join("origin.git")).args(args).env_clear().output().unwrap();
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        }
+
+        /// HEAD, the origin's main and the working tree: one string to compare before and
+        /// after. The lists in name order.
+        pub fn state(&self) -> String {
+            let mut lists: Vec<(String, String)> = std::fs::read_dir(self.dir().join("recipients"))
+                .unwrap()
+                .map(|e| {
+                    let p = e.unwrap().path();
+                    (p.display().to_string(), String::from_utf8_lossy(&std::fs::read(&p).unwrap()).into_owned())
+                })
+                .collect();
+            lists.sort();
+            format!(
+                "head {} origin {} status [{}] recovery.pub {} lists {:?}",
+                self.git(&["rev-parse", "HEAD"]),
+                self.origin_head(),
+                self.git(&["status", "--porcelain"]),
+                self.dir().join("recovery.pub").exists(),
+                lists
+            )
+        }
+    }
+
+    /// A key file text and its recipient, made here.
+    pub fn new_key() -> (String, String) {
+        let (text, r) = fastsecrets::pq::generate_key();
+        (text.to_string(), r)
+    }
+
+    /// A store file encrypted to every one of `to`.
+    pub fn encrypt_to(to: &[&str], plain: &str) -> Vec<u8> {
+        let rs: Vec<age::pq::Recipient> = to.iter().map(|r| r.parse().unwrap()).collect();
+        let enc = age::Encryptor::with_recipients(rs.iter().map(|r| r as &dyn age::Recipient)).unwrap();
+        let mut out = Vec::new();
+        let mut w = enc.wrap_output(&mut out).unwrap();
+        w.write_all(plain.as_bytes()).unwrap();
+        w.finish().unwrap();
+        out
+    }
+
+    /// Does the store file open with the key in `key_text`.
+    pub fn opens_with(file: &Path, key_text: &str) -> bool {
+        let k = fastsecrets::pq::parse_key_file(key_text.as_bytes()).unwrap();
+        matches!(
+            fastsecrets::pq::decrypt(&std::fs::read(file).unwrap(), &[k.identity() as &dyn age::Identity]),
+            fastsecrets::pq::Opened::Plain(_)
+        )
+    }
+
+    /// The store's files as they are: name and bytes, to compare before and after.
+    pub fn store_files(t: &T) -> Vec<(String, Vec<u8>)> {
+        let mut v: Vec<(String, Vec<u8>)> = std::fs::read_dir(t.dir().join("store"))
+            .unwrap()
+            .map(|e| {
+                let p = e.unwrap().path();
+                (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap())
+            })
+            .collect();
+        v.sort();
+        v
+    }
+}

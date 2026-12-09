@@ -71,6 +71,7 @@ pub mod mask;
 pub mod p256tag;
 pub mod pq;
 mod recovery;
+mod rekey;
 pub mod runcmd;
 #[cfg(target_os = "macos")]
 pub mod se_macos;
@@ -300,6 +301,12 @@ struct Scope {
     bytes: Option<Vec<u8>>,
 }
 
+/// The first scope whose bytes the policy refuses, and why, with no key used. A file that
+/// is no readable age header is left for the scan, which skips it as unreadable.
+fn policy_refusal(scopes: &[Scope]) -> Option<(&Scope, String)> {
+    scopes.iter().find_map(|s| pq::check(&pq::inspect(s.bytes.as_deref()?).ok()?).err().map(|why| (s, why)))
+}
+
 struct Ctx<'a> {
     cfg: &'a Config,
     dec: Decrypter<'a>,
@@ -341,17 +348,10 @@ impl Ctx<'_> {
     /// (recorded as `decrypt` records it). A file that is no readable age header is left
     /// for the scan, which skips it as unreadable without asking the chip.
     fn refuse_before_chip(&self) -> bool {
-        for s in &self.scopes {
-            let Some(b) = &s.bytes else { continue };
-            if let Ok(h) = pq::inspect(b) {
-                if let Err(why) = pq::check(&h) {
-                    audit::fast(&self.cfg.state_dir, &format!("refused {}: {why}", s.label), 0.0, self.names);
-                    self.refused.borrow_mut().get_or_insert_with(|| format!("scope {}: {why}", s.label));
-                    return true;
-                }
-            }
-        }
-        false
+        let Some((s, why)) = policy_refusal(&self.scopes) else { return false };
+        audit::fast(&self.cfg.state_dir, &format!("refused {}: {why}", s.label), 0.0, self.names);
+        self.refused.borrow_mut().get_or_insert_with(|| format!("scope {}: {why}", s.label));
+        true
     }
 
     /// Warm read from a valid index. None means "do a full scan instead".
@@ -565,6 +565,26 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
         .into_iter()
         .map(|f| Scope { label: label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
         .collect();
+    // The scope-name rule (B8), before any key is used: a scope file whose name breaks it is
+    // refused, as `_check_store` refuses it for the bash commands. A file the policy refuses
+    // is named instead when there is one, as before the rule, and as bash names it first.
+    if let Some(bad) = scopes.iter().find(|s| !s.file.as_bytes().strip_suffix(b".env.age").is_some_and(store::scope_name_ok)) {
+        let why = match policy_refusal(&scopes) {
+            Some((s, why)) => {
+                audit::fast(&cfg.state_dir, &format!("refused {}: {why}", s.label), 0.0, names);
+                format!("scope {}: {why}", s.label)
+            }
+            None => {
+                let why = format!(
+                    "store/{}: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)",
+                    String::from_utf8_lossy(&util::sanitize(bad.file.as_bytes()))
+                );
+                audit::fast(&cfg.state_dir, &format!("refused {why}"), 0.0, names);
+                why
+            }
+        };
+        return Err(refuse(cmd, names, &why));
+    }
     trace::mark("scopes read");
 
     // A chip key: the identity that asks the helper and the chip, only when an entry
@@ -646,6 +666,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         // Whole commands inside the binary (D13): no key or passphrase passes through a shell.
         Some(b"key") => return key::main(&args[2..]),
         Some(b"recovery") => return recovery::main(&args[2..]),
+        Some(b"rekey") => return rekey::main(&args[2..]),
         Some(b"chip-helper") => return chiphelper::main(&args[2..]),
         Some(b"help") => match args.get(2).map(|a| a.as_bytes()) {
             Some(b"get") => {
@@ -655,6 +676,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             Some(b"run") => return runcmd::main(&[OsString::from("--help")]),
             Some(b"key") => return key::main(&[OsString::from("--help")]),
             Some(b"recovery") => return recovery::main(&[OsString::from("--help")]),
+            Some(b"rekey") => return rekey::main(&[OsString::from("--help")]),
             Some(b"chip-helper") => return chiphelper::main(&[OsString::from("--help")]),
             None => return top_help(),
             _ => return handoff::exec(b"help", &args[2..]),

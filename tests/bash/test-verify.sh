@@ -13,6 +13,46 @@ has "it sees this machine can push" "$out" "can push"
 has "it warns that no recovery key is enrolled" "$out" "no recovery key"
 has "it warns that the sync is not installed" "$out" "hourly sync is not installed"
 rc "an unknown option is a usage error" 2 S verify --nope
+# No recovery key recorded and no chip key: one warning for the store, not one per scope.
+has "the recovery warning is one for the store" "$out" "warning: the store has no recovery key: if every machine that reads a scope is lost, so is the scope (fastsecrets recovery init)"
+eq "and the only line about a recovery key" "$(printf '%s\n' "$out" | grep -c 'recovery key')" "1"
+
+# ---- macOS: Time Machine and FileVault ----
+# The default stand-ins fail (lib.sh): each question is one "could not check" warning.
+if is_mac; then
+  has "Time Machine: could not check" "$out" "warning: could not check whether Time Machine backs up the key file $FASTSECRETS_KEY (tmutil isexcluded)"
+  has "FileVault: could not check" "$out" "warning: could not check whether FileVault is on (fdesetup status)"
+fi
+# answers TM FV: stand-ins for tmutil and fdesetup, first on PATH, that print TM and FV.
+mkdir -p "$T/ans"
+answers() {
+  printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$1" >"$T/ans/tmutil"
+  printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$2" >"$T/ans/fdesetup"
+  chmod +x "$T/ans/tmutil" "$T/ans/fdesetup"
+}
+VA() { PATH="$T/ans:$PATH" S verify --offline 2>&1; }
+if is_mac; then
+  answers "[Excluded]    $FASTSECRETS_KEY" "FileVault is On."
+  out="$(VA)"; r=$?
+  has "the key file outside Time Machine, no recovery key: a warning" "$out" "warning: Time Machine does not back up the key file $FASTSECRETS_KEY and there is no recovery key: if this Mac is lost, so is every scope it alone reads (fastsecrets recovery init)"
+  eq "a warning only" "$r" "0"
+  hasnt "FileVault on: nothing to say" "$out" "FileVault"
+  answers "[Included]    $FASTSECRETS_KEY" "FileVault is Off."
+  out="$(VA)"; r=$?
+  has "FileVault off: a warning" "$out" "warning: FileVault is off: "
+  eq "a warning only, again" "$r" "0"
+  hasnt "the key file in Time Machine: nothing to say" "$out" "Time Machine"
+  answers "Excluded?" "FileVault might be on"
+  out="$(VA)"
+  has "an answer it does not know (tmutil): could not check" "$out" "warning: could not check whether Time Machine backs up"
+  has "an answer it does not know (fdesetup): could not check" "$out" "warning: could not check whether FileVault is on"
+fi
+# Off a Mac (uname says Linux here), no macOS line at all, whatever the stand-ins say.
+mkdir -p "$T/linux"; printf '#!/bin/sh\necho Linux\n' >"$T/linux/uname"; chmod +x "$T/linux/uname"
+answers "[Excluded]    $FASTSECRETS_KEY" "FileVault is Off."
+out="$(PATH="$T/linux:$T/ans:$PATH" S verify --offline 2>&1)"
+for w in "Time Machine" "FileVault" "could not check"; do hasnt "uname Linux: no '$w' line" "$out" "$w"; done
+has "uname Linux: verify still ran to the end" "$out" "fastsecrets verify: "
 
 # Each of these must turn a pass into a failure, and be named.
 expect_problem() {  # DESC NEEDLE
@@ -106,6 +146,93 @@ has "a read-only machine is described, not failed" "$(as_server "$FS" verify 2>&
 # Time limits.
 printf 't' | S set OLD --scope mac --ttl 1s >/dev/null 2>&1; sleep 2
 has "an expired secret still in the store is a warning" "$(V --offline)" "past their time limit"
+
+# ---- the dirty check covers format and recovery.pub ----
+git -C "$FASTSECRETS_DIR" rm -q --cached format
+out="$(V --offline)"; r=$?
+eq "an uncommitted format: verify fails" "$r" "1"
+has "an uncommitted format is named" "$out" "problem: uncommitted changes to the store, recipients, format or recovery.pub: "
+has "by its name" "$out" "?? format"
+git -C "$FASTSECRETS_DIR" reset -q -- format
+
+# ---- the recovery key on every list ----
+# A scope for the server alone, made now: once a recovery key is recorded, the binary
+# writes no store file to a list without it. Put in the store further down.
+mkdir -p "$T/srv"; printf '# server\n%s\n' "$SERVER" >"$T/srv/srv.txt"
+printf 'S=1\n' | "$_FASTSECRETS_BIN" _encrypt "$T/srv/srv.txt" "$T/srv/srv.env.age"
+# With no recovery key recorded each list is still read (for its chip keys): a list with
+# no store file that does not read is a problem, as it is once a key is recorded.
+printf 'hello\n' >"$FASTSECRETS_DIR/recipients/junk.txt"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a list that does not read"
+out="$(V --offline)"; r=$?
+eq "no recovery key, a list that does not read: verify fails" "$r" "1"
+has "it is named" "$out" "problem: recipients/junk.txt does not read: "
+has "and the store-level warning stays" "$out" "warning: the store has no recovery key"
+git -C "$FASTSECRETS_DIR" rm -q recipients/junk.txt && git -C "$FASTSECRETS_DIR" commit -qm "no junk list"
+# A chip key on a list (here one with no store file yet), and no recovery key recorded:
+# a problem, in place of the store-level warning. The recipient is the test vectors'.
+CHIP="$(sed -n 's/^recipient=//p' "$TESTS/../fixtures/chip-vectors/go-age-1.4.0.txt")"
+case "$CHIP" in age1tagpq1*) pass ;; *) fail "setup: no chip recipient in the test vectors" ;; esac
+printf '# me\n%s\n# a Mac\n%s\n' "$ME" "$CHIP" >"$FASTSECRETS_DIR/recipients/chip.txt"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a list with a chip key"
+out="$(V --offline)"; r=$?
+eq "a chip key with no recovery key: verify fails" "$r" "1"
+has "it is named" "$out" "problem: a chip key has no recovery key: if this Mac is lost, so is every scope it alone reads (fastsecrets recovery init)"
+hasnt "in place of the store-level warning" "$out" "the store has no recovery key"
+eq "and nothing else is a problem" "$(printf '%s\n' "$out" | grep -c '^problem:')" "1"
+# A recovery key recorded in recovery.pub, committed and pushed; `edit --reencrypt` then
+# puts it on each list it rebuilds (rekey's way; rekey itself needs an installed prefix).
+RK="$(mk_key "$T/rk.key")"
+printf '# recovery\n%s\n' "$RK" >"$FASTSECRETS_DIR/recovery.pub"
+out="$(V --offline)"; r=$?
+eq "an uncommitted recovery.pub: verify fails" "$r" "1"
+has "an uncommitted recovery.pub is named" "$out" "?? recovery.pub"
+git -C "$FASTSECRETS_DIR" add recovery.pub && git -C "$FASTSECRETS_DIR" commit -qm "a recovery key" && git -C "$FASTSECRETS_DIR" push -q 2>/dev/null
+out="$(V --offline)"; r=$?
+eq "lists without the recorded key: verify fails" "$r" "1"
+has "each list without it is named (all)" "$out" "problem: recipients/all.txt lacks the recovery key recovery.pub records: run 'fastsecrets rekey' on a machine that reads scope all"
+has "each list without it is named (mac)" "$out" "problem: recipients/mac.txt lacks the recovery key recovery.pub records"
+hasnt "a recorded key: no store-level warning" "$out" "the store has no recovery key"
+has "the chip key's list without it is named too" "$out" "problem: recipients/chip.txt lacks the recovery key"
+hasnt "a recorded key: the chip key is no problem" "$out" "a chip key has no recovery key"
+# The chip key's list has no store file: the key goes on by hand, as rekey would add it.
+printf '# recovery\n%s\n' "$RK" >>"$FASTSECRETS_DIR/recipients/chip.txt"
+git -C "$FASTSECRETS_DIR" commit -qam "the recovery key on the chip key's list" && git -C "$FASTSECRETS_DIR" push -q 2>/dev/null
+yes "edit --reencrypt puts it on all's list" S edit --reencrypt all
+yes "and on mac's" S edit --reencrypt mac
+yes "and mac's logins file moves too" S edit --reencrypt --logins mac
+out="$(V --offline)"; r=$?
+eq "every list holds it: verify passes ($(printf '%s\n' "$out" | grep '^problem' | head -3 | tr '\n' ';'))" "$r" "0"
+hasnt "and nothing says a list lacks it" "$out" "lacks the recovery key"
+hasnt "a chip key with a recovery key: no problem" "$out" "a chip key"
+if is_mac; then
+  answers "[Excluded]    $FASTSECRETS_KEY" "FileVault is On."
+  hasnt "the key file outside Time Machine, with a recovery key: no warning" "$(VA)" "Time Machine"
+fi
+# A list with no store file, committed without the key.
+printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/new.txt"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a new list"
+expect_problem "a list with no store file, without the recorded key" "problem: recipients/new.txt lacks the recovery key"
+git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~1
+# A scope this machine cannot read, its list without the key (one key, one entry: only
+# the recovery rule speaks).
+cp "$T/srv/srv.txt" "$FASTSECRETS_DIR/recipients/"; cp "$T/srv/srv.env.age" "$FASTSECRETS_DIR/store/"
+git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a scope for the server alone"
+out="$(V --offline)"; r=$?
+eq "a scope this machine cannot read, its list without the key: verify fails" "$r" "1"
+has "and that list is named" "$out" "problem: recipients/srv.txt lacks the recovery key recovery.pub records: run 'fastsecrets rekey' on a machine that reads scope srv"
+eq "and nothing else is a problem" "$(printf '%s\n' "$out" | grep -c '^problem:')" "1"
+git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~1
+# A recovery.pub the binary refuses: one problem, not one per scope.
+printf 'not a recipient\n' >"$FASTSECRETS_DIR/recovery.pub"
+git -C "$FASTSECRETS_DIR" commit -qam "a damaged recovery.pub"
+out="$(V --offline)"; r=$?
+eq "a refused recovery.pub: verify fails" "$r" "1"
+has "it is named" "$out" "problem: recovery.pub does not read: $FASTSECRETS_DIR/recovery.pub"
+eq "one problem, not one per scope" "$(printf '%s\n' "$out" | grep -c '^problem:')" "1"
+hasnt "and no store-level warning" "$out" "the store has no recovery key"
+git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~1
+yes "with recovery.pub back, verify passes again" S verify --offline
 
 # verify changes nothing.
 state() { git -C "$FASTSECRETS_DIR" status --porcelain; git -C "$FASTSECRETS_DIR" rev-parse HEAD; shasum "$FASTSECRETS_DIR"/store/*; }

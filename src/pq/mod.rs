@@ -190,6 +190,12 @@ impl Recipients {
     pub fn canonical(&self) -> impl Iterator<Item = String> + '_ {
         self.0.iter().map(|r| r.to_string())
     }
+
+    /// The chip-key recipients only, in list order, in the same form. `_recipients --chip`
+    /// prints them, so `verify` can tell a chip key without reading the recipient itself.
+    pub fn chip_keys(&self) -> impl Iterator<Item = String> + '_ {
+        self.0.iter().filter(|r| matches!(r, Recipient::Chip(_))).map(|r| r.to_string())
+    }
 }
 
 /// Reads a store's `recovery.pub` (plan 5.5 item 5): exactly one post-quantum file-key
@@ -665,6 +671,14 @@ mod tests {
             assert_eq!(h.types[0], ALLOWED_TYPES[i]);
             assert!(h.len <= r.header_bytes());
         }
+    }
+
+    /// Plan 5.8 item 2: a type added to `ALLOWED_TYPES` alone is not enough. Its entry size
+    /// goes in `ENTRY_BYTES` too (and, in the code, the `Recipient` enum and
+    /// `parse_recipients`): one size per allowed type.
+    #[test]
+    fn one_entry_size_per_allowed_type() {
+        assert_eq!(ENTRY_BYTES.len(), ALLOWED_TYPES.len());
     }
 
     /// The filler bound holds for many real filler entries.
