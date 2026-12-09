@@ -2,6 +2,8 @@
 # chip helper in the two Mac tarballs), check each tarball (scripts/check-package.sh, the
 # same check CI runs on every push), write SHA256SUMS, create the GitHub Release, and
 # publish the Homebrew formula with its sha256 values filled in (scripts/render-formula.sh).
+# The release and crates-io jobs publish only while the tag still names the commit the run
+# built: a tag moved or deleted since then stops them (never move a pushed tag).
 # The release needs no secret: fastsecrets.rb is always attached to the release, and the
 # owner pushes it to abe238/homebrew-tap. The tap job pushes that attached file itself only
 # if the optional HOMEBREW_TAP_TOKEN secret is set, and skips the push otherwise. Either way
@@ -333,6 +335,19 @@ jobs:
           cat SHA256SUMS
       - name: Homebrew formula
         run: scripts/render-formula.sh "${GITHUB_REF_NAME#v}" dist/SHA256SUMS > dist/fastsecrets.rb
+      # The tag must still name the commit this run checked out and built: a tag moved (or
+      # deleted) after the push would get this commit's assets under a tag that names another
+      # commit. An annotated tag's commit is its peeled line (^{}); a light tag has only the
+      # plain line; a ref that only ends the same way is not the tag. The same step runs in
+      # the crates-io job before cargo publish. Run by tests/bash/test-release-tag.sh.
+      - name: The tag still names the commit this run built
+        run: |
+          built="$(git rev-parse HEAD)"
+          refs="$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME" "refs/tags/$GITHUB_REF_NAME^{}")" || { echo "::error::cannot read the tag $GITHUB_REF_NAME from the remote: nothing is published"; exit 1; }
+          tagged="$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$GITHUB_REF_NAME" -v peel="refs/tags/$GITHUB_REF_NAME^{}" '$2 == ref { plain = $1 } $2 == peel { peeled = $1 } END { print (peeled != "" ? peeled : plain) }')"
+          [ -n "$tagged" ] || { echo "::error::the tag $GITHUB_REF_NAME is gone from the remote; this run built $built: nothing is published"; exit 1; }
+          [ "$tagged" = "$built" ] || { echo "::error::the tag $GITHUB_REF_NAME names $tagged, but this run built $built: nothing is published (never move a pushed tag; RELEASE-CHECKLIST.md)"; exit 1; }
+          echo "the tag $GITHUB_REF_NAME names $built, the commit this run built"
       # Which release is the latest, the one releases/latest names (read by install.sh,
       # `fastsecrets update` and the tap job). GitHub makes a new full release the latest
       # unless told otherwise, so a plain tag on an older line (a 0.5.x after 0.6.0) took it
@@ -575,6 +590,17 @@ jobs:
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         if: steps.check.outputs.skip != 'true'
         id: auth
+      # As in the release job (see there): a crate published from a commit the tag no longer
+      # names cannot be taken back. tests/bash/test-release-tag.sh checks the two are the same.
+      - name: The tag still names the commit this run built
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          built="$(git rev-parse HEAD)"
+          refs="$(git ls-remote origin "refs/tags/$GITHUB_REF_NAME" "refs/tags/$GITHUB_REF_NAME^{}")" || { echo "::error::cannot read the tag $GITHUB_REF_NAME from the remote: nothing is published"; exit 1; }
+          tagged="$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$GITHUB_REF_NAME" -v peel="refs/tags/$GITHUB_REF_NAME^{}" '$2 == ref { plain = $1 } $2 == peel { peeled = $1 } END { print (peeled != "" ? peeled : plain) }')"
+          [ -n "$tagged" ] || { echo "::error::the tag $GITHUB_REF_NAME is gone from the remote; this run built $built: nothing is published"; exit 1; }
+          [ "$tagged" = "$built" ] || { echo "::error::the tag $GITHUB_REF_NAME names $tagged, but this run built $built: nothing is published (never move a pushed tag; RELEASE-CHECKLIST.md)"; exit 1; }
+          echo "the tag $GITHUB_REF_NAME names $built, the commit this run built"
       - name: cargo publish
         if: steps.check.outputs.skip != 'true'
         env:

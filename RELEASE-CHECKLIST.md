@@ -170,6 +170,7 @@ checked only when it is done for the release at hand.
       `no: no Secure Enclave` on `macos-26-intel`), writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
       With no tap token, push it by hand only when the `tap` job's warning says the owner
       pushes it; for a tag that is not the latest release the warning says not to.
+- [ ] **Never move or delete a pushed tag**: the `release` and `crates-io` jobs refuse a tag that no longer names the commit the run built.
 - [ ] **One plain tag at a time.** Push a plain tag, wait for its `tap` job to finish, then
       push the next. The `release` job is in a concurrency group (`release-latest`, with
       `queue: max`), so the release jobs of tags pushed together run one after the other
