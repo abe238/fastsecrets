@@ -168,7 +168,8 @@ yes "the server's log verifies" as_server "$FS" log verify
 # ---- a seals file changed outside fastsecrets is never sealed on top of ----
 # Otherwise an agent edits a sealed line and the seals, and the next set or hourly load
 # publishes both, with no git command and no 'log seal --restart'. (An agent that runs
-# git add or commit itself gets it into the next set's push: a documented limit.)
+# git commit itself gets it into the next set's push: a documented limit. git add alone
+# does not: a write commits only its own paths.)
 S load >/dev/null 2>&1
 yes "clean before the forgery" S log verify
 cp "$SEALS" "$T/seals.bak"; cp "$L" "$T/log.bak"
