@@ -13,9 +13,9 @@
 //! lock held and starts nothing.
 //!
 //! Limits, said plainly (DESIGN.md has them too): a read process that looked at the marker
-//! before `off` made it can still, after `off` returns, write `last-fallback` or start a
-//! helper. That helper exits after 10 minutes without a read, or within 10 seconds once its
-//! socket is gone. Running `off` again clears what is left.
+//! before `off` made it can still, after `off` returns, write `last-fallback`, or make `run`
+//! and its lock file; it looks at the gate again after it takes the lock, so it starts no
+//! helper (`ServedSys::still_on`). Running `off` again clears what is left.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};

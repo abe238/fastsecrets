@@ -418,18 +418,19 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   only when `run` passes its check and a socket is there, otherwise goes per-read, and never makes the
   state folder or `run`, never opens the lock file, never removes a socket and writes no
   `last-fallback`. On the chip-read path, a read with an effective user id of 0 is such a read too,
-  native or not: its chip read never makes the state folder or `run`, so under `sudo` with the user's
-  HOME it leaves no root-owned `run` that would push the user's later reads per-read. The access log
-  is separate and not covered by this rule: it is written to the state folder, made if missing, by any
-  read that prints a name (section 2). A read in an agent shell starts a helper like any other native
+  native or not: its chip read never makes the state folder or `run` (a root-owned `run` would push
+  the user's later reads per-read). The access log is separate and not covered by this rule: it is
+  written to the state folder, made if missing, by any read that prints a name (section 2), so a root
+  read can still leave a root-owned state folder, and the user's gate then reads off (its `lstat`
+  fails), which `status` names. A read in an agent shell starts a helper like any other native
   `get` or `run`.
 - The race with `off`: a read looks at the gate once, before it connects, so `off` can make the marker
   after that look. A read about to start a helper therefore looks at the gate again, fresh, right after
   it took the lock (both start paths: no socket, and a refused socket with the lock free); if the
   marker is there now, it frees the lock, starts nothing, leaves the socket for `off` and goes
   per-read. `off` makes the marker before it probes the lock, and the read took the lock before that
-  second look, so either the read sees the marker or `off` finds the lock held and says a helper is
-  still running. This costs one more `lstat`, only on a read that is about to start a helper: an
+  second look, so either the read sees the marker or `off` finds the lock held, then stops that helper
+  within its 2 seconds or says one is still running. This costs one more `lstat`, only on a read that is about to start a helper: an
   accepted departure from "a read with `run` present gains no system call".
 - What runs: the chip helper (`_fastsecrets-chip`, the same program as the per-read helper, in its
   version folder) started with `serve` by a native chip read that finds none, fully detached (double

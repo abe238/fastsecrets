@@ -209,7 +209,8 @@ impl ServedSys {
     /// The gate again, fresh (never the cached `on`), with the lock taken and before a
     /// helper starts. `off` makes the marker before it probes the lock, and this read took
     /// the lock before this `lstat`: so either this read sees the marker and starts nothing,
-    /// or `off` finds the lock held and says a helper is still running. Without it, a read
+    /// or `off` finds the lock held, then stops that helper within its 2 seconds or says one
+    /// is still running. Without it, a read
     /// that read the gate before `off` made the marker could start a helper after `off`
     /// reported success. The cost is one more `lstat`, only on a path that is about to start
     /// a helper: an accepted departure from "a read with `run` present gains no system call".
