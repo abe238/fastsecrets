@@ -576,8 +576,9 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
             }
             None => {
                 let why = format!(
-                    "store/{}: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)",
-                    String::from_utf8_lossy(&util::sanitize(bad.file.as_bytes()))
+                    "store/{}: {}",
+                    String::from_utf8_lossy(&util::sanitize(bad.file.as_bytes())),
+                    store::NOT_A_SCOPE_NAME
                 );
                 audit::fast(&cfg.state_dir, &format!("refused {why}"), 0.0, names);
                 why

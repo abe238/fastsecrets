@@ -10,9 +10,14 @@
 //! middle leaves the scopes that moved moved: what this command reports, and its exit code,
 //! say which scopes moved. Nothing here undoes a scope another `edit` finished.
 //!
-//! git: the caller's, found on PATH (as `recovery init` runs it), only to ask whether the
-//! list of a scope this machine cannot read has changes that are not committed. Nothing else
-//! is looked up on PATH.
+//! git: the caller's, found on PATH (as `recovery init` runs it). The commands this binary
+//! runs itself: `rev-parse --git-dir` and `remote get-url origin` (is the store a repository,
+//! with a remote); for the one commit that adds the recovery key to lists with no store file
+//! (`recovery::publish`), `rev-parse -q --verify HEAD`, `add`, `commit`, `pull --rebase
+//! --autostash`, `ls-files -u` and `push`, and to undo that commit, `rebase --abort`, `log -1`,
+//! `reset`, `cat-file -e` and `checkout` of those lists only; after the run, `status
+//! --porcelain` of the list of each scope this machine cannot read. Each `edit --reencrypt`
+//! runs its own. Nothing else is looked up on PATH.
 
 use std::ffi::{OsStr, OsString};
 use std::os::fd::AsRawFd;
@@ -223,7 +228,9 @@ fn run() -> i32 {
         Some(k) => before.iter().filter(|s| s.files.is_empty() && !holds_key(s, k)).collect(),
         None => Vec::new(),
     };
-    let mut added: Option<Result<(), ()>> = None;
+    // Each list as the commit left it, read right after it: the baseline the check after
+    // the run compares with, before any `edit` below pulls.
+    let mut added: Option<Result<Vec<(String, Option<Vec<u8>>)>, ()>> = None;
     if let (Some(k), false) = (&rk, to_add.is_empty() || interrupted()) {
         let names: Vec<&str> = to_add.iter().map(|s| s.name.as_str()).collect();
         let rel: Vec<String> = names.iter().map(|n| format!("recipients/{n}.txt")).collect();
@@ -253,7 +260,7 @@ fn run() -> i32 {
         added = Some(match res {
             Ok(how) => {
                 errln!("{REKEY}: added the recovery key to the recipients list of {} ({how})", names.join(" "));
-                Ok(())
+                Ok(to_add.iter().map(|s| (s.name.clone(), std::fs::read(&s.list).ok())).collect())
             }
             Err(why) => {
                 errln!("{REKEY}: {why}");
@@ -268,9 +275,9 @@ fn run() -> i32 {
         // No store file, whoever's list it is: nothing to re-encrypt and nothing to finish
         // elsewhere, as no file was written to the old list.
         if s.files.is_empty() {
-            done.push(match added {
+            done.push(match &added {
                 _ if !to_add.iter().any(|a| a.name == s.name) => Done::Nothing,
-                Some(Ok(())) => Done::Added(std::fs::read(&s.list).ok()),
+                Some(Ok(left)) => Done::Added(left.iter().find(|(n, _)| *n == s.name).and_then(|(_, b)| b.clone())),
                 Some(Err(())) => Done::Failed("the recovery key was not added to its list".into()),
                 None => Done::NotStarted,
             });
@@ -387,7 +394,23 @@ fn run() -> i32 {
         errln!("{REKEY}: scope {name}: {line}");
     }
     for l in &late_lines {
-        errln!("{REKEY}: after the run: {l}; run fastsecrets rekey again");
+        // A name against the rule needs a rename; another run would stop on it again.
+        let next = if l.ends_with(crate::store::NOT_A_SCOPE_NAME) {
+            "rename that scope's list and store files to a scope name with git mv"
+        } else {
+            "run fastsecrets rekey again"
+        };
+        errln!("{REKEY}: after the run: {l}; {next}");
+    }
+    // No recovery key recorded, and a list this run moved holds a chip key: verify's problem,
+    // said here as a warning; the exit code stays what the run earned.
+    let chip_moved = rk.is_none()
+        && before.iter().zip(&done).any(|(s, d)| {
+            matches!(d, Done::Moved(installed)
+                if pq::parse_recipients(installed.as_deref().unwrap_or(s.text.as_slice())).is_ok_and(|r| r.chip_keys().next().is_some()))
+        });
+    if chip_moved {
+        errln!("{REKEY}: warning: a chip key has no recovery key: if this Mac is lost, so is every scope it alone reads (fastsecrets recovery init)");
     }
     errln!("{REKEY}: rekey does not change what was already pushed: old files stay in the git history under the old keys");
     // Step 10.
@@ -439,7 +462,7 @@ mod tests {
         std::fs::write(store.join("store/CON.env.age"), b"x").unwrap();
         std::fs::write(store.join("store/con.logins.age"), b"x").unwrap();
         let why = read_scopes(store, &mine).err().unwrap();
-        let tail = "not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)";
+        let tail = "not a scope name (a-z, 0-9, _ and - only, not starting with -, and not a Windows device name)";
         assert_eq!(
             why,
             [format!("recipients/Prod.txt: {tail}"), format!("store/CON.env.age: {tail}"), format!("store/con.logins.age: {tail}")]

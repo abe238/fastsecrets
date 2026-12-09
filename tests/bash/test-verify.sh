@@ -84,6 +84,22 @@ cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/oops.txt"; expect_problem "a private key
 # run time so no key-shaped text is in the repository).
 printf 'AGE-SECRET-KEY-PQ-1%s\n' "$(printf 'Q%.0s' $(seq 1 1900))" >"$FASTSECRETS_DIR/oops-pq.txt"
 expect_problem "a post-quantum private key inside the store folder" "private age key is inside"; restore
+# A file name with a control byte (one can come with a pull): named with ? for the byte;
+# no escape byte reaches the terminal.
+E="$(printf 'e\033[31m')"
+esc_problem() {  # DESC NEEDLE
+  local out r
+  out="$(V --offline)"; r=$?
+  eq "$1: verify fails" "$r" "1"
+  has "$1: it is named" "$out" "$2"
+  case "$out" in *$'\033'*) fail "$1: an escape byte reached the output" ;; *) pass ;; esac
+}
+printf 'LEAK=1\n' >"$FASTSECRETS_DIR/store/$E"
+esc_problem "a store file named with an escape" "problem: unexpected file in the store: store/e?[31m (plain text"; restore
+printf 'LEAK=1\n' >"$FASTSECRETS_DIR/store/$E.env"
+esc_problem "a plaintext file named with an escape" "problem: plaintext file inside the store folder: $FASTSECRETS_DIR/store/e?[31m.env"; restore
+cp "$FASTSECRETS_KEY" "$FASTSECRETS_DIR/$E.txt"
+esc_problem "a private key in a file named with an escape" "problem: a private age key is inside the store folder: $FASTSECRETS_DIR/e?[31m.txt"; restore
 rm -f "$FASTSECRETS_DIR/.edit.lock"; mkdir "$FASTSECRETS_DIR/.edit.lock"; expect_problem "a version 1 lock directory" "left by version 1"; rmdir "$FASTSECRETS_DIR/.edit.lock"; restore
 plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age" <"$T/m"
 expect_problem "a name in two scopes" "defined in both"; restore
@@ -233,6 +249,22 @@ eq "one problem, not one per scope" "$(printf '%s\n' "$out" | grep -c '^problem:
 hasnt "and no store-level warning" "$out" "the store has no recovery key"
 git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~1
 yes "with recovery.pub back, verify passes again" S verify --offline
+
+# ---- a list whose name is not a scope name ----
+# Named, its control bytes shown as ?, never sent to the terminal. Each list holds this
+# machine's key and the recovery key, so only the name speaks.
+for n in "$(printf 'e\033[31m')" Prod -h; do
+  shown="${n//[[:cntrl:]]/?}"
+  printf '# me\n%s\n# recovery\n%s\n' "$ME" "$RK" >"$FASTSECRETS_DIR/recipients/$n.txt"
+  git -C "$FASTSECRETS_DIR" add -A && git -C "$FASTSECRETS_DIR" commit -qm "a list named against the rule"
+  out="$(V --offline)"; r=$?
+  eq "list $shown.txt: verify fails" "$r" "1"
+  has "list $shown.txt: it is named" "$out" "problem: recipients/$shown.txt: not a scope name (a-z, 0-9, _ and - only, not starting with -, and not a Windows device name)"
+  eq "list $shown.txt: nothing else is a problem" "$(printf '%s\n' "$out" | grep -c '^problem:')" "1"
+  case "$out" in *$'\033'*) fail "list $shown.txt: an escape byte reached the output" ;; *) pass ;; esac
+  git -C "$FASTSECRETS_DIR" reset -q --hard HEAD~1
+done
+yes "with those lists gone, verify passes again" S verify --offline
 
 # verify changes nothing.
 state() { git -C "$FASTSECRETS_DIR" status --porcelain; git -C "$FASTSECRETS_DIR" rev-parse HEAD; shasum "$FASTSECRETS_DIR"/store/*; }

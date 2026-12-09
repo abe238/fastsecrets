@@ -463,8 +463,9 @@ pub(crate) fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<Stri
     {
         if scope.is_some_and(|s| !crate::store::scope_name_ok(s)) {
             bad.push(format!(
-                "{folder}/{}: not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)",
-                String::from_utf8_lossy(&util::sanitize(n.as_bytes()))
+                "{folder}/{}: {}",
+                String::from_utf8_lossy(&util::sanitize(n.as_bytes())),
+                crate::store::NOT_A_SCOPE_NAME
             ));
         }
     }
