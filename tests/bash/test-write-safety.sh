@@ -469,6 +469,49 @@ yes "nothing is left to commit" test -z "$(D status --porcelain)"
 grep -v '^recipients/ign.txt$' "$FASTSECRETS_DIR/.git/info/exclude" >"$T/exclude"; cp "$T/exclude" "$FASTSECRETS_DIR/.git/info/exclude"
 rm -f "$FASTSECRETS_DIR/recipients/ign.txt"
 
+# ---- a seals file or folder a pull turns into a link is never written through ----
+# The seal rides in the write's commit, appended to audit-seals/<machine id>.txt by a fixed
+# name; the remote knows the id from earlier seals. A link there, or audit-seals itself a
+# link to a folder outside the store: no seal is written, and the write goes on as with
+# any other seal that cannot be written.
+id="$(cat "$FASTSECRETS_STATE_DIR/machine-id")"
+yes "setup: this machine has a seals file" test -f "$FASTSECRETS_DIR/audit-seals/$id.txt"
+printf 'outside seal file\n' >"$T/outside-seal.txt"; os="$(sum "$T/outside-seal.txt")"
+sv pull -q 2>/dev/null
+rm "$SV/audit-seals/$id.txt"; ln -s "$T/outside-seal.txt" "$SV/audit-seals/$id.txt"
+sv add -A audit-seals; sv commit -qm "another machine: the seals file as a link"; sv push -q 2>/dev/null
+sc="$(sv rev-parse HEAD)"
+out="$(printf 's1' | S set SEAL1 --scope mac 2>&1)"; r=$?
+eq "a set with the seals file pulled as a link succeeds" "$r" "0"
+has "and pushes" "$out" "pushed"
+has "it says no seal was written" "$out" "no seal written"
+eq "the file the link names is untouched" "$(sum "$T/outside-seal.txt")" "$os"
+yes "the seals file is still a link" test -L "$FASTSECRETS_DIR/audit-seals/$id.txt"
+eq "and the commit holds no seal" "$(D show --name-only --format= HEAD | grep -c '^audit-seals/')" "0"
+out="$(S log seal 2>&1)"; r=$?
+eq "log seal with the seals file a link fails" "$r" "1"
+has "and says no seal was written" "$out" "no seal written"
+hasnt "never that the remote moved" "$out" "if the remote moved"
+eq "the file the link names is untouched" "$(sum "$T/outside-seal.txt")" "$os"
+sv pull -q 2>/dev/null; sv revert --no-edit "$sc" >/dev/null; sv push -q 2>/dev/null
+D pull -q 2>/dev/null
+yes "setup: the seals file is a file again" test -f "$FASTSECRETS_DIR/audit-seals/$id.txt"
+no "not a link" test -L "$FASTSECRETS_DIR/audit-seals/$id.txt"
+mkdir "$T/outside-seals"
+sv pull -q 2>/dev/null
+sv rm -rq audit-seals; ln -s "$T/outside-seals" "$SV/audit-seals"
+sv add audit-seals; sv commit -qm "another machine: audit-seals as a link"; sv push -q 2>/dev/null
+sc="$(sv rev-parse HEAD)"
+out="$(printf 's2' | S set SEAL2 --scope mac 2>&1)"; r=$?
+eq "a set with audit-seals pulled as a link to a folder succeeds" "$r" "0"
+has "and pushes" "$out" "pushed"
+has "it says no seal was written" "$out" "no seal written"
+eq "nothing is written in the folder the link names" "$(ls -A "$T/outside-seals" | tr '\n' ' ')" ""
+yes "audit-seals is still a link" test -L "$FASTSECRETS_DIR/audit-seals"
+sv pull -q 2>/dev/null; sv revert --no-edit "$sc" >/dev/null; sv push -q 2>/dev/null
+D pull -q 2>/dev/null
+yes "setup: clean again" test -z "$(D status --porcelain)"
+
 # ---- a list that a pull turns into a link is refused, never read through ----
 # The list is a plain file when the write starts; the pull makes it a link to a FIFO. The
 # write reads the list through the binary after the pull, which refuses a link: it must
