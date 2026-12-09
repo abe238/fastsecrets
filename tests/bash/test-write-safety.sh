@@ -142,6 +142,28 @@ PATH="$FW:$PATH" _FASTSECRETS_OP=login-set _FASTSECRETS_NAME=site-b _FASTSECRETS
 "$real_chmod" u+w "$AP"
 eq "a rename that fails fails apply" "$r" "1"
 yes "and the plain text is as it was" cmp -s "$AP/plain" "$AP/plain.was"
+# A write that fails after the new file is open (ulimit -f 0: the open works, every write
+# fails). bash 3.2 keeps a line it could not write and writes it with the next thing it
+# writes: the message about the failure must not carry a value (dummy values here).
+for op in set login-set; do
+  if [ "$op" = set ]; then
+    printf 'K1=dummy-value-1\nK2=dummy-value-2\n' >"$AP/plain"; printf 'dummy-value-3' >"$AP/val"; n=K3
+  else
+    printf 'site-a\tu\tdummy-pw-a\thttps://a.invalid\tn\n' >"$AP/plain"
+    printf 'site-b\tu\tdummy-pw-b\thttps://b.invalid\tn' >"$AP/val"; n=site-b
+  fi
+  cp "$AP/plain" "$AP/plain.was"
+  # Its standard error is a pipe: a file would be under the same limit.
+  { (trap '' XFSZ; ulimit -f 0
+     _FASTSECRETS_OP="$op" _FASTSECRETS_NAME="$n" _FASTSECRETS_VALFILE="$AP/val" exec /bin/bash "$BIN/_fastsecrets-apply" "$AP/plain") \
+      2>&1 >/dev/null; echo "$?" >"$AP/rc"; } | cat >"$AP/err"
+  r="$(cat "$AP/rc")"
+  eq "$op: a write that fails after the open fails apply" "$r" "1"
+  yes "$op: the plain text is as it was" cmp -s "$AP/plain" "$AP/plain.was"
+  no "$op: no new file is left" test -e "$AP/plain.new"
+  has "$op: it says so" "$(cat "$AP/err")" "could not write the changed scope"
+  no "$op: and its message carries no value" grep -q 'dummy-' "$AP/err"
+done
 rm -rf "$FW" "$AP"
 
 # ---- nothing ends the run between the rename and the commit ----
