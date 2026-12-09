@@ -346,9 +346,11 @@ jobs:
       # Two plain tags pushed at once: the job's concurrency group runs their release jobs one
       # after the other, so the second one's list holds the first one's release. A candidate
       # is never the latest.
-      # After the release is made, the step reads releases/latest back, 3 times at most, 5
-      # seconds apart, a guard in case the read lags the create: after --latest one read must
-      # name this tag; after --latest=false all 3 are read, and none may. Otherwise the job fails,
+      # After the release is made, the step reads releases/latest back, 5 tries at most, 5
+      # seconds apart, a guard in case the read lags the create. A read that fails uses up a
+      # try, and the step goes on. After --latest it passes on the first read that names this
+      # tag; after --latest=false it passes after 3 reads that worked, and fails at once on a
+      # read that names this tag. Out of tries, the job fails and says how many reads failed,
       # so the tap and crates-io jobs do not run: the release exists, and its latest mark is
       # fixed by hand (RELEASE-CHECKLIST.md). A candidate is not read back: releases/latest
       # never names a pre-release.
@@ -396,23 +398,35 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag "$@" --title "$GITHUB_REF_NAME" --generate-notes \
             dist/fastsecrets-*.tar.gz dist/SHA256SUMS dist/fastsecrets.rb install.sh
           [ "$mark" != candidate ] || exit 0
-          tries=0
-          while :; do
-            rc=0
-            latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || rc=$?
-            [ "$rc" -eq 0 ] || { echo "::error::$GITHUB_REF_NAME is released, but the latest release cannot be read back (gh exit $rc): check which release is the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
+          tries=0; good=0; failed=0; frc=0; latest=""
+          while [ "$tries" -lt 5 ]; do
+            [ "$tries" -eq 0 ] || sleep 5
             tries=$((tries + 1))
+            rc=0
+            # On an error gh prints the error body to standard output: only a read that
+            # exits 0 sets latest.
+            got="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              failed=$((failed + 1)); frc=$rc
+              echo "read $tries of 5 of the latest release failed (gh exit $rc)"
+              continue
+            fi
+            good=$((good + 1)); latest="$got"
             if [ "$mark" = not-latest ]; then
               # Every read, not only the first: a read that lags the create shows the
               # previous latest release either way.
               [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "::error::$GITHUB_REF_NAME was released with --latest=false, but GitHub made it the latest release: mark the highest full release as the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
-              [ "$tries" -lt 3 ] || { echo "the latest release is still '$latest'"; break; }
+              [ "$good" -lt 3 ] || { echo "the latest release is still '$latest' ($failed of $tries reads failed)"; exit 0; }
             else
-              [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is the latest release"; break; }
-              [ "$tries" -lt 3 ] || { echo "::error::$GITHUB_REF_NAME was released with --latest, but the latest release is '$latest': mark $GITHUB_REF_NAME as the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
+              [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is the latest release"; exit 0; }
             fi
-            sleep 5
           done
+          if [ "$mark" = latest ] && [ "$good" -gt 0 ]; then
+            echo "::error::$GITHUB_REF_NAME was released with --latest, but the latest release is '$latest' ($failed of 5 reads failed): mark $GITHUB_REF_NAME as the latest by hand; the tap and crates-io jobs do not run"
+          else
+            echo "::error::$GITHUB_REF_NAME is released, but the latest release cannot be read back (gh exit $frc; $failed of 5 reads failed): check which release is the latest by hand; the tap and crates-io jobs do not run"
+          fi
+          exit 1
 
   # Plain tags only, after the release job succeeded; crates-io does not wait for it. A job
   # of its own, so a failed tap update fails only this job: crates-io still runs, and
