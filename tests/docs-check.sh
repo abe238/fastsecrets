@@ -76,7 +76,8 @@ self_test() {
     "$me" "$t/c" >"$t/out" 2>&1; rc=$?
     if [ "$rc" != "$want" ]; then
       fail=$((fail+1)); echo "  FAIL [docs-check self-test] $name: exit $rc, want $want" >&2; sed 's/^/    /' "$t/out" | tail -5 >&2
-    elif [ "$want" = 1 ] && { [ -z "$expect" ] || ! grep 'FAIL \[docs-check\]' "$t/out" | grep -q -F -- "$expect"; }; then
+    # No grep -q after a pipe here: under pipefail its early exit can kill the writer.
+    elif [ "$want" = 1 ] && { [ -z "$expect" ] || ! grep 'FAIL \[docs-check\]' "$t/out" | grep -F -- "$expect" >/dev/null; }; then
       fail=$((fail+1)); echo "  FAIL [docs-check self-test] $name: no FAIL line holds: ${expect:-(no text given)}" >&2; sed 's/^/    /' "$t/out" | tail -5 >&2
     else
       pass=$((pass+1)); echo "  ok $name${expect:+: $expect}"
@@ -192,7 +193,7 @@ check() {
   fi
   if [ -n "$a" ]; then
     case "$target" in
-      *.md) slugs "$ROOT/$target" | grep -q -x -F -- "$a" || bad "$from:$ln: links $target#$a, which is not a heading there" ;;
+      *.md) slugs "$ROOT/$target" | grep -x -F -- "$a" >/dev/null || bad "$from:$ln: links $target#$a, which is not a heading there" ;;
     esac
   fi
 }

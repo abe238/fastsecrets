@@ -15,7 +15,9 @@ against a 0.6.0 test store with a key file and two scopes, then checks that ever
 arrived with the same value. A 0.x store with a Secure Enclave key was not tested. The steps
 are the same, and 0.6.0 then also needs `age-plugin-se`. The new store in the test used a key
 file: moving into a store with a Secure Enclave key was not run. The test store had no git
-remote, so 0.6.0's pull and push check did not run.
+remote, so 0.6.0's pull and push check did not run. The advice outside the command blocks
+was not run either: the editor and clipboard steps, the look at the last value in step 5,
+and a move from a second machine.
 
 ## Before you start
 
