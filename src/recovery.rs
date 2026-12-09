@@ -701,6 +701,11 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
                 keep_line(file),
             ]));
         }
+        // A format file that came with the pull (plan D9): nothing is written to a store
+        // this version does not read.
+        if !crate::store::check(store) {
+            return Err(stop(&[unread_after_pull("nothing was recorded"), keep_line(file)]));
+        }
     }
     let rp = store.join("recovery.pub");
     match hidden::recorded_recovery_key(store) {
@@ -805,14 +810,25 @@ fn publish(
     if !plan.origin {
         return Ok("committed, no remote configured");
     }
-    if git.loud(&["pull", "--rebase", "--autostash", "--quiet"])
-        && git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty())
-        && git.loud(&["push", "--quiet"])
-    {
-        return Ok("pushed");
+    if git.loud(&["pull", "--rebase", "--autostash", "--quiet"]) && git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty()) {
+        // A format file that came with the pull (plan D9): nothing is pushed to a store this
+        // version does not read, and the commit is undone.
+        if !crate::store::check(git.0) {
+            undo(git, msg, paths, true, before.as_deref(), restore);
+            return Err(unread_after_pull("nothing was pushed"));
+        }
+        if git.loud(&["push", "--quiet"]) {
+            return Ok("pushed");
+        }
     }
     undo(git, msg, paths, true, before.as_deref(), restore);
     Err("could not publish it (the remote moved or cannot be reached)".into())
+}
+
+/// The line after a pull brought a store this version does not read (the check's own line
+/// comes first): what did not happen, and what to do before a second run.
+fn unread_after_pull(what: &str) -> String {
+    format!("the pull brought a store this version does not read, so {what}; update fastsecrets (or repair the store) first")
 }
 
 /// `_undo` of fastsecrets-edit: only ever the commit this run made, found by its subject.
@@ -990,14 +1006,22 @@ fn published(plan: &Plan, git: &Git, done: &[String]) -> Result<(), Vec<String>>
     // Ahead of the remote, or git cannot tell: pull and push, as `publish` does, with
     // signals waiting, so git finishes.
     signals(Signals::Ignore);
-    let pushed = git.loud(&["pull", "--rebase", "--autostash", "--quiet"])
-        && git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty())
-        && git.loud(&["push", "--quiet"]);
+    let pulled = git.loud(&["pull", "--rebase", "--autostash", "--quiet"]) && git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty());
+    // A format file that came with the pull (plan D9): nothing is pushed to a store this
+    // version does not read. The commits stay, as after any push that fails here.
+    let readable = pulled && crate::store::check(store);
+    let pushed = readable && git.loud(&["push", "--quiet"]);
     if !pushed {
         // Back to where the branch was, its commits kept: never a checkout left mid-rebase.
         git.quiet(&["rebase", "--abort"]);
     }
     signals(Signals::Note);
+    if pulled && !readable {
+        return Err(vec![
+            unread_after_pull(&format!("the work is committed on this machine and not pushed (git -C {} status)", store.display())),
+            format!("then, to finish, run this again with --out {}", plan.file.display()),
+        ]);
+    }
     if !pushed {
         return Err(vec![format!(
             "the work is committed on this machine and not pushed (git -C {} status); to finish, run this again with --out {}",
