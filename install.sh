@@ -121,14 +121,33 @@ if [ ! -f "$src/libexec/fastsecrets/VERSION" ]; then
 fi
 
 # ask_version FILE: the last word FILE prints for `version` when it is an executable file
-# that exits 0 and that word looks like a version (a digit first, no /); else nothing.
-# `version` is answered by the binary alone: no store, key or helper, and it writes nothing.
+# that exits 0 within 10 seconds and that word looks like a version (a digit first, no /);
+# else nothing. `version` is answered by the binary alone: no store, key or helper, and it
+# writes nothing. A file that does not answer in time (an old or foreign bin/fastsecrets
+# that hangs) is killed and counts as "did not run"; $tmp/ask.timedout then marks it, for
+# the one caller whose retry would only wait again. Its output goes to a file, never to
+# this command substitution's pipe, which a process it leaves behind would hold open.
+# Every caller runs it in $(...) under set -e: it returns 0 on every path.
 ask_version() {
   _a=""
-  if [ -f "$1" ] && [ -x "$1" ] && _o="$("$1" version </dev/null 2>/dev/null)"; then
-    set -f
-    for _w in $_o; do _a="$_w"; done
-    set +f
+  rm -f "$tmp/ask.out" "$tmp/ask.timedout"
+  if [ -f "$1" ] && [ -x "$1" ]; then
+    "$1" version </dev/null >"$tmp/ask.out" 2>/dev/null &
+    _p=$!
+    # The watchdog. It is killed as soon as the answer is in, so the fast path waits for
+    # nothing; its sleep is left to end alone (10 seconds at most, holding no pipe).
+    (sleep 10; kill -9 "$_p") </dev/null >/dev/null 2>&1 &
+    _k=$!
+    _rc=0; wait "$_p" 2>/dev/null || _rc=$?
+    kill "$_k" 2>/dev/null || :
+    if [ "$_rc" -eq 0 ]; then
+      _o="$(cat "$tmp/ask.out" 2>/dev/null)" || _o=""
+      set -f
+      for _w in $_o; do _a="$_w"; done
+      set +f
+    elif [ "$_rc" -eq 137 ]; then
+      touch "$tmp/ask.timedout" 2>/dev/null || :
+    fi
   fi
   case "$_a" in [0-9]*) ;; *) _a="" ;; esac
   case "$_a" in */*) _a="" ;; esac
@@ -139,7 +158,9 @@ ask_version() {
 # other version would leave every helper command broken. Checked before anything is written.
 if [ -n "$v" ]; then
   got="$(ask_version "$src/bin/fastsecrets")"
-  if [ -z "$got" ]; then
+  # Not after a time-out: the binary did start in the temp folder (where no program may
+  # run, it fails at once), so a copy would only wait 10 seconds more.
+  if [ -z "$got" ] && [ ! -e "$tmp/ask.timedout" ]; then
     # A temp folder that allows no programs to run (/tmp mounted noexec): ask a copy placed
     # next to where the binary goes. The copy never has the binary's final name, so nothing
     # running is touched; it is removed on every path (and by the EXIT trap). On a refusal
@@ -149,7 +170,9 @@ if [ -n "$v" ]; then
     if cp "$src/bin/fastsecrets" "$askf" && chmod 755 "$askf"; then got="$(ask_version "$askf")"; fi
     rm -f "$askf"; askf=""
   fi
-  [ "$got" = "$v" ] || die "the binary in $asset reports version '${got:-none, it did not run}' but its helper folder is $v; nothing installed"
+  why="none, it did not run"
+  [ ! -e "$tmp/ask.timedout" ] || why="none, it did not answer within 10 seconds"
+  [ "$got" = "$v" ] || die "the binary in $asset reports version '${got:-$why}' but its helper folder is $v; nothing installed"
 fi
 
 # ---- install ----
@@ -181,7 +204,8 @@ else
   # The version in use until now is the one the installed binary reports, asked before the
   # switch. A folder left by an install that stopped before its switch was never in use,
   # whatever its age, so the installer asks the binary and compares no file times.
-  # No binary, one that does not run, or odd output: none is in use.
+  # No binary, one that does not run or does not answer in time, or odd output: none is
+  # in use.
   # As root the file already at bin/fastsecrets is not run: in a prefix another user can
   # write to it is that user's file. None counts as in use then.
   old=""
@@ -212,7 +236,9 @@ else
     die "another install or update ran in this prefix at the same time; run the install again"
   fi
 fi
-say "installed $("$prefix/bin/fastsecrets" version) to $prefix/bin/fastsecrets"
+# With the same time limit: in the 0.x layout this is the only run of the new binary.
+got="$(ask_version "$prefix/bin/fastsecrets")"
+say "installed fastsecrets ${got:-(it did not answer 'version')} to $prefix/bin/fastsecrets"
 
 # ---- next steps ----
 case ":$PATH:" in
