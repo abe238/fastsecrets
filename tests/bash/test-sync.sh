@@ -46,7 +46,10 @@ VER="$(cat "$BIN/VERSION")"
 PLIST="$HOME/Library/LaunchAgents/com.fastsecrets.sync.plist"
 REC="$T/rec"; mkdir -p "$REC"
 printf '#!/bin/sh\necho "launchctl $*" >>"%s/launchctl.log"\nexit 0\n' "$T" >"$REC/launchctl"
-printf '#!/bin/sh\ncase "$1" in -l) exit 1 ;; -) cat >"%s/crontab.txt" ;; esac\n' "$T" >"$REC/crontab"
+# The crontab stub keeps one crontab in crontab.txt: -l prints it (exit 1 when there is
+# none), - replaces it once its input ends.
+printf '#!/bin/sh\ncase "$1" in -l) cat "%s/crontab.txt" 2>/dev/null || exit 1 ;; -) cat >"%s/crontab.new" && mv "%s/crontab.new" "%s/crontab.txt" ;; esac\n' \
+  "$T" "$T" "$T" "$T" >"$REC/crontab"
 chmod +x "$REC"/*
 job() { if is_mac; then cat "$PLIST" 2>/dev/null; else cat "$T/crontab.txt" 2>/dev/null; fi; }
 # install PREFIX_HELPERS STATE_DIR: sync install run by the installed helper itself.
@@ -98,5 +101,87 @@ ln -s "$K" "$T/brew/opt/fastsecrets"
 rc "Homebrew: exit 0" 0 SI "$HB" "$T/brew-state"
 has "the job runs the opt link" "$(job)" "$T/brew/opt/fastsecrets/bin/fastsecrets"
 hasnt "never the Cellar folder" "$(job)" "Cellar"
+rm -f "$PLIST" "$T/crontab.txt"
+
+# ---- sync run checks the store itself (plan D9) ----
+# Nobody watches the job: a store it must not read is a failed run, logged with the line.
+NS="$T/ns-state"
+rc "sync run with no store: exit 1" 1 env FASTSECRETS_DIR="$T/no-store" FASTSECRETS_STATE_DIR="$NS" "$FS" sync run
+has "logged with the no-store line" "$(cat "$NS/sync.log" 2>/dev/null)" "rc=1 fastsecrets: no store at $T/no-store; run: fastsecrets init"
+mkdir -p "$T/newer-store"; printf '2\n' >"$T/newer-store/format"
+rc "sync run on a format it does not read: exit 1" 1 env FASTSECRETS_DIR="$T/newer-store" FASTSECRETS_STATE_DIR="$NS" "$FS" sync run
+has "logged with the binary's line" "$(tail -n 2 "$NS/sync.log")" \
+  "rc=1 fastsecrets: $T/newer-store/format is not one this version reads (a newer fastsecrets made it, or it is damaged)"
+
+# ---- the hourly job of 0.6.0 after a Homebrew upgrade (plan 5.6, T14) ----
+# 0.6.0's job runs `/bin/bash <brew>/opt/fastsecrets/libexec/fastsecrets/fastsecrets-sync run`.
+# The formula puts a stand-in at that flat path in the 1.0 keg.
+formula="$(cat "$TESTS/../../packaging/homebrew/fastsecrets.rb")"
+has "the formula copies the stand-in to the flat path" "$formula" \
+  'cp libexec/"fastsecrets/#{version}/_fastsecrets-old-job", libexec/"fastsecrets/fastsecrets-sync"'
+has "and makes it executable" "$formula" 'chmod 0755, libexec/"fastsecrets/fastsecrets-sync"'
+# An old keg with opt linked to it; then a 1.0 keg laid out as the formula makes it, and opt
+# moved to it, as `brew upgrade` does.
+KB="$T/kb"; OLDK="$KB/Cellar/fastsecrets/0.6.0"; NEWK="$KB/Cellar/fastsecrets/$VER"
+mkdir -p "$OLDK/bin" "$OLDK/libexec/fastsecrets" "$KB/opt"
+printf '#!/bin/bash\nprintf "ran\\n" >>"%s/old-keg-ran"\n' "$T" >"$OLDK/libexec/fastsecrets/fastsecrets-sync"
+chmod 755 "$OLDK/libexec/fastsecrets/fastsecrets-sync"
+ln -s "$OLDK" "$KB/opt/fastsecrets"
+mkdir -p "$NEWK/bin" "$NEWK/libexec/fastsecrets/$VER"
+cp "$BIN"/* "$NEWK/libexec/fastsecrets/$VER/"
+cp "$_FASTSECRETS_BIN" "$NEWK/bin/fastsecrets"
+cp "$NEWK/libexec/fastsecrets/$VER/_fastsecrets-old-job" "$NEWK/libexec/fastsecrets/fastsecrets-sync"
+chmod 0755 "$NEWK/libexec/fastsecrets/fastsecrets-sync"
+rm "$KB/opt/fastsecrets"; ln -s "$NEWK" "$KB/opt/fastsecrets"
+# The job's line, run by hand as launchd or cron runs it: a HOME of its own, a bare PATH.
+KH="$T/keghome"; mkdir -p "$KH"
+kenv=(env -i HOME="$KH" PATH="$T/decoys:$T/nope:/usr/bin:/bin" LANG="$LANG" GIT_CONFIG_GLOBAL="$HOME/.gitconfig")
+oldjob() { "${kenv[@]}" /bin/bash "$KB/opt/fastsecrets/libexec/fastsecrets/fastsecrets-sync" run; }
+khome() { (cd "$KH" && find . -print | LC_ALL=C sort); }
+# No store yet: nothing, exit 0, nothing made.
+before="$(khome)"
+rc "the old job with no store: exit 0" 0 oldjob
+eq "and nothing was made in its HOME" "$(khome)" "$before"
+no "the 0.6.0 script is gone with its keg" test -e "$T/old-keg-ran"
+# A store made by init: the stand-in hands the hour to 1.0's sync run, which runs load (a
+# stand-in here that says it ran) and logs it.
+yes "setup: init in the job's HOME" "${kenv[@]}" "$KB/opt/fastsecrets/bin/fastsecrets" init --file
+printf '#!/bin/bash\nprintf "ran\\n" >>"%s/keg-load-ran"\necho "load: stand-in"\n' "$T" >"$NEWK/libexec/fastsecrets/$VER/fastsecrets-load"
+rc "the old job with a store: exit 0" 0 oldjob
+eq "it ran 1.0's load once" "$(cat "$T/keg-load-ran" 2>/dev/null)" "ran"
+has "and 1.0's sync log has the run" "$(cat "$KH/.fastsecrets/state/sync.log" 2>/dev/null)" "rc=0 load: stand-in"
+# A store this version does not read: a failed run, with the binary's line in 1.0's log.
+printf '2\n' >"$KH/.fastsecrets/store/format"
+rc "the old job on a refused store: exit 1" 1 oldjob
+has "the refused line is in 1.0's sync log" "$(tail -n 2 "$KH/.fastsecrets/state/sync.log")" \
+  "rc=1 fastsecrets: $KH/.fastsecrets/store/format is not one this version reads"
+eq "and load did not run" "$(cat "$T/keg-load-ran")" "ran"
+no "the 0.6.0 script never ran" test -e "$T/old-keg-ran"
+
+# ---- T14's last clause: sync install replaces 0.6.0's job ----
+# Until then sync status and verify name it. 0.6.0 wrote the same label and the same
+# marker; its job runs its helper script, 1.0's runs the binary.
+want="a 0.x job is installed; run: fastsecrets sync install"
+if is_mac; then
+  mkdir -p "$(dirname "$PLIST")"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n  <key>Label</key><string>com.fastsecrets.sync</string>\n  <key>ProgramArguments</key>\n  <array><string>/bin/bash</string><string>%s/fastsecrets-sync</string><string>run</string></array>\n</dict>\n</plist>\n' \
+    "$KB/opt/fastsecrets/libexec/fastsecrets" >"$PLIST"
+else
+  printf '5 4 * * * echo another job\n17 * * * * /bin/bash %s/fastsecrets-sync run >/dev/null 2>&1 # fastsecrets-sync\n' \
+    "$KB/opt/fastsecrets/libexec/fastsecrets" >"$T/crontab.txt"
+fi
+has "sync status names the 0.x job" "$(PATH="$REC:$PATH" S sync status 2>&1)" "fastsecrets sync: $want"
+has "verify warns of it" "$(PATH="$REC:$PATH" S verify 2>&1)" "warning: $want"
+rc "sync install over it: exit 0" 0 SI "$H" "$T/new/state"
+if is_mac; then
+  has "the plist is 1.0's" "$(job)" "<array><string>$IP/bin/fastsecrets</string><string>sync</string><string>run</string></array>"
+  hasnt "nothing of the 0.x job is left" "$(job)" "fastsecrets-sync</string>"
+else
+  eq "one marker line is left" "$(grep -c '# fastsecrets-sync$' "$T/crontab.txt")" "1"
+  has "and it is 1.0's" "$(job)" "17 * * * * $IP/bin/fastsecrets sync run >/dev/null 2>&1 # fastsecrets-sync"
+  has "another job is kept" "$(job)" "5 4 * * * echo another job"
+fi
+hasnt "sync status no longer names a 0.x job" "$(PATH="$REC:$PATH" S sync status 2>&1)" "0.x job"
+hasnt "nor does verify" "$(PATH="$REC:$PATH" S verify 2>&1)" "0.x job"
 rm -f "$PLIST" "$T/crontab.txt"
 finish

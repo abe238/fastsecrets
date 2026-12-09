@@ -232,6 +232,7 @@ pub const EMBEDDED: &[(&str, &[u8])] = embed!(
     "_fastsecrets-apply",
     "_fastsecrets-export-write",
     "_fastsecrets-lib",
+    "_fastsecrets-old-job",
     "fastsecrets-edit",
     "fastsecrets-export",
     "fastsecrets-get",

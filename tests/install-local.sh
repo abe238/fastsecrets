@@ -172,12 +172,22 @@ fi
 # (b) The old binary is a flat 0.x one (it reports 0.5.9; there is no folder of that name):
 # only the new folder stays, the flat files are untouched, a stopped install's leftover goes.
 B="$W/flat0"; mkdir -p "$B/bin" "$B/libexec/fastsecrets"
-printf '0.5.9\n' >"$B/libexec/fastsecrets/VERSION"; printf '# made-up 0.x script\n' >"$B/libexec/fastsecrets/fastsecrets-sync"
+# 0.6.0-shaped flat files: its sync script sources its lib and runs its load, as 0.6.0's do;
+# here they only leave a mark, so the old job's line shows which code it ran (T14).
+printf '0.5.9\n' >"$B/libexec/fastsecrets/VERSION"
+printf '# made-up 0.x lib\nOLD_LIB=yes\n' >"$B/libexec/fastsecrets/_fastsecrets-lib"
+printf '#!/bin/bash\n# made-up 0.x script\nBIN="$(cd "$(dirname "$0")" && pwd)"\n. "$BIN/_fastsecrets-lib"\n[ "$1" = run ] && [ "$OLD_LIB" = yes ] && exec "$BIN/fastsecrets-load"\nexit 1\n' \
+  >"$B/libexec/fastsecrets/fastsecrets-sync"
+printf '#!/bin/bash\n# made-up 0.x load\nprintf "the 0.x load ran\\n" >"%s/flat0-old-job"\n' "$W" >"$B/libexec/fastsecrets/fastsecrets-load"
+chmod 755 "$B/libexec/fastsecrets/fastsecrets-sync" "$B/libexec/fastsecrets/fastsecrets-load"
 printf '#!/bin/sh\necho "fastsecrets 0.5.9"\n' >"$B/bin/fastsecrets"; chmod 755 "$B/bin/fastsecrets"
 leftover "$B" 0.0.3; before="$(flatsums "$B")"
 inst "$W/rel" "$B" 2>"$W/b.err" && ok || bad "(b) install over a flat 0.x install: $(tail -1 "$W/b.err")"
 [ "$(folders "$B")" = "$VER " ] && ok || bad "(b) folders: $(folders "$B")"
 [ "$before" = "$(flatsums "$B")" ] && ok || bad "(b) a flat 0.x file changed"
+# The 0.6.0 job's line, as its cron line or LaunchAgent runs it: the old script, still there.
+"${E[@]}" /bin/bash "$B/libexec/fastsecrets/fastsecrets-sync" run >/dev/null 2>&1 \
+  && [ "$(cat "$W/flat0-old-job" 2>/dev/null)" = "the 0.x load ran" ] && ok || bad "(b) the 0.6.0 job did not run the 0.x script"
 echo "install-local: ran (b) an install over a flat 0.x install with a leftover: folders now $(folders "$B")"
 
 # (c) No binary at all: a fresh prefix with a leftover from a stopped first install.
