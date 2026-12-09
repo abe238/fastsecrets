@@ -1,12 +1,13 @@
 ---
 name: fastsecrets
-description: Use whenever a task needs an API key, token, password or website login, whenever a credential must be stored or read, or whenever you are about to tell the user how to save a key. Exact commands for the age-encrypted fastsecrets store and the rules that keep values out of chat, transcripts, command lines and logs.
+description: Use whenever a task needs an API key, token, password or website login, whenever a credential must be stored or read, or whenever you are about to tell the user how to save a key. Exact commands for the post-quantum encrypted fastsecrets store and the rules that keep values out of chat, transcripts, command lines and logs.
 ---
 
 # Using secrets with fastsecrets
 
-`fastsecrets` keeps secrets in a git store (default `~/.fastsecrets/store`) encrypted with
-[age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool.
+`fastsecrets` keeps secrets in a git store (default `~/.fastsecrets/store`) of post-quantum
+[age](https://github.com/FiloSottile/age) files (age is a small, widely used open-source file
+encryption format).
 `fastsecrets help` lists every command; `fastsecrets help run` explains one.
 
 You use credentials. You never see them.
@@ -71,8 +72,9 @@ You use credentials. You never see them.
   shell. `fastsecrets chip-helper status` is fine: it writes, removes and starts nothing.
   A chip read by `get` or `run` starts that helper; it exits after 10 minutes without a
   read.
-- Never delete. `fastsecrets rm`, `fastsecrets login rm`, `fastsecrets purge` and
-  `fastsecrets edit --reencrypt` (which cuts a machine off) are for the user. In a recognized
+- Never delete or re-encrypt. `fastsecrets rm`, `fastsecrets login rm`, `fastsecrets purge`,
+  `fastsecrets edit --reencrypt` and `fastsecrets rekey` (re-encrypting is how a machine is cut
+  off) are for the user. In a recognized
   agent shell they refuse with exit 1 and one line, `refused in an AI agent's shell; ask the
   person to run '...' in their own terminal`, and change nothing: give the user that command.
   Do not get around it (unsetting variables, editing the store, overwriting with `set`). The
@@ -133,4 +135,4 @@ Other commands: `fastsecrets load` (pull and refresh this machine),
 `fastsecrets sync status`, `fastsecrets log [NAME]` (who read what, names only),
 `fastsecrets log verify` (has the access log changed since it was sealed?). Never edit the
 access log or `audit-seals/`. For the user only: `fastsecrets rm NAME`,
-`fastsecrets login rm NAME`, `fastsecrets purge`, `fastsecrets log seal --restart`.
+`fastsecrets login rm NAME`, `fastsecrets purge`, `fastsecrets rekey`, `fastsecrets log seal --restart`.

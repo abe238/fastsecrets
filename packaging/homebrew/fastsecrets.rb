@@ -3,7 +3,7 @@
 # version and the four sha256 placeholders from the release's SHA256SUMS and publishes
 # the result. Install: brew install abe238/tap/fastsecrets
 class Fastsecrets < Formula
-  desc "Encrypted secrets for people and AI agents, with a millisecond read path"
+  desc "Post-quantum encrypted secrets for people and AI agents"
   homepage "https://github.com/abe238/fastsecrets"
   version "@VERSION@"
   license "Apache-2.0"

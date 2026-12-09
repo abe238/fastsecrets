@@ -1,10 +1,13 @@
 # fastsecrets: design
 
-The `fastsecrets` binary is a read-only Rust reader that reads one or more secrets from the
-store, which is encrypted with [age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool, as fast as the hardware allows (`get`, sections 1 to 5) and starts a command with them (`run`,
-section 8). It is also the front door for every other command, which it hands to the bash side in
-`libexec/fastsecrets/` (section 9). The bash side remains the source of truth for behavior. The reader
-never touches the macOS keychain, git, or the store files (read only).
+The `fastsecrets` binary reads one or more secrets from the store (`get`, sections 1 to 5) and starts
+a command with them (`run`, section 8). Every store file is an [age](https://github.com/FiloSottile/age)
+file (age is a small, widely used open-source file encryption format) whose entries each use one of
+two post-quantum hybrids: ML-KEM-768 with X25519 for a key file, ML-KEM-768 with P-256 for a Mac chip
+key (section 3); one file can hold both kinds. The binary is also the front door for every other command, which it hands to the bash
+side in `libexec/fastsecrets/` (section 9), and the bash side reads and writes store files through
+the binary's hidden operations (`_decrypt`, `_encrypt`). The bash side remains the source of truth
+for behavior. `get` and `run` never touch the macOS keychain or git, and only read the store files.
 
 Targets: Mac p50 < 10 ms, Linux server p50 and p99 < 5 ms. Gate definition in section 7.
 
@@ -13,8 +16,9 @@ Targets: Mac p50 < 10 ms, Linux server p50 and p99 < 5 ms. Gate definition in se
   dir (`~/.fastsecrets/state`) or the keychain. Tests build their own temp store, temp keys, temp state dir.
 - Never print a secret value, a private key or an ECDH result. Fixtures use dummy values only.
 - Tests write only to temp dirs. Do not commit, push, or install anything.
-- Temporary Secure Enclave keys for tests: `age-plugin-se keygen --access-control none --recipient-type tag -o $TMP/k.txt`
-  (macOS only; delete the file after; nothing else persists).
+- Chip keys on a machine with no Secure Enclave: a build with the feature `insecure-test-keys-never-ship`
+  and a helper built with `scripts/build-chip-helper.sh --test-keys` (the P-256 half is a software
+  key). Tests only; `scripts/package.sh` refuses such a binary.
 
 ## 1. CLI contract
 - `fastsecrets get NAME` -> value bytes on stdout, no trailing newline. Exit 0 found; 1 missing, empty,
@@ -44,8 +48,9 @@ state dir = `FASTSECRETS_STATE_DIR` or `$HOME/.fastsecrets/state`.
 - Scopes: entries of `$FASTSECRETS_DIR/store/` whose name ends in `.env.age` and does NOT start with `.`,
   byte-sorted (bash glob order in the C locale). None at all: exit 1.
 - Read each scope file ONCE into memory; hash and decrypt the same bytes.
-- Decrypt each scope with the identities in `FASTSECRETS_KEY` (all non-comment, non-empty lines). A scope with no
-  stanza for our identities is "not ours": skipped. If no scope is readable: exit 1.
+- Decrypt each scope with the one key in `FASTSECRETS_KEY` (section 3). A scope with no entry for this
+  key is "not ours": skipped. A scope the store file policy refuses (section 3) stops the whole read:
+  exit 1, one line naming it. If no scope is readable: exit 1.
 - Plaintext is raw bytes. Split on `\n` only (keep `\r`). No UTF-8 requirement anywhere.
 - Match: the FIRST line whose bytes start with `NAME=`; value = rest of that line. Bash captures values via
   command substitution, which drops NUL bytes: remove NUL bytes from the value to match.
@@ -78,109 +83,57 @@ state dir = `FASTSECRETS_STATE_DIR` or `$HOME/.fastsecrets/state`.
   bash side reads store files through the binary's `_decrypt`.
 
 ## 3. Decryption
-Native for four identity types, with no `age` binary and no plugin process. Each is an `age::Identity`,
-so the `age` crate (0.13.0) parses the header, verifies the header MAC and decrypts the payload.
-An ASCII-armored file is read too, by Go age's own rules (`src/armor.rs`, a port of `armor/armor.go` and
-of the detection in `cmd/age/age.go`, the same in 1.3.2 and 1.4.0): blank lines before the BEGIN line (up
-to 1024 bytes, Unicode white space), less than 1024 bytes of white space after the END line, lines of 64
-columns with one short last line, strict base64, LF or CRLF. The age crate's armor reader is not used:
-it rejects a blank line before the BEGIN line and accepts trailing data that Go rejects, and a scope that
-`age -d` reads and this tool skips is a wrong "not found" and a duplicate that is not refused (0.3.0).
-- X25519 (`AGE-SECRET-KEY-1...`): the crate's identity. All of Linux, the recovery key, test keys.
-- Post-quantum hybrid (`AGE-SECRET-KEY-PQ-1...`, what `age-keygen` 1.4.0 makes by default): the crate's
-  `age::pq::Identity` (`mlkem768x25519` stanza).
-- Secure Enclave (`AGE-PLUGIN-SE-1...`, macOS only, classic P-256 key, access control `none`). A port of
-  the identity side of age-plugin-se 0.3.0 (Plugin.swift). Three stanza types are unwrapped, so files
-  written before and after the age 1.4.0 format change both read during a transition:
-  - `p256tagv2`: what age 1.4.0, the age crate 0.13 and plugin 0.3.0 write for an `age1tag1` recipient.
-  - `p256tag`: what age 1.3.x wrote for it.
-  - `piv-p256`: what the plugin writes for an `age1se1` recipient.
-  Steps:
-  1. Pre-pass, as the plugin does before unwrapping: every stanza of a recognized type (`piv-p256`,
-     `p256tag`, `p256tagv2`, `mlkem768p256tag`, `mlkem768p256tagv2`) must have 2 arguments in canonical
-     unpadded base64, a tag of 4 bytes, a share of 33 / 65 / 65 / 1153 / 1153 bytes and a body of 32
-     bytes. One malformed recognized stanza: the file is unreadable (the plugin answers with an error
-     for the file and `age -d` fails). No key operation happens.
-  2. Load: `SecKeyCreateWithData(handle, {EC, private, tokenID SecureEnclave, kSecAttrTokenOID("toid"): handle})`.
-     Own public key: compressed 33 bytes from the `# public key: age1tag1...` or `age1se1...` comment
-     (other `# public key:` comments, such as the one above an X25519 key in the same file, are
-     ignored); x9.63 from `SecKeyCopyPublicKey` + `SecKeyCopyExternalRepresentation`. Both must
-     describe the same point, else the read fails closed (section 4).
-  3. Tag, per stanza. `rh = SHA256(pub33)`:
-     `piv-p256`: `rh[0..4]`.
-     `p256tag`: `HKDF-Extract(salt = "age-encryption.org/p256tag", ikm = share || rh[0..4])[0..4]`.
-     `p256tagv2`: `HKDF-Extract(salt = "age-encryption.org/p256tagv2", ikm = share || rh)[0..4]` (the full hash).
-     Tag mismatch: not ours, no SE request.
-  4. Share. Tag types: an uncompressed point (04). `piv-p256`: a compressed point (02/03), decompressed
-     with the `p256` crate. Any other encoding or a point not on the curve: that stanza is skipped (the
-     plugin reports an error for it and moves on) with no SE request, and the file is not cached as
-     "not ours".
-  5. `dh = SecKeyCopyKeyExchangeResult(key, ECDHKeyExchangeStandard, share-as-public-key, {})`. On error:
-     one retry after 30 ms (access control is none, so no prompt can occur); a second error fails the
-     read closed (section 4).
-  6. Tag types: HPKE base mode, written out because the `hpke` crate needs the private scalar:
-     DHKEM(P-256) Decap, suite_kem = `"KEM" || 00 10`,
-     `shared = LabeledExpand(LabeledExtract(salt="", "eae_prk", dh), "shared_secret", share || pubX963, 32)`;
-     key schedule with suite = `"HPKE" || 00 10 || 00 01 || 00 03` and info = the stanza type's label
-     (`age-encryption.org/p256tag` or `age-encryption.org/p256tagv2`):
-     `ks = 0x00 || LabeledExtract("", "psk_id_hash", "") || LabeledExtract("", "info_hash", info)`,
-     `secret = LabeledExtract(shared, "secret", "")`, key = LabeledExpand(secret, "key", ks, 32),
-     nonce = LabeledExpand(secret, "base_nonce", ks, 12). Labeled* use the "HPKE-v1" prefix and a
-     2-byte big-endian length, exactly as `HPKE.swift`.
-     `piv-p256`: key = `HKDF-SHA256(ikm = dh, salt = share33 || pub33, info = "piv-p256", 32)`, nonce = 12 zero bytes.
-  7. ChaCha20-Poly1305 open(body, key, nonce, aad = empty) -> 16-byte file key. Open failure: try the next
-     stanza. Like the plugin, every stanza for us is tried and the last one that opens wins.
-  8. Limit: at most the first 4 stanzas that carry our tag are tried in one file. The tag is computed
-     from public data, so a planted header could otherwise carry any number, each one a Secure Enclave
-     operation on every read (a file with a stanza that does not open is never cached). age writes one
-     stanza per mention of a recipient (measured: 5 for a recipient given 5 times, age 1.3.2 and
-     1.4.0) and each of them opens, so an honest file is read from its first stanza. A file where the
-     tried stanzas do not open is "not ours" and never cached, as before, and `fast.log` now names it
-     (`unreadable SCOPE: a stanza with this key's tag does not open`). What remains: each planted file
-     still costs up to 4 operations per read. Ceiling: a stanza of ours after 4 others with our tag
-     that do not open is not reached (the plugin would reach it); no writer makes such a file.
-- Header size limit, every key type: an age header over 64 KiB is not handed to the age crate, whose
-  header parser starts again from the first byte for every line it reads, so the cost grows with the
-  square of the size (1.2 MB of stanzas took 5.6 s per read on an Apple silicon Mac). Such a file is unreadable (skipped, logged,
-  never cached), like a file that is not an age file. Ceiling: `age -d` reads a larger header, so a scope
-  with that many recipients would be skipped here; a file to 501 X25519 recipients is under the limit
-  (unit test).
-- Identity order as in Go age: native identities (X25519, post-quantum) in file order, then the SE.
-- Stanza types this key file has no identity for (`mlkem768x25519` with an X25519 key, the `mlkem768p256tag`
-  types with a classic SE key, anything unknown) belong to someone else: the scope is "not ours".
-- Not supported natively: a post-quantum Secure Enclave identity (its ML-KEM key lives in the SE and is
-  reachable only through CryptoKit), more than one SE identity, an SE key file whose `# access control:`
-  is not `none`, plugin identities other than age-plugin-se, ssh keys, passphrase files.
+Native, in this binary: no `age` program and no plugin process. The `age` crate (=0.13.0, default
+features off, feature `armor`) parses the header, checks the header MAC and decrypts the payload. No
+classic key type is compiled in: a doc test in `crates/core/src/lib.rs` shows that one does not build.
+- The store file policy (`pq::check` in `src/pq/mod.rs`, plan D3 and D14) is checked on the same bytes
+  that are then decrypted, before any key is used on the file:
+  - the header (first byte through the MAC line) holds at most 65,536 bytes;
+  - no passphrase (`scrypt`) entry;
+  - every entry is `mlkem768x25519` (a key file) or `mlkem768p256tagv2` (a chip key), except at most
+    one filler entry (a type ending in `-grease`, which age writes);
+  - at least one post-quantum entry.
+  A file that breaks the policy is refused with a one-line reason, and a read stops on it (section
+  2). A file that is not an age file at all, or is damaged, is unreadable.
+- An ASCII-armored file is read too, by Go age's own rules (`src/pq/armor.rs`).
+- The key file (`src/keyfile.rs`) holds one key; comments and blank lines are allowed:
+  - a post-quantum file key (`AGE-SECRET-KEY-PQ-1...`): the crate's `age::pq::Identity`
+    (`mlkem768x25519` entries). Linux, Macs without a chip key, and the recovery key;
+  - on a Mac, a post-quantum chip key, in the layout age-plugin-se 0.3.0 writes. Both private halves
+    stay in the Secure Enclave; the file holds what lets this Mac's chip use them.
+  A classic key, a classic chip key or two keys are refused, with a reason that names line numbers
+  only, never the file's content.
+- A chip read (`src/chipread.rs`, plan 5.4 and D21), for one file, after the policy: the entries that
+  carry this Mac's tag and a valid P-256 share (none: "not ours", and no helper starts), at most 4;
+  the ML-KEM-768 step for all of them in one request to the chip helper (`_fastsecrets-chip`, Swift,
+  because Apple offers the Secure Enclave's ML-KEM only through CryptoKit; the helper that stays
+  running or one per read, section 10), while the binary does each P-256 step itself through
+  Security.framework. Both public halves are checked against the key file before any secret is used.
+  Then the binary joins the two secrets and opens the entry. The failure rules are in
+  `src/chipread.rs`.
+- An entry type this key has no identity for belongs to someone else: the scope is "not ours".
 
-## 4. No PATH search: fail closed, or one named binary
-0.1.x handed anything unexpected to the first `age` found on PATH. That is gone: an `age` (or a plugin)
-planted earlier on PATH could have read the ciphertext and returned anything. Now:
-- The identity file holds something from the "not supported natively" list, or a line that does not
-  parse, or is past Go age's limits (16 MiB, a 64 KiB line): **nothing is read**. Exit 1, nothing on
-  stdout, one stderr line per name that says why and names `SECRETS_FAST_AGE`. Nothing is answered from
-  the identities that would have worked, because a scope only the unsupported identity can read could
-  hold a duplicate, and bash would refuse where a partial read would answer.
-- A Secure Enclave key that fails to load, reports another public key than the comment, or fails ECDH
-  twice: the same, exit 1.
-- A scope the age format rules out for every implementation (not an age file, truncated, changed header,
-  MAC or payload, a malformed recognized stanza): unreadable, skipped, exactly as bash skips a scope
-  `_decrypt` cannot read. Other scopes still answer. Such a store is never cached in the index.
-- `SECRETS_FAST_AGE=/absolute/path/to/age` (empty means unset) turns the first three cases into a
-  delegation: `SECRETS_FAST_AGE -d -i "$FASTSECRETS_KEY"`, ciphertext on stdin, stdout captured in memory. It
-  must be an absolute path to an executable regular file; anything else fails closed. PATH is never
-  searched. The child runs with `PATH` set to the directory of that binary and nothing else, so age
-  finds a plugin (`age-plugin-se`) only when it sits next to it (Homebrew: both in `/opt/homebrew/bin`).
-  Not zero exit: the scope is unreadable. A delegated read is never cached in the index.
-- `$STATE_DIR/fast.log` gets one line per event: `refused ...`, `delegated SCOPE: reason`,
-  `unreadable SCOPE: reason`, and reads slower than 50 ms (time, reason, duration ms, name; never a value).
+## 4. No PATH search: fail closed
+0.1.x handed anything unexpected to the first `age` found on PATH, and later 0.x versions to one named
+binary. Both are gone: fastsecrets runs no `age` program and no plugin, from PATH or anywhere else.
+- A key file this tool cannot use (section 3), or one that does not parse: **nothing is read**. Exit 1,
+  nothing on stdout, one stderr line that says why.
+- A store file the policy refuses (section 3): the read stops. Exit 1, one line naming the file.
+- A chip read that fails (the chip, the helper, or a check on its answer; `src/chipread.rs`): the read
+  stops. Exit 1, nothing on stdout, one stderr line per name that names the scope and the reason.
+- A store file that is not an age file, or is damaged (truncated, changed header, MAC or payload):
+  unreadable, skipped, exactly as bash skips a scope `_decrypt` cannot read. Other scopes still answer.
+  Such a store is never cached in the index.
+- `$STATE_DIR/fast.log` gets one line per event: `refused SCOPE: reason`, `chip read failed SCOPE:
+  reason`, `unreadable SCOPE: reason`, and `slow read` for a read over 50 ms (time, reason,
+  duration in ms, names; never a value).
 - Bash for the same inputs: `libexec/fastsecrets/fastsecrets-get` reads each store file through the
-  binary's `_decrypt`, so it reads what this tool reads, whatever age and plugins are installed, and
-  runs none of them.
+  binary's `_decrypt`, so it reads what this tool reads and runs no `age` program.
 
 ## 5. Scope index (macOS only; Linux always scans, it already meets its target)
 Two scopes would cost two Secure Enclave requests. The index lets a warm read cost one.
-- File `$STATE_DIR/fast-index`, 0600, format version 2. A version 1 file (written by 0.1.x, which
-  recorded a scope with only `p256tagv2` or `piv-p256` stanzas for us as "not ours") is never trusted.
+- File `$STATE_DIR/fast-index`, 0600, format version 3. A file of version 1 or 2 (written by 0.x,
+  which recorded files that 1.0.0 refuses as "not ours") is never trusted.
   Written via a unique temp file
   (`fast-index.tmp.<pid>.<random>`, O_CREAT|O_EXCL|O_NOFOLLOW, 0600) then `rename`.
 - Header binds: canonical `FASTSECRETS_DIR`, SHA-256 of the `FASTSECRETS_KEY` bytes, and the byte-sorted list of
@@ -192,8 +145,8 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   - NAME in two or more scopes: exit 1 (duplicate), zero SE requests.
   - NAME in no scope: exit 1 (not found), zero SE requests.
 - Cold or mismatched: full scan of every scope, answer from it, then rewrite the index ONLY if every scope
-  either decrypted cleanly or definitively had no stanza for our identities. Any SE error, unreadable
-  scope, delegated read or I/O error: do not write the index (a transient failure is never cached as absence).
+  either decrypted cleanly or definitively had no entry for this key. Any SE error, unreadable
+  scope or I/O error: do not write the index (a transient failure is never cached as absence).
 - The header needs the canonical store path. Where it cannot be resolved (a sandbox that denies reading
   the parent directories) there is no index: every read is a full scan, silently.
 - Unparseable or unreadable index, or one that is not a regular file (a FIFO would block): ignore it
@@ -203,9 +156,9 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   cause a wrong "not found" or skip the duplicate refusal; it can already use the machine key directly.
 
 ## 6. Build
-- Crate at the repository root. Dependencies: `age` =0.13.0 (feature `armor`, no plugin feature) and
-  `age-core`, `hkdf`, `sha2`, `chacha20poly1305`, `zeroize`, `libc`, `base64`, `p256` (share validation and
-  decompression), all at the versions age 0.13 uses; macOS: raw `extern "C"` to Security.framework and
+- Crate at the repository root. Dependencies: `age` =0.13.0 (default features off, feature `armor`: no
+  classic key type, no plugin) and `age-core`, `hkdf`, `sha2`, `sha3`, `chacha20poly1305`, `zeroize`,
+  `libc`, `base64`, `p256`; macOS: raw `extern "C"` to Security.framework and
   CoreFoundation. No async, no clap, no serde. `Cargo.lock` committed. Rust 1.88 or later (the highest
   `rust-version` among the locked dependencies).
 - Release profile: opt-level 3, lto = true, codegen-units = 1, panic = "abort", strip = true.
@@ -223,15 +176,11 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   (MACOSX_DEPLOYMENT_TARGET=14.0), `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`.
 
 ## 7. Verification and gates
-1. Unit tests: name check, bech32, stanza pre-pass, tag derivation, expiry parsing, index
-   read/write/invalidate, unique temp files. Known answers (`src/kat.rs`, files in `tests/fixtures` made by
-   `tests/harness/make-vectors.sh` with the real Go CLIs): age 1.3.2 and 1.4.0, plugin 0.2.1 and 0.3.0, for
-   `p256tag`, `p256tagv2`, `piv-p256`, `X25519`, `mlkem768x25519`, mixed and armored files, each encrypted
-   to a SOFTWARE P-256 key wrapped as an `age1tag1` / `age1se1` recipient (the test holds the private
-   scalar, so the unwrap is tested without the SE) or to committed test identities. Rejections: wrong
-   recipient, malformed stanzas, every single-byte change and every truncation of every vector,
-   truncated multi-chunk payloads, v1/v2 relabeling. A seeded mutation test (4000 rounds by default)
-   asserts no panic and that a changed file never yields plaintext.
+1. Unit tests: name check, bech32, the store file policy, expiry parsing, index
+   read/write/invalidate, unique temp files. Mutations (`src/kat.rs`): the post-quantum files the real Go age CLIs
+   wrote (`tests/fixtures`, made by `tests/harness/make-vectors.sh`), read with the committed test key.
+   The core's tests cover single byte flips and cuts of the same files; `src/kat.rs` adds deleted,
+   inserted and duplicated bytes and lines, and splices, at reader level.
 2. Differential sandbox test (`tests/harness/differential.sh`): temp HOME, temp store, temp keys, temp state
    dirs for each tool. Oracle: `FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get NAME` (multi-name oracle = one bash
    call per name). Compare exit code AND stdout bytes (sha256) separately. Cases: found; not found;
@@ -240,8 +189,8 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
    spaces, `\r`, UTF-8, non-UTF-8 bytes, NUL; 1 MB value; scope not for this key; no readable scope;
    missing store; dotfile scope ignored; empty env vars; index valid / stale after store change / scope
    added / scope removed / tampered / deleted / transient failure does not poison; multi-name all found and
-   one missing. On macOS run the whole matrix twice: X25519 key and a temporary Secure Enclave key
-   (the second needs FASTSECRETS_TEST_SYSTEM=1). Sandbox only: nothing outside the temp dir is read.
+   one missing. The keys are post-quantum key files the binary makes (`key new --file`). Sandbox only:
+   nothing outside the temp dir is read.
 3. Your own store, read-only, on your own machines: every name, exit code and sha256 equal between
    `FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get` and `fastsecrets get`, both with temp state dirs.
 4. Timing (`tests/harness/bench.sh`), n >= 300 per case, p50/p95/p99/max and load average reported:
@@ -354,27 +303,31 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 - The `fastsecrets` binary answers `get` and `run` itself, with no added startup work: the first argument
   is compared, nothing more, before the paths of sections 1 to 8 start. `version`, `-V`, `--version`,
   `help get`, `help run` and `setup-libexec` are native too, and so are the whole commands `key`,
-  `recovery` and `chip-helper`, with their help. No arguments, `-h`, `--help` and `help`
+  `recovery`, `rekey` and `chip-helper`, with their help. No arguments, `-h`, `--help` and `help`
   go to the bash `help`; when it is not installed, they print the native usage and exit 0. An option first (`fastsecrets --deadline-ms 5
   get NAME`) is the native `get`.
 - Handed to the bash side: every other command in a fixed list (`init set rm list edit purge login load
   sync verify export log update help`), `get` with `--copy`, and a `run` with a website login SPEC
   (`VAR=login:SITE[:FIELD]`). The program is `<dir of the canonicalized current executable>/../libexec/
-  fastsecrets/fastsecrets-<command>`, started with `execve` and the arguments after the command, never
+  fastsecrets/<version>/fastsecrets-<command>` (the binary's own version folder), started with `execve` and the arguments after the command, never
   looked up on PATH (the same rule as section 4). A name outside the list is a usage error (exit 2), so a
   command name never becomes a path. A missing script: exit 1 and a message naming the folder and how to
   install it. The script gets the caller's environment (macOS: the caller's own `__CF_USER_TEXT_ENCODING`
   or none, as in section 8) and SIGPIPE disposition; nothing was hardened before the hand-off. The agent
   variables pass through as they are, so the bash side's refusals in an agent shell (`rm`, `login rm`,
   `purge`, `edit --reencrypt`, an interactive `edit`, `export`, `recovery init`, and `set` or `login set`
-  after a machine was removed from `recipients/` and before a re-encrypt) hold through the front door. No command the binary answers itself deletes anything, except `chip-helper off`,
+  after a machine was removed from `recipients/` and before a re-encrypt) hold through the front door.
+  `rekey` is the binary's own (`src/rekey.rs`) and refuses in a recognized agent shell itself, before its
+  key check and the store lock: re-encrypting is how a machine is cut off, so the person runs it in
+  their own terminal, on a machine that reads the scopes to move and is still on their lists (a list that drops this
+  machine's key is refused, as `edit` refuses it). It re-encrypts each scope through `fastsecrets-edit --reencrypt`. No command the binary answers itself deletes anything, except `chip-helper off`,
   which removes only the helper's own files, and `chip-helper on`, which removes only the off marker
   (section 10).
 - `setup-libexec` writes the bash side, embedded in the binary at build time, to that folder (each file to
   a temp name, then renamed into place). It exists for `cargo install`, which installs only `bin/`.
-- Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/fastsecrets-<command>`,
-  `_fastsecrets-lib` (sourced), `_fastsecrets-apply`, `_fastsecrets-export-write` and `VERSION`, which
-  equals the crate version (unit test).
+- Layout of an install: `<prefix>/bin/fastsecrets`, `<prefix>/libexec/fastsecrets/<version>/fastsecrets-<command>`,
+  `_fastsecrets-lib` (sourced), `_fastsecrets-apply`, `_fastsecrets-export-write`, `_fastsecrets-old-job`,
+  on a Mac the chip helper `_fastsecrets-chip`, and `VERSION`, which equals the crate version (unit test).
 - Tests: `tests/frontdoor.rs` (a copied binary in a temp prefix with stand-in scripts: arguments, a
   symlinked binary, a missing folder with a decoy on PATH, unknown names, SIGPIPE, `setup-libexec`, and
   `init`, `set`, `get`, `run` and a login `run` on a fresh temp HOME with a software key, and the

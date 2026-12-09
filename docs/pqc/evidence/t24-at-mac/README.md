@@ -13,6 +13,9 @@ wake ran on 2026-12-09 instead, with the same build: see
 [Sleep and wake, 2026-12-09](#sleep-and-wake-2026-12-09) below. A read after a restart
 before login (it must fail) was not tried in either session.
 
+The sleep and wake session ran on the build at `0a451df`, before the helper became the
+default: its "on" reads used the old opt-in marker `chip-helper.on`.
+
 ## What ran
 
 `session.sh` made one throwaway post-quantum chip key through the real helper

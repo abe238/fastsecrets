@@ -2,12 +2,12 @@
 name = "fastsecrets"
 version = "0.6.0"
 edition = "2021"
-description = "Encrypted secrets for people and AI agents: an age-encrypted git store with a millisecond read path and Secure Enclave keys"
+description = "Post-quantum encrypted secrets for people and AI agents: a git store of age files, with keys in a key file or a Mac's Secure Enclave"
 license = "Apache-2.0"
 repository = "https://github.com/abe238/fastsecrets"
 homepage = "https://github.com/abe238/fastsecrets"
 readme = "README.md"
-keywords = ["secrets", "age", "secure-enclave", "cli", "agents"]
+keywords = ["secrets", "post-quantum", "age", "secure-enclave", "agents"]
 categories = ["command-line-utilities", "cryptography"]
 rust-version = "1.88"
 # The bash side is embedded for `fastsecrets setup-libexec` (cargo install), so it ships
