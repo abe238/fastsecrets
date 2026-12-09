@@ -304,4 +304,31 @@ eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
 yes "nothing is left to commit" test -z "$(D status --porcelain)"
 rm -f "$FASTSECRETS_DIR/.git/hooks/post-commit"
 
+# ---- a list that a pull turns into a link is refused, never read through ----
+# The list is a plain file when the write starts; the pull makes it a link to a FIFO. The
+# write reads the list through the binary after the pull, which refuses a link: it must
+# stop there, never open the FIFO (that would hang with the lock held).
+printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/lk.txt"
+D add recipients/lk.txt; D commit -qm "scope lk"; D push -q 2>/dev/null
+printf 'lk' | S set LK_ONE --scope lk >/dev/null 2>&1
+yes "setup: scope lk" test -f "$FASTSECRETS_DIR/store/lk.env.age"
+SV="$T/server/.fastsecrets/store"
+git -C "$SV" pull -q 2>/dev/null
+mkfifo "$T/lk-fifo"
+rm "$SV/recipients/lk.txt"; ln -s "$T/lk-fifo" "$SV/recipients/lk.txt"
+git -C "$SV" add recipients/lk.txt; git -C "$SV" commit -qm "lk list as a link"; git -C "$SV" push -q 2>/dev/null
+head="$(D rev-parse HEAD)"; was="$(on_origin rev-parse main)"
+printf 'lk2' | S set LK_TWO --scope lk >"$T/lk.out" 2>&1 & p=$!
+i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i+1)); done
+hung=0
+if kill -0 "$p" 2>/dev/null; then
+  hung=1; pkill -TERM -f "$BIN/fastsecrets-edit" 2>/dev/null; : >"$T/lk-fifo"
+fi
+wait "$p"; r=$?
+eq "a list pulled as a link does not hang the write" "$hung" "0"
+eq "it fails the set" "$r" "1"
+has "and names the list" "$(cat "$T/lk.out")" "cannot read the recipients file"
+eq "nothing was pushed" "$(on_origin rev-parse main)" "$was"
+yes "the link is still a link" test -L "$FASTSECRETS_DIR/recipients/lk.txt"
+
 finish
