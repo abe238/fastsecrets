@@ -824,7 +824,22 @@ pub(crate) fn publish(
     let mut commit = vec!["commit", "-q", "-m", msg, "--"];
     commit.extend_from_slice(paths);
     let before = git.head();
-    if !(git.loud(&add) && git.loud(&commit)) {
+    if !git.loud(&add) {
+        undo(who, git, msg, paths, false, before.as_deref(), restore);
+        return Err("git commit failed (see above)".into());
+    }
+    // Git stores the bytes that were written, or nothing is committed, as in fastsecrets-edit:
+    // a text or filter attribute on these paths (a .gitattributes a pull brings) makes git add
+    // change them (CR LF into LF). A path that is not in the checkout has no file to compare.
+    let same = |p: &str| match (git.output(&["cat-file", "blob", &format!(":{p}")]), crate::store::read_regular(&git.0.join(p))) {
+        (Some(blob), Ok(file)) => blob == file,
+        _ => false,
+    };
+    if let Some(p) = paths.iter().find(|p| std::fs::symlink_metadata(git.0.join(p)).is_ok() && !same(p)) {
+        undo(who, git, msg, paths, false, before.as_deref(), restore);
+        return Err(format!("git changed the bytes of {p} as it staged it (a .gitattributes rule?); nothing was committed"));
+    }
+    if !git.loud(&commit) {
         undo(who, git, msg, paths, false, before.as_deref(), restore);
         return Err("git commit failed (see above)".into());
     }

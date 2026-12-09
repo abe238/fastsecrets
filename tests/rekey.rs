@@ -384,6 +384,30 @@ fn a_refused_push_of_the_recovery_key_commit_is_undone() {
     assert_eq!(t.state(), before);
 }
 
+/// Git stores the bytes that were written, or nothing is committed: a text rule on the lists
+/// (a .gitattributes a pull brings) turns the CR LF line ends of a list into LF as git stages
+/// it. The list used to be committed and pushed with other bytes than the ones written
+/// ("pushed", exit 0). Now the commit is not made, the list is put back byte for byte and
+/// its scope fails; exit 1, nothing pushed.
+#[test]
+fn a_list_git_changes_as_it_stages_it_is_not_committed() {
+    let t = T::new("recovery-empty-text-rule");
+    let rk = other(&t, "rk");
+    std::fs::write(t.dir().join("recovery.pub"), format!("{}\n", rk.r)).unwrap();
+    let crlf = format!("# this machine\r\n{}\r\n", t.me);
+    std::fs::write(t.list("aa"), &crlf).unwrap();
+    std::fs::write(t.dir().join(".gitattributes"), "recipients/*.txt text\n").unwrap();
+    t.publish();
+    let before = t.state();
+    let (code, _, err) = rekey(&t);
+    assert_eq!(code, 1, "{err}");
+    has(&err, "fastsecrets rekey: the change was undone on this machine; nothing changed anywhere\n");
+    has(&err, "fastsecrets rekey: git changed the bytes of recipients/aa.txt as it staged it (a .gitattributes rule?); nothing was committed\n");
+    has(&err, "fastsecrets rekey: scope aa: failed (the recovery key was not added to its list)\n");
+    assert_eq!(t.state(), before);
+    assert_eq!(std::fs::read(t.list("aa")).unwrap(), crlf.as_bytes());
+}
+
 /// The scope-name rule (B8): a recipients list or a store file whose scope part breaks it
 /// stops the run before any scope is touched, each named; exit 1, nothing changed.
 #[test]
