@@ -101,7 +101,8 @@ fastsecrets list
 ```
 
 `init` creates `~/.fastsecrets/store` (a git repository, with a `format` file that marks it
-as a store this version reads), a key at `~/.fastsecrets/key.txt` (a post-quantum Secure
+as a store this version reads and a `.gitattributes` holding `* -text`, so that git never
+changes a store file's line ends), a key at `~/.fastsecrets/key.txt` (a post-quantum Secure
 Enclave key on a Mac that can hold one, else a post-quantum key file, mode 600), the
 recipients list for the `all` scope, and a first commit. Nothing is copied into the login
 keychain unless you opt in with `FASTSECRETS_BACKEND=keychain`. It never touches an existing

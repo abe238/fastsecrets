@@ -61,6 +61,8 @@
   the processor has it: Apple silicon, and arm64 Linux where the kernel reports it.
 - `sync status` and `verify` name a 0.x hourly job until `fastsecrets sync install` replaces
   it.
+- `fastsecrets init` commits a `.gitattributes` holding `* -text`: git never changes a store
+  file's line ends, so the store also works from a machine whose git has `core.autocrlf=true`.
 - `verify` fails in two new cases: no recovery key is recorded and a recipients list holds a
   chip key; or a recovery key is recorded and a recipients list lacks it. It prints each
   control byte in a file name as `?`, and names a recipients list whose name is not a scope

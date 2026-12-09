@@ -783,9 +783,11 @@ fn init_reuses_a_key_and_resumes_after_a_failed_commit() {
     no_decoy_started(&decoys);
 }
 
-/// The store at `dir` as a finished init leaves it (plan D9): the commits are `subjects`
-/// (newest first), HEAD holds exactly .gitignore, format ("1\n") and recipients/all.txt,
-/// nothing is left uncommitted, and the binary's check reads the store (`_store` 0).
+/// The store at `dir` as a finished init leaves it (plan D9, D11): the commits are `subjects`
+/// (newest first), HEAD holds exactly .gitattributes (`* -text`), .gitignore, format ("1\n")
+/// and recipients/all.txt, nothing is left uncommitted, and the binary's check reads the
+/// store (`_store` 0). A store init made before the format file existed has no
+/// .gitattributes: the run that finishes it commits format alone.
 fn assert_committed(dir: &Path, gitconfig: &Path, subjects: &[&str]) {
     let git = |args: &[&str]| {
         let o = Command::new("git")
@@ -802,7 +804,13 @@ fn assert_committed(dir: &Path, gitconfig: &Path, subjects: &[&str]) {
     let d = dir.display();
     assert_eq!(git(&["log", "--format=%s"]), subjects.iter().map(|l| format!("{l}\n")).collect::<String>(), "{d}");
     assert_eq!(git(&["show", "HEAD:format"]), "1\n", "{d}");
-    assert_eq!(git(&["ls-tree", "-r", "--name-only", "HEAD"]), ".gitignore\nformat\nrecipients/all.txt\n", "{d}");
+    if subjects.contains(&"fastsecrets init: format file") {
+        assert_eq!(git(&["ls-tree", "-r", "--name-only", "HEAD"]), ".gitignore\nformat\nrecipients/all.txt\n", "{d}");
+    } else {
+        assert_eq!(git(&["ls-tree", "-r", "--name-only", "HEAD"]), ".gitattributes\n.gitignore\nformat\nrecipients/all.txt\n", "{d}");
+        let rules: Vec<String> = git(&["show", "HEAD:.gitattributes"]).lines().filter(|l| !l.starts_with('#')).map(String::from).collect();
+        assert_eq!(rules, ["* -text"], "{d}");
+    }
     assert_eq!(git(&["status", "--porcelain", "--untracked-files=all"]), "", "{d}");
     let o = Command::new(env!("CARGO_BIN_EXE_fastsecrets")).arg("_store").env_clear().env("FASTSECRETS_DIR", dir).output().unwrap();
     assert_eq!((o.status.code(), s(&o.stderr)), (Some(0), String::new()), "{d}");
@@ -884,7 +892,7 @@ impl InitBox {
 }
 
 /// W6 section 2: init writes the store folder, its format file, the key, the recipients
-/// file, .gitignore, the repository and the first commit, in that order. A run stopped after
+/// file, .gitignore, the repository, .gitattributes and the first commit, in that order. A run stopped after
 /// any of those (each built here by hand, or by a git that fails) is finished by the next
 /// run, with format committed. A store init made before format existed (committed, without
 /// it) gets format in a commit of its own. Finished, init again changes nothing.
