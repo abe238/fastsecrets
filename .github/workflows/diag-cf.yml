@@ -18,6 +18,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
         with:
           toolchain: stable
+      - name: a C program that links nothing but libSystem
+        run: |
+          printf 'int main(void){return 0;}\n' > t.c
+          cc -o t t.c
+          otool -L t
+          echo "loader lines: $(DYLD_PRINT_LIBRARIES=1 ./t 2>&1 | grep -c dyld)"
+          echo "frameworks: $(DYLD_PRINT_LIBRARIES=1 ./t 2>&1 | grep -c 'Frameworks/')"
+          env | grep -i -o '^[A-Z_]*DYLD[A-Z_]*' || echo 'no DYLD variables'
+          launchctl getenv DYLD_INSERT_LIBRARIES || true
       - name: stable, debug
         run: |
           rustc -V
