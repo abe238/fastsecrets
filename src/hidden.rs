@@ -165,8 +165,8 @@ pub(crate) fn recorded_recovery_key(store: &Path) -> Recorded {
     }
 }
 
-/// The line above the recovery key in a recipients list. The bash side tells the recovery
-/// key from a machine by it (`login`, `verify`) until W5, so it stays exactly this.
+/// The line above the recovery key in a recipients list. `verify`'s recovery check still
+/// looks for it, so it stays exactly this; `login` tells the recovery key by `recovery.pub`.
 pub(crate) const COMMENT: &str = "# recovery (offline key in a passphrase-locked file; see README)";
 
 /// Adds the comment line and the key to a recipients list (a newline first if its last

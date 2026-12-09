@@ -43,7 +43,7 @@ plain mac >"$T/m"; printf 'ALPHA=dup\n' >>"$T/m"; age -R "$FASTSECRETS_DIR/recip
 expect_problem "a name in two scopes" "defined in both"; restore
 printf 'not a key value line\n' | age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age"
 expect_problem "a malformed store" "malformed line"; restore
-printf 'garbage' >"$FASTSECRETS_DIR/store/all.env.age"; expect_problem "a corrupt ciphertext" "cannot decrypt"; restore
+printf 'garbage' >"$FASTSECRETS_DIR/store/all.env.age"; expect_problem "a corrupt ciphertext" "store/all.env.age cannot be read"; restore
 
 # A script that others can write is a way in. Checked on a copy of the scripts.
 cp -R "$BIN" "$T/bincopy"; chmod 775 "$T/bincopy/fastsecrets-get"

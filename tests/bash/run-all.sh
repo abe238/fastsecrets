@@ -7,7 +7,6 @@
 # the keychain or the clipboard are stubbed out on PATH there. The one thing compared
 # before and after is this checkout's own git status: a test must not write into it.
 set -uo pipefail
-export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 TESTS="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$TESTS/../.." && pwd)"
 

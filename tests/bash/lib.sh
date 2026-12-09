@@ -36,7 +36,6 @@ unset FASTSECRETS_AGENT SECRETS_AGENT CLAUDECODE CLAUDE_CODE_ENTRYPOINT AI_AGENT
 export FASTSECRETS_BACKEND=age
 export FASTSECRETS_DIR="$HOME/.fastsecrets/store" FASTSECRETS_KEY="$HOME/.fastsecrets/key.txt" FASTSECRETS_STATE_DIR="$T/state"
 export FASTSECRETS_PASTEBOARD="fastsecrets-test-$$" FASTSECRETS_COPY_SECONDS=2 FASTSECRETS_LOCK_WAIT=30
-export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 # ---- traps (plan T9) -------------------------------------------------------------
 # Every name 0.x read points at a trap folder, or holds a value that would change the
@@ -185,8 +184,8 @@ mk_store() {
   case "$ME$SERVER" in age1pq1*age1pq1*) ;; *) echo "lib.sh: the binary did not make the test keys" >&2; exit 1 ;; esac
   printf '# me\n%s\n# server\n%s\n' "$ME" "$SERVER" >"$FASTSECRETS_DIR/recipients/all.txt"
   printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/mac.txt"
-  printf 'ALPHA=alpha-value-1\nBETA=beta value with spaces\n' | age -R "$FASTSECRETS_DIR/recipients/all.txt" -o "$FASTSECRETS_DIR/store/all.env.age"
-  printf 'GAMMA=gamma-value-3\n' | age -R "$FASTSECRETS_DIR/recipients/mac.txt" -o "$FASTSECRETS_DIR/store/mac.env.age"
+  printf 'ALPHA=alpha-value-1\nBETA=beta value with spaces\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/all.txt" "$FASTSECRETS_DIR/store/all.env.age"
+  printf 'GAMMA=gamma-value-3\n' | "$_FASTSECRETS_BIN" _encrypt "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/store/mac.env.age"
   printf '.edit.lock\n' >"$FASTSECRETS_DIR/.gitignore"
   git -C "$FASTSECRETS_DIR" init -q
   git -C "$FASTSECRETS_DIR" add .

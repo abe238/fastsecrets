@@ -294,4 +294,34 @@ has "help for chip-helper is the binary's" "$(S help chip-helper)" "usage: fasts
 has "help lists chip-helper" "$(S help)" "chip-helper on|off|status"
 rc "an unknown command is a usage error" 2 S nope
 has "version prints" "$(S version)" "fastsecrets "
+
+# ---- the library's calls to the binary ----
+# Every hidden operation gets the store, key and state folder the library resolved, for
+# that call only: a stand-in binary prints what it was given, and a program the helper
+# starts afterwards prints what it inherits.
+fake="$T/fake-fs"
+printf '#!/bin/sh\nprintf "%%s|%%s|%%s" "${FASTSECRETS_DIR-unset}" "${FASTSECRETS_KEY-unset}" "${FASTSECRETS_STATE_DIR-unset}"\n' >"$fake"
+chmod +x "$fake"
+libenv() {
+  env -u FASTSECRETS_DIR -u FASTSECRETS_KEY -u FASTSECRETS_STATE_DIR HOME="$T/h" "$@" \
+    /bin/bash -c '. "$1/_fastsecrets-lib"; fsbin="$2"; _fs _x; printf " / "; "$2"' _ "$BIN" "$fake"
+}
+d="$T/h/.fastsecrets"
+eq "non-default values reach the binary" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s")" \
+  "$T/d|$T/k|$T/s / $T/d|$T/k|$T/s"
+eq "all unset: the defaults, and nothing exported" "$(libenv)" "$d/store|$d/key.txt|$d/state / unset|unset|unset"
+eq "the store unset" "$(libenv FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s" | cut -d' ' -f1)" "$d/store|$T/k|$T/s"
+eq "the key unset" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_STATE_DIR="$T/s" | cut -d' ' -f1)" "$T/d|$d/key.txt|$T/s"
+eq "the state folder unset" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" | cut -d' ' -f1)" "$T/d|$T/k|$d/state"
+eq "the store empty" "$(libenv FASTSECRETS_DIR= FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR="$T/s" | cut -d' ' -f1)" "$d/store|$T/k|$T/s"
+eq "the key empty" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY= FASTSECRETS_STATE_DIR="$T/s" | cut -d' ' -f1)" "$T/d|$d/key.txt|$T/s"
+eq "the state folder empty" "$(libenv FASTSECRETS_DIR="$T/d" FASTSECRETS_KEY="$T/k" FASTSECRETS_STATE_DIR= | cut -d' ' -f1)" "$T/d|$T/k|$d/state"
+# The folder that holds a call's standard error: private, and gone when the helper ends.
+sd="$(_FASTSECRETS_BIN="$fake" /bin/bash -c '. "$1/_fastsecrets-lib"; _fs_start "fastsecrets test"; printf "%s %s" "$(ls -ld "$_fs_d" | cut -c1-10)" "$_fs_d"' _ "$BIN")"
+eq "the standard error folder is private" "${sd%% *}" "drwx------"
+[ ! -e "${sd#* }" ] && pass || fail "the standard error folder is left behind: ${sd#* }"
+rc "a helper with no binary stops" 1 env -u _FASTSECRETS_BIN /bin/bash -c '. "$1/_fastsecrets-lib"; _fs_start "fastsecrets test"' _ "$BIN"
+# The kind of key, from its recipient, in the words the commands print.
+eq "the kinds of key" "$(/bin/bash -c '. "$1/_fastsecrets-lib"; for r in age1tagpq1x age1pq1x age1x ""; do printf "%s," "$(_key_kind "$r")"; done' _ "$BIN")" \
+  "secure-enclave,file,unknown,unknown,"
 finish

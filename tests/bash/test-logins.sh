@@ -84,7 +84,11 @@ has "it asks for --scope" "$out" "--scope"
 no "nothing was stored" S login get noscope.example
 yes "--scope all is accepted" bash -c "printf 'all-pw' | '$FS' login set noscope.example --scope all"
 eq "it reads back" "$(S login get noscope.example)" "all-pw"
-printf '# me\n%s\n# recovery (test)\n%s\n' "$ME" "$(mk_key "$T/recovery.key")" >"$FASTSECRETS_DIR/recipients/all.txt"
+# The recovery key is the one recovery.pub records, whatever comment sits above it.
+REC="$(mk_key "$T/recovery.key")"
+printf '%s\n' "$REC" >"$FASTSECRETS_DIR/recovery.pub"
+git -C "$FASTSECRETS_DIR" add recovery.pub && git -C "$FASTSECRETS_DIR" commit -qm "record a recovery key" && git -C "$FASTSECRETS_DIR" push -q origin main 2>/dev/null
+printf '# me\n%s\n# offline\n%s\n' "$ME" "$REC" >"$FASTSECRETS_DIR/recipients/all.txt"
 yes "re-encrypt 'all' to this machine and a recovery key" S edit --reencrypt all
 yes "an 'all' that reaches only this machine is the default" bash -c "printf 'solo-pw' | '$FS' login set solo.example"
 eq "it went to 'all'" "$(S login get solo.example)" "solo-pw"

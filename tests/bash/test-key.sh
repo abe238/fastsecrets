@@ -11,8 +11,9 @@ has "new --file prints a public key" "$pub" "age1pq1"
 eq "it is private" "$(ls -l "$FASTSECRETS_KEY" | cut -c1-10)" "-rw-------"
 eq "show prints the same public key" "$(S key 2>/dev/null)" "$pub"
 has "show says what kind it is" "$(S key 2>&1 >/dev/null)" "plain key file"
-eq "the bash side reads the same public key" "$(/bin/bash -c '. "$1/_fastsecrets-lib"; _pubkey' sh "$BIN")" "$pub"
-eq "and the same kind" "$(/bin/bash -c '. "$1/_fastsecrets-lib"; _key_kind' sh "$BIN")" "file"
+# The library asks the binary, resolved first as every command does.
+eq "the bash side reads the same public key" "$(/bin/bash -c '. "$1/_fastsecrets-lib"; _fs_start "fastsecrets test"; _pubkey' sh "$BIN")" "$pub"
+eq "and the same kind" "$(/bin/bash -c '. "$1/_fastsecrets-lib"; _fs_start "fastsecrets test"; _key_kind "$(_pubkey)"' sh "$BIN")" "file"
 no "an existing key is never replaced" S key new --file
 eq "and it was not" "$(S key 2>/dev/null)" "$pub"
 rc "an unknown argument is a usage error" 2 S key nope
