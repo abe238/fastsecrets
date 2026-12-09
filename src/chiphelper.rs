@@ -447,7 +447,7 @@ fn off(cfg: &Config) -> i32 {
     // 1. The marker first. From here on no new read uses the helper. The state folder is
     // made as a read makes it: a folder that exists is used as it is, a link to one too.
     if !audit::ensure_dir(&cfg.state_dir) {
-        errln!("{OFF}: cannot make the state folder {}; fast chip reads stay on", cfg.state_dir.display());
+        errln!("{OFF}: cannot make the state folder {}; fast chip reads were not turned off", cfg.state_dir.display());
         return 1;
     }
     // Never through a link, never over what is there: anything already at the path, of any
@@ -456,7 +456,7 @@ fn off(cfg: &Config) -> i32 {
     let made = OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&marker);
     if let Err(e) = made {
         if e.kind() != std::io::ErrorKind::AlreadyExists {
-            errln!("{OFF}: cannot make {}: {}; fast chip reads stay on", marker.display(), e.kind());
+            errln!("{OFF}: cannot make {}: {}; fast chip reads were not turned off", marker.display(), e.kind());
             return 1;
         }
     }

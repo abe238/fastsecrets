@@ -948,7 +948,7 @@ fn chip_helper_off_makes_the_marker_and_status_makes_nothing() {
 
 /// `off` that cannot make the state folder (its parent is a file) or the marker (a state
 /// folder this user cannot write): exit 1, one line that names the path and says fast chip
-/// reads stay on, nothing on standard output, nothing changed.
+/// reads were not turned off, nothing on standard output, nothing changed.
 #[test]
 fn chip_helper_off_that_cannot_make_the_marker() {
     use std::os::unix::fs::PermissionsExt;
@@ -959,7 +959,7 @@ fn chip_helper_off_that_cannot_make_the_marker() {
     let o = chip_helper(&s, &["off"], None, &[("FASTSECRETS_STATE_DIR", state.to_str().unwrap())]);
     let e = text(&o.stderr);
     assert_eq!((code(&o), o.stdout.len()), (1, 0), "{e}");
-    assert_eq!(e, format!("fastsecrets chip-helper off: cannot make the state folder {}; fast chip reads stay on\n", state.display()));
+    assert_eq!(e, format!("fastsecrets chip-helper off: cannot make the state folder {}; fast chip reads were not turned off\n", state.display()));
     assert_eq!(std::fs::read(&file).unwrap(), b"kept", "off changed the file");
     println!("chip-helper off, no state folder can be made: {e}");
     // A state folder this user cannot write (skipped as root, who writes in any folder).
@@ -974,7 +974,7 @@ fn chip_helper_off_that_cannot_make_the_marker() {
     let e = text(&o.stderr);
     assert_eq!((code(&o), o.stdout.len()), (1, 0), "{e}");
     let marker = s.state().join("chip-helper.off");
-    assert_eq!(e, format!("fastsecrets chip-helper off: cannot make {}: permission denied; fast chip reads stay on\n", marker.display()));
+    assert_eq!(e, format!("fastsecrets chip-helper off: cannot make {}: permission denied; fast chip reads were not turned off\n", marker.display()));
     assert_eq!(std::fs::read_dir(s.state()).unwrap().count(), 0, "off changed the state folder");
     println!("chip-helper off, the marker cannot be made: {e}");
 }

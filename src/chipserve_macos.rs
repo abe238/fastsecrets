@@ -206,15 +206,31 @@ impl ServedSys {
         self.state.join(chipserve::RUN_DIR)
     }
 
-    /// The start rows: with the lock taken, start a helper; held, one is alive or starting.
-    /// Either way this read goes per-read at once: it never waits for a helper to come up.
-    /// A read that may not start one opens no lock.
+    /// The gate again, fresh (never the cached `on`), with the lock taken and before a
+    /// helper starts. `off` makes the marker before it probes the lock, and this read took
+    /// the lock before this `lstat`: so either this read sees the marker and starts nothing,
+    /// or `off` finds the lock held and says a helper is still running. Without it, a read
+    /// that read the gate before `off` made the marker could start a helper after `off`
+    /// reported success. The cost is one more `lstat`, only on a path that is about to start
+    /// a helper: an accepted departure from "a read with `run` present gains no system call".
+    fn still_on(&self) -> bool {
+        if chipserve::marker(&self.state).on() {
+            return true;
+        }
+        trace::mark("served: the off marker appeared before the start, so nothing starts");
+        false
+    }
+
+    /// The start rows: with the lock taken, start a helper (unless the gate now reads off);
+    /// held, one is alive or starting. Either way this read goes per-read at once: it never
+    /// waits for a helper to come up. A read that may not start one opens no lock.
     fn start_if_free(&self, run: &Path) {
         if !self.may_start {
             trace::mark("served: no socket, and this read may not start a helper");
             return;
         }
         match take_lock(run) {
+            Lock::Taken(lock) if !self.still_on() => drop(lock),
             Lock::Taken(lock) => self.start(run, lock),
             Lock::Held => trace::mark("served: no socket, a helper is starting"),
             Lock::Failed => trace::mark("served: the lock failed"),
@@ -395,6 +411,11 @@ impl Served for ServedSys {
             }
             Err(Connect::Refused) => {
                 return match take_lock(&run) {
+                    // `off` is under way: its own steps remove the socket.
+                    Lock::Taken(lock) if !self.still_on() => {
+                        drop(lock);
+                        Err(None)
+                    }
                     Lock::Taken(lock) => {
                         remove_if_same(&sock, id);
                         self.start(&run, lock);
@@ -753,5 +774,63 @@ mod tests {
         assert!(matches!(s2.connect(&[], &[]), Err(None)));
         assert!(state2.is_dir() && run_state(&s2.run()) == RunState::Ok, "the state folder and run");
         assert!(s2.run().join(chipserve::lock_name()).is_file(), "the lock file");
+    }
+
+    /// The race with `off`: the gate was read (on) before the marker was made, then the read
+    /// takes the lock. On both start paths (no `run` folder, and a refused socket) it starts
+    /// nothing, leaves the lock free and the socket alone. The "helper" is a script that
+    /// leaves a file in `run` when it starts; a read with no marker starts it, which shows
+    /// the check would see a start.
+    #[test]
+    fn a_read_that_takes_the_lock_after_off_starts_nothing() {
+        use std::os::unix::fs::PermissionsExt;
+        if euid() == 0 {
+            return; // root never starts a helper: nothing to show
+        }
+        let d = Short::new();
+        let helper = d.0.join("helper.sh");
+        std::fs::write(&helper, "#!/bin/sh\n: > \"$2/started\"\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = |s: &ServedSys| s.run().join("started");
+        let seen = |p: &Path, for_ms: u64| {
+            let end = Instant::now() + std::time::Duration::from_millis(for_ms);
+            while Instant::now() < end {
+                if p.exists() {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            p.exists()
+        };
+
+        // No run folder: the gate reads on, then `off` makes the folder and the marker.
+        let state = d.0.join("state");
+        let s = ServedSys::new(&state, helper.clone(), true);
+        assert!(s.on(), "the gate before the marker");
+        std::fs::DirBuilder::new().mode(0o700).create(&state).unwrap();
+        std::fs::write(state.join(chipserve::OFF_MARKER), b"").unwrap();
+        assert!(matches!(s.connect(&[], &[]), Err(None)));
+        assert!(matches!(take_lock(&s.run()), Lock::Taken(_)), "the lock was kept");
+
+        // A refused socket: the same, and the socket stays for `off` to remove.
+        let state2 = d.0.join("state2");
+        let s2 = ServedSys::new(&state2, helper.clone(), true);
+        assert!(s2.on(), "the gate before the marker");
+        let run2 = s2.run();
+        std::fs::DirBuilder::new().mode(0o700).recursive(true).create(&run2).unwrap();
+        let sock2 = run2.join(chipserve::socket_name());
+        drop(std::os::unix::net::UnixListener::bind(&sock2).unwrap());
+        std::fs::write(state2.join(chipserve::OFF_MARKER), b"").unwrap();
+        assert!(matches!(s2.connect(&[], &[]), Err(None)), "refused, with the marker made after the gate");
+        assert!(std::fs::symlink_metadata(&sock2).unwrap().file_type().is_socket(), "the socket was removed");
+        assert!(matches!(take_lock(&run2), Lock::Taken(_)), "the lock was kept");
+
+        // With no marker the same read starts the script: the check sees a start.
+        let state3 = d.0.join("state3");
+        let s3 = ServedSys::new(&state3, helper, true);
+        assert!(matches!(s3.connect(&[], &[]), Err(None)));
+        assert!(seen(&started(&s3), 5000), "a read with no marker started nothing: the check cannot see a start");
+        assert!(!seen(&started(&s), 1000), "the off marker was there, and a helper started (no run folder)");
+        assert!(!started(&s2).exists(), "the off marker was there, and a helper started (a refused socket)");
     }
 }

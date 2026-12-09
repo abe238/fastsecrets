@@ -417,9 +417,20 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   the bash `get --copy` and the bash `run` with a login spec use) never starts a helper: it connects
   only when `run` passes its check and a socket is there, otherwise goes per-read, and never makes the
   state folder or `run`, never opens the lock file, never removes a socket and writes no
-  `last-fallback`. A read with an effective user id of 0 is such a read too, native or not: under
-  `sudo` with the user's HOME, a root-owned `run` would push the user's later reads per-read. A read
-  in an agent shell starts a helper like any other native `get` or `run`.
+  `last-fallback`. On the chip-read path, a read with an effective user id of 0 is such a read too,
+  native or not: its chip read never makes the state folder or `run`, so under `sudo` with the user's
+  HOME it leaves no root-owned `run` that would push the user's later reads per-read. The access log
+  is separate and not covered by this rule: it is written to the state folder, made if missing, by any
+  read that prints a name (section 2). A read in an agent shell starts a helper like any other native
+  `get` or `run`.
+- The race with `off`: a read looks at the gate once, before it connects, so `off` can make the marker
+  after that look. A read about to start a helper therefore looks at the gate again, fresh, right after
+  it took the lock (both start paths: no socket, and a refused socket with the lock free); if the
+  marker is there now, it frees the lock, starts nothing, leaves the socket for `off` and goes
+  per-read. `off` makes the marker before it probes the lock, and the read took the lock before that
+  second look, so either the read sees the marker or `off` finds the lock held and says a helper is
+  still running. This costs one more `lstat`, only on a read that is about to start a helper: an
+  accepted departure from "a read with `run` present gains no system call".
 - What runs: the chip helper (`_fastsecrets-chip`, the same program as the per-read helper, in its
   version folder) started with `serve` by a native chip read that finds none, fully detached (double
   fork, a session of its own, `/dev/null` for its standard files). No login item, no launchd job, so
@@ -461,11 +472,12 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
   at the lock path that is not a regular file this user can read (a link, a folder) is no lock a new
   helper can take: `off` does not wait for it, leaves it and `run`, and says so; `status` says so too.
 - Limits, said plainly: a read process that checked the marker before `off` made it can still, after
-  `off` returns, write `last-fallback` or start a helper (which exits after 10 minutes without a read,
-  or within 10 seconds once its socket is gone). Running `off` again clears what is left. The tests do
-  not claim otherwise.
+  `off` returns, write `last-fallback`, or make `run` and its lock file (a read that takes the lock as
+  `off` finishes; the second look at the gate keeps it from starting a helper). Running `off` again
+  clears what is left. The tests do not claim otherwise.
 - Tests: the gate and the root rule as units (`src/chipserve.rs`, `src/chipserve_macos.rs`, which also
-  shows a read that may not start a helper makes nothing); `tests/cli.rs` (usage, the agent shell, `off`
+  shows a read that may not start a helper makes nothing, and that a read which takes the lock after
+  the marker was made starts nothing); `tests/cli.rs` (usage, the agent shell, `off`
   making the folder and the marker or failing to, `status` with no chip key, a marker that is a link
   or a folder, `on` with a chip key removing a file, a link and an empty folder and refusing a folder
   that is not empty, a state folder that cannot be searched); `tests/frontdoor.rs` (the binary answers
