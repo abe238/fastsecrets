@@ -1,5 +1,79 @@
 # Changelog
 
+## 1.0.0 ([[MEASURE: release date ; release]])
+
+### Breaking
+
+- 1.0.0 is a fresh start: it does not read a 0.x store, and no further 0.x releases are
+  planned. Move a 0.x store by hand with the
+  [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
+  While this machine has no 1.0.0 store and `~/.config/fastsecrets` is a folder, commands
+  print one line that points there.
+- Post-quantum only. Every store file is encrypted with one of age's two post-quantum
+  hybrids: ML-KEM-768 with X25519 for key files (`age1pq1...`), ML-KEM-768 with P-256 for Mac
+  chip keys (`age1tagpq1...`). A store file with a classic key's entry, an unknown entry
+  type, more than one filler entry, a passphrase file, or a header over 65,536 bytes is
+  refused before any key is used on it. A classic key file is refused too.
+- New default paths and names: the store is `~/.fastsecrets/store`, the key
+  `~/.fastsecrets/key.txt`, the state folder `~/.fastsecrets/state`, and the variables are
+  named `FASTSECRETS_*` (`FASTSECRETS_DIR`, `FASTSECRETS_KEY`, `FASTSECRETS_STATE_DIR`,
+  `FASTSECRETS_BACKEND`, `FASTSECRETS_AGENT`, ...). The 0.x names for paths, keys and options
+  have no effect.
+- A store has a `format` file that holds `1`. `fastsecrets init` writes and commits it. A
+  store folder without one, or with anything else in it, is refused with one line.
+- fastsecrets runs no `age` program. The binary reads and writes every store file, and the
+  bash side calls the binary for it. The 0.x option that named an `age` binary for other key
+  types is gone.
+- The helper scripts install into `<prefix>/libexec/fastsecrets/<version>/`. 0.x installed
+  them flat in `libexec/fastsecrets/`. Installing 1.0.0 with the install script or
+  `setup-libexec` leaves those files in place; a Homebrew upgrade removes them.
+- With no store, a usage error in a command that the bash side answers now exits 1 with the
+  one line that says there is no store. It used to exit 2 with the usage text.
+  [[MEASURE: the no-store exit for a usage error ; W6 review]]
+- Chip keys are made by fastsecrets' own helper and need macOS 26 or newer and a Secure
+  Enclave. Elsewhere `key new` makes a key file and says why. macOS 15 is the oldest system
+  tested.
+- `recovery init` makes a post-quantum key, writes it to `~/fastsecrets-pq-recovery-key.age`
+  unless given `--out FILE`, and makes the passphrase for you (`--own-passphrase` to type your
+  own). It checks that this machine can push to the store's remote before it changes
+  anything.
+
+### Added
+
+- `fastsecrets rekey`: re-encrypts every scope this machine reads to its current recipients
+  list, one commit per store file. For the person only: refused in an agent's shell.
+  [[MEASURE: rekey ; W7 brief]]
+- Fast chip reads, `fastsecrets chip-helper on|off|status`: with a chip key, a helper that
+  stays running for the user and exits after 10 minutes without a read. On by default;
+  `chip-helper off` writes the marker `chip-helper.off`.
+  [[MEASURE: the helper on by default and the off marker ; chipA brief]]
+- The processor's data-independent-timing mode is switched on around secret-key work, where
+  the processor has it: Apple silicon, and arm64 Linux where the kernel reports it.
+- `sync status` and `verify` name a 0.x hourly job until `fastsecrets sync install` replaces
+  it. [[MEASURE: the 0.x job line ; W6 brief section 4]]
+- `verify` fails a store that has a chip key and no recovery key.
+  [[MEASURE: verify's chip-key check ; W7 brief]]
+
+### Changed
+
+- With no store, `verify` and `log verify` print the one line that says there is no store,
+  on standard error.
+  [[MEASURE: the no-store line from verify and log verify ; W6 review]]
+
+### Known limits
+
+- No outside party has audited the Rust post-quantum code. It passes the NIST and Wycheproof
+  vectors for ML-KEM-768, a cross-check against AWS-LC, and round trips with stock age. The
+  README's security model says where it runs, and what the timing test (T22) did and did not
+  cover.
+- `recovery init`'s push check was tried only with remotes on the same disk. It can end with
+  exit 1 after all its work is pushed (a second run finishes), and a `recovery.pub` that a
+  `.gitignore` rule matches stops every run until the rule is removed.
+- Values that sat in a 0.x store stay in that store's git history under classic keys.
+- Scope names: the plan's rule (lowercase letters, digits, `_` and `-`) is not enforced yet,
+  and a Mac's disk usually ignores case, so there `Prod` and `prod` name the same files.
+  [[MEASURE: the lowercase rule and the device-name refusal, plan 5.7 item 3 and B8, not in the code at 9f10d06 ; W7 phase 2]]
+
 ## 0.6.0
 
 ### Added
