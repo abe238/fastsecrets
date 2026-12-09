@@ -167,19 +167,32 @@ checked only when it is done for the release at hand.
 - [ ] **One plain tag at a time.** Push a plain tag, wait for its `release` job to finish,
       then push the next. Two plain tags pushed at once can each find no higher release
       (below) and each be made the latest, and the one made last wins, whichever version
-      it is.
+      it is. The `release` job is in a concurrency group (`release-latest`), so two of them
+      run one after the other, but GitHub's documentation says a group keeps one waiting
+      job and a newer one cancels it: a third tag pushed meanwhile cancels the second
+      tag's waiting `release` job (not run).
+- [ ] **A release made by hand in the web UI** becomes the latest release by default:
+      for a release on an older line, untick "Set as the latest release".
 - [ ] **A plain tag on an older line** (a 0.5.x tag after 0.6.0 is out). The release job
       lists every full release (drafts and pre-releases left out) and passes `--latest` to
       `gh release create` only when none has a higher version than the tag, `--latest=false`
       otherwise, so `releases/latest`, which `install.sh` and `fastsecrets update` read,
       stays on the newer release. A list that fails stops the release job before the
-      release is made. The `tap` job then writes nothing to the tap: with the tap token it
-      ends with a warning and exit 0, and with none its warning says not to push this
-      formula to the tap. The `crates-io` job publishes the version as before. Why: without
+      release is made. After the release is made, the job reads `releases/latest` back:
+      after `--latest=false` it must not name the tag, after `--latest` it must (read up
+      to 3 times, 5 seconds apart). Otherwise, or when the read fails, the release job
+      fails and the `tap` and `crates-io` jobs do not run (recovery below). The `tap` job
+      then writes nothing to the tap: with the tap token it ends with a warning and exit
+      0, and with none its warning says not to push this formula to the tap. Both only
+      when the latest release has a higher version: when the tag is not the latest and
+      the latest is not a higher version (or the two cannot be compared), the newest
+      release lacks its latest mark, and the `tap` job fails, with or without the tap
+      token. The `crates-io` job publishes the version as before. Why: without
       `--latest`, such a release became the latest release (the scratch repository showed
       it on 2026-12-08 UTC: 0.5.0, made after 0.6.0, took "latest"), and the `tap` job's
-      check would then have passed, so the tap would have gone back too. The fix has run
-      only with stand-ins for `gh` so far (not run yet in a repository).
+      check would then have passed, so the tap would have gone back too. The fix, the
+      read-back and the `tap` job's version compare have run only with stand-ins for `gh`
+      so far (not run yet in a repository).
 - [ ] For a plain tag, two jobs run before the GitHub release is created. First `dry-run`:
       the crate must pass `cargo publish --dry-run --locked`, which packs and builds it,
       uploads nothing and asks for no token (not run yet: a dry run that passes, in the
@@ -224,8 +237,19 @@ checked only when it is done for the release at hand.
       (read from the workflow and GitHub's documentation, not run). Re-run only a failed
       `tap` or `crates-io` job, on its own; neither waits for the other. The `tap` job
       pushes the `fastsecrets.rb` attached to the release, and writes nothing, with a
-      warning and exit 0, when its tag is no longer the latest release. A re-run of the `tap` job on its own
+      warning and exit 0, when a release with a higher version is the latest; when its
+      tag is not the latest and no higher version is, it fails: fix the latest mark first.
+      A re-run of the `tap` job on its own
       (not run yet); a re-run of the `crates-io` job on its own (not run yet).
+- [ ] **The release job failed after the release was made** (its read-back of
+      `releases/latest` found the wrong release, or could not read it; not run yet). The
+      `tap` and `crates-io` jobs did not run, and a re-run reaches `gh release create`
+      again, which fails. Recover by hand: `gh release edit vX.Y.Z --latest` on the
+      highest full release, whichever release the job made, then check
+      `gh api repos/abe238/fastsecrets/releases/latest --jq .tag_name`. Push the tag's
+      `fastsecrets.rb` to the tap only when the tag is that highest release. Publish the
+      version to crates.io by hand (`cargo publish --locked` from the tag), the one case
+      of a hand publish.
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
       as a GitHub pre-release and skips the `dry-run` and `preflight` jobs, the Homebrew
@@ -252,7 +276,8 @@ checked only when it is done for the release at hand.
 - [ ] crates.io: the release workflow's `crates-io` job publishes through trusted
       publishing (no token) and skips a version that is already there (`dry-run` skips its
       dry run, and `preflight` its token check, for such a version too). Check that the
-      version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`.
+      version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`
+      (except after a release job that failed after the release was made, above).
 
 ## Known, not fixed in 1.0.0
 

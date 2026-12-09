@@ -287,6 +287,14 @@ jobs:
     needs: [build, dry-run, preflight]
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.result == 'success' || (needs.preflight.result == 'skipped' && contains(github.ref_name, '-'))) }}
     runs-on: ubuntu-24.04
+    # One release job at a time in this repository, so a second plain tag's job reads the
+    # release list only after the first one's release exists. A running job is never
+    # cancelled (cancel-in-progress: false), but GitHub's documentation says a group keeps one
+    # pending job, and a newer one cancels it: a third tag pushed meanwhile cancels the second
+    # tag's waiting job. Push one plain tag at a time (RELEASE-CHECKLIST.md).
+    concurrency:
+      group: release-latest
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -335,12 +343,19 @@ jobs:
       # error gh prints the error body to standard output, so only its exit status is read.
       # Two plain tags pushed at once can each find no higher release: push one at a time
       # (RELEASE-CHECKLIST.md). A candidate is never the latest.
+      # After the release is made, the step reads releases/latest back: it must name this tag
+      # after --latest (read up to 3 times, 5 seconds apart, a guard in case the read lags the
+      # create) and must not after --latest=false. Otherwise the job fails,
+      # so the tap and crates-io jobs do not run: the release exists, and its latest mark is
+      # fixed by hand (RELEASE-CHECKLIST.md). A candidate is not read back: releases/latest
+      # never names a pre-release.
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ contains(github.ref_name, '-') }}
         run: |
           if [ "$CANDIDATE" = true ]; then
+            mark=candidate
             set -- --prerelease --latest=false
           else
             list="$RUNNER_TEMP/full-releases.txt"
@@ -367,24 +382,45 @@ jobs:
             [ "$rc" -eq 0 ] || { echo "::error::$GITHUB_REF_NAME is not a vX.Y.Z tag, or the release list could not be read (awk exit $rc): no release is made"; exit 1; }
             if [ -z "$higher" ]; then
               echo "no full release has a higher version: $GITHUB_REF_NAME becomes the latest release"
+              mark=latest
               set -- --latest
             else
               echo "full releases with a higher version: $(printf '%s' "$higher" | tr '\n' ' '); $GITHUB_REF_NAME is released, not as the latest"
+              mark=not-latest
               set -- --latest=false
             fi
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag "$@" --title "$GITHUB_REF_NAME" --generate-notes \
             dist/fastsecrets-*.tar.gz dist/SHA256SUMS dist/fastsecrets.rb install.sh
+          [ "$mark" != candidate ] || exit 0
+          tries=0
+          while :; do
+            rc=0
+            latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || rc=$?
+            [ "$rc" -eq 0 ] || { echo "::error::$GITHUB_REF_NAME is released, but the latest release cannot be read back (gh exit $rc): check which release is the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
+            if [ "$mark" = not-latest ]; then
+              [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "::error::$GITHUB_REF_NAME was released with --latest=false, but GitHub made it the latest release: mark the highest full release as the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
+              echo "the latest release is still '$latest'"
+              break
+            fi
+            [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is the latest release"; break; }
+            tries=$((tries + 1))
+            [ "$tries" -lt 3 ] || { echo "::error::$GITHUB_REF_NAME was released with --latest, but the latest release is '$latest': mark $GITHUB_REF_NAME as the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
+            sleep 5
+          done
 
   # Plain tags only, after the release job succeeded; crates-io does not wait for it. A job
   # of its own, so a failed tap update fails only this job: crates-io still runs, and
   # "Re-run failed jobs" runs this job again without `gh release create`, which fails on a
   # release that exists. It pushes the fastsecrets.rb attached to the release, so a re-run
-  # pushes what was released, and only while this tag is the latest release: for a plain tag
-  # on an older line (released with --latest=false), or a re-run of an old run's tap job
-  # after a newer release, it writes nothing and ends with a warning and exit 0, so the
-  # older formula never replaces the newer one. With no tap token it reads the latest release
-  # too, and its warning says whether the owner may push fastsecrets.rb by hand. The tap
+  # pushes what was released, and only while this tag is the latest release: when the latest
+  # release has a higher version (a plain tag on an older line, released with
+  # --latest=false, or a re-run of an old run's tap job after a newer release), it writes
+  # nothing and ends with a warning and exit 0, so the older formula never replaces the
+  # newer one. When the latest release is not a higher version, or the two cannot be
+  # compared, this newest tag lacks the latest mark: the job fails. With no tap token it
+  # reads the latest release too, by the same rule, and its warning says whether the owner
+  # may push fastsecrets.rb by hand. The tap
   # token is only in the env of the step that writes the tap; the job level holds only
   # whether it is set, as "true" or "false". These steps are run by
   # tests/bash/test-release-tap.sh, with stand-ins for gh and base64.
@@ -404,33 +440,70 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # lower A B: 0 when tag A is a lower version than tag B, 1 when it is not, 2 when
+          # either is not vX.Y.Z or vX.Y.Z-suffix (numbers compare as numbers; vX.Y.Z-suffix
+          # is lower than vX.Y.Z). The same in the check step below.
+          lower() {
+            awk -v a="$1" -v b="$2" '
+              function parse(s, n,   core) {
+                if (s !~ /^v[0-9]+\.[0-9]+\.[0-9]+(-.+)?$/) exit 2
+                core = substr(s, 2); sub(/-.*/, "", core); split(core, n, ".")
+                return index(s, "-") ? 2 : 1
+              }
+              BEGIN {
+                ka = parse(a, x); kb = parse(b, y)
+                for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+                if (ka == 2 && kb == 1) exit 0
+                exit 1
+              }'
+          }
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || { echo "::error::HOMEBREW_TAP_TOKEN is not set, and the latest release of $GITHUB_REPOSITORY cannot be read: do not push this release's fastsecrets.rb to the tap until releases/latest names $GITHUB_REF_NAME"; exit 1; }
           if [ "$latest" = "$GITHUB_REF_NAME" ]; then
             echo "::warning::HOMEBREW_TAP_TOKEN is not set; the tap is skipped and the owner pushes fastsecrets.rb by hand"
-          else
-            echo "::warning::HOMEBREW_TAP_TOKEN is not set, and $GITHUB_REF_NAME is not the latest release (that is '$latest'): do not push this release's fastsecrets.rb to the tap, it would replace the newer formula"
+            exit 0
           fi
+          rc=0; lower "$GITHUB_REF_NAME" "$latest" || rc=$?
+          [ "$rc" -eq 0 ] || { echo "::error::HOMEBREW_TAP_TOKEN is not set, and $GITHUB_REF_NAME is not the latest release, but the latest ('$latest') is not a higher version (compare exit $rc): the newest release lacks the latest mark. Do not push fastsecrets.rb until releases/latest names the highest full release"; exit 1; }
+          echo "::warning::HOMEBREW_TAP_TOKEN is not set, and $GITHUB_REF_NAME is not the latest release (that is '$latest'): do not push this release's fastsecrets.rb to the tap, it would replace the newer formula"
       - name: The formula attached to the release
         if: env.HAVE_TAP_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern fastsecrets.rb --dir "$RUNNER_TEMP/formula"
-      # With the job's own token, never the tap token. A step that passes does not stop the
-      # job, so this one only records the latest release's tag in $RUNNER_TEMP/latest-release
-      # (emptied at the start of every job), and the step that writes the tap goes on only
-      # when that file names this tag.
+      # With the job's own token, never the tap token. It fails the job when this tag is not
+      # the latest release and the latest is not a higher version. A step that passes does not
+      # stop the job, so otherwise it only records the latest release's tag in
+      # $RUNNER_TEMP/latest-release (emptied at the start of every job), and the step that
+      # writes the tap goes on only when that file names this tag.
       - name: This tag is still the latest release
         if: env.HAVE_TAP_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # lower A B: as in the "No tap token" step.
+          lower() {
+            awk -v a="$1" -v b="$2" '
+              function parse(s, n,   core) {
+                if (s !~ /^v[0-9]+\.[0-9]+\.[0-9]+(-.+)?$/) exit 2
+                core = substr(s, 2); sub(/-.*/, "", core); split(core, n, ".")
+                return index(s, "-") ? 2 : 1
+              }
+              BEGIN {
+                ka = parse(a, x); kb = parse(b, y)
+                for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+                if (ka == 2 && kb == 1) exit 0
+                exit 1
+              }'
+          }
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || { echo "::error::cannot read the latest release of $GITHUB_REPOSITORY: the tap is not written"; exit 1; }
-          printf '%s\n' "$latest" > "$RUNNER_TEMP/latest-release"
           if [ "$latest" = "$GITHUB_REF_NAME" ]; then
             echo "$GITHUB_REF_NAME is the latest release"
           else
+            rc=0; lower "$GITHUB_REF_NAME" "$latest" || rc=$?
+            [ "$rc" -eq 0 ] || { echo "::error::$GITHUB_REF_NAME is not the latest release, but the latest ('$latest') is not a higher version (compare exit $rc): the newest release lacks the latest mark; the tap is not written"; exit 1; }
             echo "the latest release is '$latest', not $GITHUB_REF_NAME: the next step writes nothing to the tap"
           fi
+          printf '%s\n' "$latest" > "$RUNNER_TEMP/latest-release"
       # The sha is empty whenever its read fails: on an error gh prints the error body to
       # standard output and skips --jq (cli/cli pkg/cmd/api/api.go, processResponse), so a
       # missing file must not pass that body on as the sha.
@@ -439,7 +512,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          # Only for the latest release, as the step above read it: never write without that read.
+          # Only for the latest release, as the step above read it: never write without that
+          # read. The file names another tag only when that one has a higher version.
           [ -s "$RUNNER_TEMP/latest-release" ] || { echo "::error::the latest release was not read before this step: the tap is not written"; exit 1; }
           latest="$(cat "$RUNNER_TEMP/latest-release")"
           if [ "$latest" != "$GITHUB_REF_NAME" ]; then
