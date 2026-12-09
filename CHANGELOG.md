@@ -69,8 +69,10 @@
 ### Changed
 
 - The Mac binary loads Security.framework and CoreFoundation the first time a chip key is
-  used; 0.6.0 linked them at launch. Measured on an Apple silicon Mac, a chip read with the
-  helper that stays running is 0.83 ms faster at p50 and a key-file read 1.05 ms faster.
+  used; 0.6.0 linked them at launch. Measured on an Apple M5 Pro against the same code built
+  the old way, back to back at p50, a chip read with the helper that stays running is
+  0.67 ms faster and a key-file read 1.02 ms faster (after 2 s of rest the chip read was
+  0.69 ms slower in that run; `docs/pqc/evidence/t16-rc/`).
   `cargo install` builds the same; `--features prelink-frameworks` gives the old linking.
 - With no store, `verify` and `log verify` print the line that says there is no store on
   standard error (and, when a 0.x store is at `~/.config/fastsecrets`, the line that points

@@ -866,12 +866,12 @@ const OFF_TEXT: [&str; 2] = [
     "With it on, a small helper program stays running for your user so chip reads are faster, and exits after 10 minutes without a read.",
     "Turn it on: fastsecrets chip-helper on",
 ];
-/// Plan 5.9's "on" text, its "Why" lines as they read until T16 has measured the product.
+/// Plan 5.9's "on" text, its "Why" lines with T16's numbers (chiphelper::MEASURED).
 #[cfg(target_os = "macos")]
 const ON_TEXT: &str = "Fast chip reads are on.
 A small helper program now stays running for your user while you use fastsecrets.
-Why: a chip read is expected to be faster this way. The numbers are measured
-before release.
+Why: a chip read takes about 12 ms this way and about 16 ms without it
+(measured on an Apple M5 Pro, back to back, method: docs/pqc/evidence/t16-rc).
 What it costs: one background process for your user. It starts with your next chip
 read, answers only your own user on a local socket, and exits after 10 minutes
 without a read. While it runs it keeps this Mac's chip key loaded. The key still

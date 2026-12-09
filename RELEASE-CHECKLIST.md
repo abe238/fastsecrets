@@ -91,8 +91,9 @@ checked only when it is done for the release at hand.
       too few successful reads or is not served gives no verdict, and so does a run whose
       results.txt says "run: NOT VALID": run again (2 more Secure Enclave keys, so the
       owner's say-so again). Keep `results.txt` and `raw.csv`. Real mode ran on 2026-12-08,
-      and the gate failed there. The rerun after W6, which the version bump waits for, has
-      not run yet.
+      and the gate failed there. For 1.0.0-rc.1 it ran on 2026-12-09 on the candidate's code,
+      both builds made with the release workflow's compiler: row 8 is 3.56 ms over 0.6.0,
+      which meets the gate (`docs/pqc/evidence/t16-rc/`).
 
 ## Every release
 

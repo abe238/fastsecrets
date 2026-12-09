@@ -145,19 +145,22 @@ and enroll each machine (below).
 
 ## Speed
 
-Every number in this table will come from one evidence file, measured on the build that
-ships, with the Mac and the build named. Until then no number is shown.
-[[MEASURE: the T16 rerun on the shipping build, after W6 and the helper default ; docs/pqc/evidence/ T16 rerun]]
+Every number in this table comes from one run on the build that ships. The 0.6.0 column
+reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads
+post-quantum keys.
 
 | Read, one name, p50 | 0.6.0 | 1.0.0 | 1.0.0 minus 0.6.0 |
 |---|---|---|---|
-| Chip key, helper running (the default), back to back | [[MEASURE: 0.6.0 chip read ; T16 rerun]] | [[MEASURE: served chip read ; T16 rerun]] | [[MEASURE: gap ; T16 rerun]] |
-| Chip key, helper running, after 2 s of rest | [[MEASURE: 0.6.0 chip read after rest ; T16 rerun]] | [[MEASURE: served chip read after rest ; T16 rerun]] | [[MEASURE: gap after rest ; T16 rerun]] |
-| Chip key, `chip-helper off`, back to back | [[MEASURE: 0.6.0 chip read ; T16 rerun]] | [[MEASURE: per-read chip read ; T16 rerun]] | [[MEASURE: gap ; T16 rerun]] |
-| Key file, back to back | [[MEASURE: 0.6.0 key-file read ; T16 rerun]] | [[MEASURE: key-file read ; T16 rerun]] | [[MEASURE: gap ; T16 rerun]] |
+| Chip key, helper running (the default), back to back | 8.36 ms | 11.92 ms | +3.56 ms |
+| Chip key, helper running, after 2 s of rest | 16.17 ms | 19.80 ms | +3.63 ms |
+| Chip key, `chip-helper off`, back to back | 8.36 ms | 16.45 ms | +8.09 ms |
+| Key file, back to back | 2.68 ms | 1.84 ms | -0.84 ms |
 
-Measured on [[MEASURE: the Mac, its macOS and the build ; T16 rerun]]. Method and raw
-numbers: [docs/pqc/evidence/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/).
+Measured on an Apple M5 Pro with macOS 27.2.1 on 2026-12-09: 1.0.0 is the on-demand build of
+commit `08e1fdd`, built as the release workflow builds it (rustc 1.100.1); 0.6.0 is its
+released Apple silicon binary. Each number is the median of 306 reads back to back, or of 156
+reads each after 2 s of rest, a new process per read. Method and raw numbers:
+[docs/pqc/evidence/t16-rc/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/).
 The table is for a Mac. Linux reads and a read after a long idle are not in it.
 
 ## Why not the macOS Keychain?

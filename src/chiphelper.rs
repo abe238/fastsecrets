@@ -64,8 +64,6 @@ const OFF: &str = "fastsecrets chip-helper off";
 
 /// T16's measurement of the product, for the "Why" lines of the "on" text: all of it or
 /// none of it, so the text can never be half filled.
-// Never built until T16 has run: the release that runs it fills `MEASURED`.
-#[allow(dead_code)]
 struct Measured {
     /// A chip read with the helper running, in milliseconds (N in plan 5.9).
     served_ms: u32,
@@ -80,7 +78,12 @@ struct Measured {
 /// None until T16 has measured the product (plan 5.9: never the spike's numbers). The
 /// version bump to 1.x and these numbers land in the same change: the assert below fails a
 /// 1.x build without them.
-const MEASURED: Option<Measured> = None;
+const MEASURED: Option<Measured> = Some(Measured {
+    served_ms: 12,
+    per_read_ms: 16,
+    mac: "an Apple M5 Pro",
+    method: "docs/pqc/evidence/t16-rc",
+});
 
 /// The release rule for the "on" text: a 0.x build may say the numbers are measured before
 /// release; any other version must state them. Anything that is not plainly 0.x counts as a
