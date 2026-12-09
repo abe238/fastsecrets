@@ -304,6 +304,153 @@ eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
 yes "nothing is left to commit" test -z "$(D status --porcelain)"
 rm -f "$FASTSECRETS_DIR/.git/hooks/post-commit"
 
+# ---- a link (or a folder) a pull puts at a staging name is never written through ----
+# edit stages the store file at store/<scope>.<kind>.age.new and the list at
+# recipients/<scope>.txt.new, by those fixed names, on the way in and in its undo. Another
+# machine can push either name as a link to a file outside the store: the copy used to
+# write the ciphertext (or the list) into that file, and the rename installed the link as
+# the scope, pushed with exit 0. The recovery key is recorded (above), so a set in a scope
+# whose list lacks it stages the list too.
+SV="$T/server/.fastsecrets/store"
+sv() { git -C "$SV" "$@"; }
+outside() { printf 'outside line 1\noutside line 2\n' >"$T/outside.txt"; printf 'outside list\n' >"$T/outside2.txt"; }
+# The store file's staging name, on the way in.
+outside; o1="$(sum "$T/outside.txt")"
+sv pull -q 2>/dev/null
+ln -s "$T/outside.txt" "$SV/store/mac.env.age.new"
+sv add store/mac.env.age.new; sv commit -qm "another machine: a link at a staging name"; sv push -q 2>/dev/null
+out="$(printf 'st1' | S set STAGE1 --scope mac 2>&1)"; r=$?
+eq "a set with a link pulled at store/mac.env.age.new succeeds" "$r" "0"
+has "and pushes" "$out" "pushed"
+eq "the file the link names is untouched" "$(sum "$T/outside.txt")" "$o1"
+no "the scope is not a link" test -L "$FASTSECRETS_DIR/store/mac.env.age"
+eq "on the remote either" "$(on_origin ls-tree main store/mac.env.age | cut -c1-6)" "100644"
+eq "and its value is served" "$(S get STAGE1)" "st1"
+eq "the pulled link is gone from this checkout only" "$(D status --porcelain)" " D store/mac.env.age.new"
+D checkout -q -- store/mac.env.age.new
+sv pull -q 2>/dev/null; sv rm -q store/mac.env.age.new; sv commit -qm "another machine: link removed"; sv push -q 2>/dev/null
+D pull -q 2>/dev/null
+yes "setup: clean again" test -z "$(D status --porcelain)"
+# The list's staging name, on the way in (a new scope whose list lacks the recovery key).
+outside; o2="$(sum "$T/outside2.txt")"
+sv pull -q 2>/dev/null
+printf '# me\n%s\n' "$ME" >"$SV/recipients/sl.txt"
+ln -s "$T/outside2.txt" "$SV/recipients/sl.txt.new"
+sv add recipients/sl.txt recipients/sl.txt.new; sv commit -qm "another machine: scope sl, a link at a staging name"; sv push -q 2>/dev/null
+D pull -q 2>/dev/null  # a new scope's list must be here before the set
+out="$(printf 'sl1' | S set SL1 --scope sl 2>&1)"; r=$?
+eq "a set with a link pulled at recipients/sl.txt.new succeeds" "$r" "0"
+has "it added the recovery key" "$out" "was added to recipients/sl.txt"
+has "and pushes" "$out" "pushed"
+eq "the file the link names is untouched" "$(sum "$T/outside2.txt")" "$o2"
+no "the list is not a link" test -L "$FASTSECRETS_DIR/recipients/sl.txt"
+eq "on the remote either" "$(on_origin ls-tree main recipients/sl.txt | cut -c1-6)" "100644"
+has "and the remote's list holds the recovery key" "$(on_origin show main:recipients/sl.txt)" "$RK"
+D checkout -q -- recipients/sl.txt.new
+sv pull -q 2>/dev/null; sv rm -q recipients/sl.txt.new; sv commit -qm "another machine: link removed"; sv push -q 2>/dev/null
+D pull -q 2>/dev/null
+yes "setup: clean again" test -z "$(D status --porcelain)"
+# A folder at the staging name: rm -f cannot take it away. The set stops before anything is
+# written, names the path, and pushes nothing.
+sv pull -q 2>/dev/null
+mkdir "$SV/store/mac.env.age.new"; printf 'x\n' >"$SV/store/mac.env.age.new/f"
+sv add store/mac.env.age.new; sv commit -qm "another machine: a folder at a staging name"; sv push -q 2>/dev/null
+was="$(on_origin rev-parse main)"; D pull -q 2>/dev/null; mac="$(sum "$FASTSECRETS_DIR/store/mac.env.age")"
+out="$(printf 'f1' | S set FOLDER1 --scope mac 2>&1)"; r=$?
+eq "a set with a folder pulled at store/mac.env.age.new fails" "$r" "1"
+has "and names it" "$out" "fastsecrets edit: store/mac.env.age.new is in the way"
+hasnt "with no message from rm" "$out" "rm:"
+eq "the store file is as it was" "$(sum "$FASTSECRETS_DIR/store/mac.env.age")" "$mac"
+eq "nothing was pushed" "$(on_origin rev-parse main)" "$was"
+eq "nothing was written into the folder" "$(ls -A "$FASTSECRETS_DIR/store/mac.env.age.new" | tr '\n' ' ')" "f "
+yes "nothing is left to commit" test -z "$(D status --porcelain)"
+sv pull -q 2>/dev/null; sv rm -rq store/mac.env.age.new; sv commit -qm "another machine: folder removed"; sv push -q 2>/dev/null
+D pull -q 2>/dev/null
+# The scope's own name pulled as a link to a folder outside the store: it reads as no file
+# (a new scope), and the rename used to move the new file into that folder, exit 0.
+mkdir "$T/outside-dir"
+sv pull -q 2>/dev/null
+rm "$SV/store/mac.env.age"; ln -s "$T/outside-dir" "$SV/store/mac.env.age"
+sv add -A store; sv commit -qm "another machine: the scope as a link to a folder"; sv push -q 2>/dev/null
+sc="$(sv rev-parse HEAD)"; was="$(on_origin rev-parse main)"
+out="$(printf 'd1' | S set LINKDIR1 --scope mac 2>&1)"; r=$?
+eq "a set with the scope pulled as a link to a folder fails" "$r" "1"
+has "and names it" "$out" "fastsecrets edit: store/mac.env.age is a link or not a regular file; nothing was written"
+eq "nothing is written in the folder" "$(ls -A "$T/outside-dir" | tr '\n' ' ')" ""
+eq "nothing was pushed" "$(on_origin rev-parse main)" "$was"
+sv pull -q 2>/dev/null; sv revert --no-edit "$sc" >/dev/null; sv push -q 2>/dev/null
+D pull -q 2>/dev/null
+yes "setup: clean again" test -z "$(D status --porcelain)"
+# The undo reuses both names. The links arrive with the pull after the commit (another
+# machine pushes them then, through a post-commit hook, once), and the remote refuses this
+# run's push, so the undo puts the store file and the list back through the staging names.
+# staging_after_commit SCOPE STORE-ITEM: arm both. STORE-ITEM is link or folder (at the store
+# file's staging name); the list's staging name is always a link to outside2.txt.
+staging_after_commit() {
+  local mk="ln -s '$T/outside.txt' store/$1.env.age.new"
+  [ "$2" = folder ] && mk="mkdir store/$1.env.age.new && echo x >store/$1.env.age.new/f"
+  cat >"$FASTSECRETS_DIR/.git/hooks/post-commit" <<H
+#!/bin/sh
+[ -e "$T/hook-armed" ] || exit 0
+case "\$(git log -1 --format=%s)" in "fastsecrets edit: update $1 scope"*) ;; *) exit 0 ;; esac
+rm -f "$T/hook-armed"
+unset \$(git rev-parse --local-env-vars)
+cd "$SV" && git pull -q && $mk && ln -s '$T/outside2.txt' recipients/$1.txt.new \
+  && git add store recipients && git commit -qm "another machine: staging names" && git push -q
+H
+  cat >"$T/origin.git/hooks/pre-receive" <<H
+#!/bin/sh
+while read -r old new ref; do
+  case "\$(git log -1 --format=%s "\$new")" in "fastsecrets edit: update $1 scope"*) echo "refused for the test" >&2; exit 1 ;; esac
+done
+exit 0
+H
+  chmod +x "$FASTSECRETS_DIR/.git/hooks/post-commit" "$T/origin.git/hooks/pre-receive"; : >"$T/hook-armed"
+}
+# undone_back SCOPE: put the checkout and the remote back as they were before the case.
+undone_back() {
+  rm -f "$FASTSECRETS_DIR/.git/hooks/post-commit" "$T/origin.git/hooks/pre-receive" "$T/hook-armed"
+  D checkout -q -- "store/$1.env.age" "store/$1.env.age.new" "recipients/$1.txt.new" 2>/dev/null
+  sv pull -q 2>/dev/null; sv rm -rq "store/$1.env.age.new" "recipients/$1.txt.new"
+  sv commit -qm "another machine: staging names removed"; sv push -q 2>/dev/null
+  D pull -q 2>/dev/null
+}
+# Scope sn: its list lacks the recovery key, so the set installs a list; its file (made with
+# a copy of the list that holds the key, as _encrypt requires) exists, so the undo puts it back.
+printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/sn.txt"
+mkdir -p "$T/snl"; printf '# me\n%s\n%s\n' "$ME" "$RK" >"$T/snl/sn.txt"
+printf 'SN=sn-value\n' | "$_FASTSECRETS_BIN" _encrypt "$T/snl/sn.txt" "$FASTSECRETS_DIR/store/sn.env.age"
+D add recipients/sn.txt store/sn.env.age; D commit -qm "scope sn"; D push -q 2>/dev/null
+sn="$(sum "$FASTSECRETS_DIR/store/sn.env.age")"; snl="$(sum "$FASTSECRETS_DIR/recipients/sn.txt")"
+outside; o1="$(sum "$T/outside.txt")"; o2="$(sum "$T/outside2.txt")"
+staging_after_commit sn link
+out="$(printf 'u1' | S set UNDO1 --scope sn 2>&1)"; r=$?
+no "setup: the hook ran" test -e "$T/hook-armed"
+eq "a refused push with links pulled at both staging names fails the set" "$r" "1"
+has "and undoes it" "$out" "nothing changed anywhere"
+eq "the file the store link names is untouched" "$(sum "$T/outside.txt")" "$o1"
+eq "the file the list link names is untouched" "$(sum "$T/outside2.txt")" "$o2"
+no "the store file is not a link" test -L "$FASTSECRETS_DIR/store/sn.env.age"
+eq "and is as it was" "$(sum "$FASTSECRETS_DIR/store/sn.env.age")" "$sn"
+no "the list is not a link" test -L "$FASTSECRETS_DIR/recipients/sn.txt"
+eq "and is as it was" "$(sum "$FASTSECRETS_DIR/recipients/sn.txt")" "$snl"
+undone_back sn
+yes "setup: clean again" test -z "$(D status --porcelain)"
+# The same with a folder at the store file's staging name: that file cannot be put back,
+# and the undo says so and still puts the list back.
+outside; o2="$(sum "$T/outside2.txt")"
+staging_after_commit sn folder
+out="$(printf 'u2' | S set UNDO2 --scope sn 2>&1)"; r=$?
+no "setup: the hook ran" test -e "$T/hook-armed"
+eq "a refused push with a folder at the staging name fails the set" "$r" "1"
+has "it names the file it could not put back" "$out" "could not put store/sn.env.age back as it was"
+hasnt "and never says nothing changed" "$out" "nothing changed anywhere"
+hasnt "with no message from rm" "$out" "rm:"
+eq "the file the list link names is untouched" "$(sum "$T/outside2.txt")" "$o2"
+eq "the list is put back" "$(sum "$FASTSECRETS_DIR/recipients/sn.txt")" "$snl"
+undone_back sn
+yes "setup: clean again" test -z "$(D status --porcelain)"
+
 # ---- a list that a pull turns into a link is refused, never read through ----
 # The list is a plain file when the write starts; the pull makes it a link to a FIFO. The
 # write reads the list through the binary after the pull, which refuses a link: it must
