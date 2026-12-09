@@ -273,6 +273,65 @@ has "the others move" "$out" "fastsecrets rekey: scope mac: moved"
 eq "its file was not pushed" "$(on_origin rev-parse main:store/three.env.age)" "$was"
 eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
 
+# The list pulled after the commit as a link to a FIFO, with no recovery key recorded (then
+# nothing else reads the list after that pull). The comparison with the list the file was
+# encrypted to used to open the FIFO and wait there for good, with signals ignored and the
+# lock held. A list that is a link, or not a regular file, counts as changed.
+# link_list_after_commit SCOPE TARGET: arm a hook as off_list_after_commit does; the other
+# machine's list for SCOPE becomes a link to TARGET.
+link_list_after_commit() {
+  cat >"$FASTSECRETS_DIR/.git/hooks/post-commit" <<H
+#!/bin/sh
+[ -e "$T/hook-armed" ] || exit 0
+case "\$(git log -1 --format=%s)" in "fastsecrets edit: update $1 scope"*) ;; *) exit 0 ;; esac
+rm -f "$T/hook-armed"
+unset \$(git rev-parse --local-env-vars)
+cd "$T/server/.fastsecrets/store" && git pull -q && rm -f recipients/$1.txt && ln -s "$2" recipients/$1.txt \
+  && git add recipients/$1.txt && git commit -qm "another machine makes the $1 list a link" && git push -q
+H
+  chmod +x "$FASTSECRETS_DIR/.git/hooks/post-commit"; : >"$T/hook-armed"
+}
+# bounded_set OUT SCOPE NAME: printf v | set NAME --scope SCOPE in the background, output to
+# OUT; its exit in $r, and hung=1 when it was still running after 15 s. A hang is ended by
+# opening FIFO for writing (bounded too), then by KILL, so it fails the case, never the suite.
+bounded_set() {
+  local p i
+  printf 'v' | S set "$3" --scope "$2" >"$1" 2>&1 & p=$!
+  i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i+1)); done
+  hung=0
+  if kill -0 "$p" 2>/dev/null; then
+    hung=1
+    perl -e 'alarm 5; open(my $f, ">", $ARGV[0]) and close $f' "$FIFO"
+    i=0; while kill -0 "$p" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+    kill -KILL "$p" 2>/dev/null
+  fi
+  wait "$p"; r=$?
+}
+FIFO="$T/list-fifo"; mkfifo "$FIFO"
+no "setup: no recovery key is recorded" test -e "$FASTSECRETS_DIR/recovery.pub"
+was="$(on_origin rev-parse main:store/mac.env.age)"; mac="$(sum "$FASTSECRETS_DIR/store/mac.env.age")"
+link_list_after_commit mac "$FIFO"
+bounded_set "$T/fl.out" mac FIFOLIST
+no "setup: the hook ran" test -e "$T/hook-armed"
+eq "a list pulled after the commit as a link to a FIFO does not hang the write" "$hung" "0"
+eq "it fails the set" "$r" "1"
+has "and says the list changed" "$(cat "$T/fl.out")" "fastsecrets edit: recipients/mac.txt changed on another machine while this edit ran; run it again"
+has "and that it was undone" "$(cat "$T/fl.out")" "nothing changed anywhere"
+eq "the other machine's commit is the remote's newest" "$(on_origin log -1 --format=%s main)" "another machine makes the mac list a link"
+eq "this run pushed no store file" "$(on_origin rev-parse main:store/mac.env.age)" "$was"
+eq "the store file is as it was" "$(sum "$FASTSECRETS_DIR/store/mac.env.age")" "$mac"
+eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
+no "the lock is free" lock_busy
+rm -f "$FASTSECRETS_DIR/.git/hooks/post-commit"
+# The list a file again, on both sides.
+git -C "$T/server/.fastsecrets/store" pull -q 2>/dev/null
+rm -f "$T/server/.fastsecrets/store/recipients/mac.txt"; printf '# me\n%s\n' "$ME" >"$T/server/.fastsecrets/store/recipients/mac.txt"
+git -C "$T/server/.fastsecrets/store" add recipients/mac.txt; git -C "$T/server/.fastsecrets/store" commit -qm "mac list a file again"
+git -C "$T/server/.fastsecrets/store" push -q 2>/dev/null; D pull -q 2>/dev/null
+yes "setup: the mac list is a file again" test -f "$FASTSECRETS_DIR/recipients/mac.txt"
+no "not a link" test -L "$FASTSECRETS_DIR/recipients/mac.txt"
+yes "setup: clean again" test -z "$(D status --porcelain)"
+
 # The recovery key added by this run: the list this run installed is the one the file is
 # encrypted to, so a write that adds it and meets no change pushes, and one that meets a
 # change does not. A recovery key is recorded, and a scope whose list has the server at
@@ -303,6 +362,30 @@ yes "the recovery key can" opens "$T/recovery.key" "$T/pushed.age"
 eq "local and remote agree" "$(D rev-parse HEAD)" "$(on_origin rev-parse main)"
 yes "nothing is left to commit" test -z "$(D status --porcelain)"
 rm -f "$FASTSECRETS_DIR/.git/hooks/post-commit"
+# The undo puts back the list this run installed only while it still holds what this run
+# put there. A list made a link to a FIFO before the undo (here by a commit-msg hook that
+# then refuses the commit; a pull cannot, as its rebase stops on this run's own change to
+# the list) used to be opened by that comparison, which waited there for good.
+printf '# me\n%s\n' "$ME" >"$FASTSECRETS_DIR/recipients/ul.txt"
+D add recipients/ul.txt; D commit -qm "scope ul"; D push -q 2>/dev/null
+cat >"$FASTSECRETS_DIR/.git/hooks/commit-msg" <<H
+#!/bin/sh
+rm -f recipients/ul.txt && ln -s "$FIFO" recipients/ul.txt
+exit 1
+H
+chmod +x "$FASTSECRETS_DIR/.git/hooks/commit-msg"
+was="$(on_origin rev-parse main)"
+bounded_set "$T/ul.out" ul ULIST
+rm -f "$FASTSECRETS_DIR/.git/hooks/commit-msg"
+eq "a list made a link to a FIFO before the undo does not hang it" "$hung" "0"
+eq "it fails the set" "$r" "1"
+has "the undo leaves that list as it is" "$(cat "$T/ul.out")" "fastsecrets edit: recipients/ul.txt changed after this run added the recovery key to it; it was left as it is"
+eq "nothing was pushed" "$(on_origin rev-parse main)" "$was"
+no "no store file is left" test -e "$FASTSECRETS_DIR/store/ul.env.age"
+yes "the link is still a link" test -L "$FASTSECRETS_DIR/recipients/ul.txt"
+no "the lock is free" lock_busy
+rm -f "$FASTSECRETS_DIR/recipients/ul.txt"; D checkout -q -- recipients/ul.txt
+yes "setup: clean again" test -z "$(D status --porcelain)"
 
 # ---- a link (or a folder) a pull puts at a staging name is never written through ----
 # edit stages the store file at store/<scope>.<kind>.age.new and the list at
@@ -538,5 +621,32 @@ eq "it fails the set" "$r" "1"
 has "and names the list" "$(cat "$T/lk.out")" "cannot read the recipients file"
 eq "nothing was pushed" "$(on_origin rev-parse main)" "$was"
 yes "the link is still a link" test -L "$FASTSECRETS_DIR/recipients/lk.txt"
+
+# ---- git stores the bytes the write checked, or nothing is committed ----
+# A text attribute on .age files (here in a .gitattributes a pull brings) makes git add turn
+# each CR LF pair in the ciphertext into LF. The write used to say "pushed", exit 0, and the
+# file at the remote opened nowhere. A 1 MB value makes a ciphertext that holds such a pair
+# all but certain (the chance of none is about e^-15).
+printf '# me\n%s\n# recovery\n%s\n' "$ME" "$RK" >"$FASTSECRETS_DIR/recipients/ga.txt"
+D add recipients/ga.txt; D commit -qm "scope ga"; D push -q 2>/dev/null
+git -C "$SV" pull -q 2>/dev/null
+printf '*.age text\n' >"$SV/.gitattributes"
+git -C "$SV" add .gitattributes; git -C "$SV" commit -qm "another machine: a text attribute on .age files"; git -C "$SV" push -q 2>/dev/null
+was="$(on_origin rev-parse main)"
+perl -e 'print "x" x 1000000' | S set GA_BIG --scope ga >"$T/ga.out" 2>&1; r=$?
+eq "a set whose file git changes as it stages it fails" "$r" "1"
+has "and names the file" "$(cat "$T/ga.out")" "fastsecrets edit: git changed the bytes of store/ga.env.age as it staged it (a .gitattributes rule?); nothing was committed"
+has "and that it was undone" "$(cat "$T/ga.out")" "nothing changed anywhere"
+hasnt "it never says pushed" "$(cat "$T/ga.out")" "pushed."
+eq "nothing was pushed" "$(on_origin rev-parse main)" "$was"
+eq "this machine is at the remote's commit" "$(D rev-parse HEAD)" "$was"
+no "no store file is left" test -e "$FASTSECRETS_DIR/store/ga.env.age"
+eq "nothing is staged" "$(staged)" ""
+git -C "$SV" pull -q 2>/dev/null; git -C "$SV" rm -q .gitattributes
+git -C "$SV" commit -qm "another machine: no attribute"; git -C "$SV" push -q 2>/dev/null
+out="$(printf 'g' | S set GA_SMALL --scope ga 2>&1)"; r=$?
+eq "with the attribute gone the set pushes" "$r" "0"
+on_origin show main:store/ga.env.age >"$T/ga.age"
+yes "and what it pushed opens" opens "$FASTSECRETS_KEY" "$T/ga.age"
 
 finish
