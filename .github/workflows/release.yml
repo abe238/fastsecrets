@@ -288,13 +288,15 @@ jobs:
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.preflight.result == 'success' || (needs.preflight.result == 'skipped' && contains(github.ref_name, '-'))) }}
     runs-on: ubuntu-24.04
     # One release job at a time in this repository, so a second plain tag's job reads the
-    # release list only after the first one's release exists. A running job is never
-    # cancelled (cancel-in-progress: false), but GitHub's documentation says a group keeps one
-    # pending job, and a newer one cancels it: a third tag pushed meanwhile cancels the second
-    # tag's waiting job. Push one plain tag at a time (RELEASE-CHECKLIST.md).
+    # release list only after the first one's release exists, and the latest mark comes out
+    # right in either order. A running job is never cancelled (cancel-in-progress: false).
+    # By default a group keeps one waiting job and a newer one cancels it; queue: max lets
+    # more of them wait in turn (GitHub's documentation; not run here). The tap jobs are not
+    # in the group: push one plain tag at a time (RELEASE-CHECKLIST.md).
     concurrency:
       group: release-latest
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     steps:
@@ -341,11 +343,12 @@ jobs:
       # vX.Y.Z; a tag that is neither vX.Y.Z nor vX.Y.Z-suffix is ignored. A list that fails
       # fails the job before the release is made: it never falls back to --latest. On an
       # error gh prints the error body to standard output, so only its exit status is read.
-      # Two plain tags pushed at once can each find no higher release: push one at a time
-      # (RELEASE-CHECKLIST.md). A candidate is never the latest.
-      # After the release is made, the step reads releases/latest back: it must name this tag
-      # after --latest (read up to 3 times, 5 seconds apart, a guard in case the read lags the
-      # create) and must not after --latest=false. Otherwise the job fails,
+      # Two plain tags pushed at once: the job's concurrency group runs their release jobs one
+      # after the other, so the second one's list holds the first one's release. A candidate
+      # is never the latest.
+      # After the release is made, the step reads releases/latest back, 3 times at most, 5
+      # seconds apart, a guard in case the read lags the create: after --latest one read must
+      # name this tag; after --latest=false all 3 are read, and none may. Otherwise the job fails,
       # so the tap and crates-io jobs do not run: the release exists, and its latest mark is
       # fixed by hand (RELEASE-CHECKLIST.md). A candidate is not read back: releases/latest
       # never names a pre-release.
@@ -398,14 +401,16 @@ jobs:
             rc=0
             latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || rc=$?
             [ "$rc" -eq 0 ] || { echo "::error::$GITHUB_REF_NAME is released, but the latest release cannot be read back (gh exit $rc): check which release is the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
-            if [ "$mark" = not-latest ]; then
-              [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "::error::$GITHUB_REF_NAME was released with --latest=false, but GitHub made it the latest release: mark the highest full release as the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
-              echo "the latest release is still '$latest'"
-              break
-            fi
-            [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is the latest release"; break; }
             tries=$((tries + 1))
-            [ "$tries" -lt 3 ] || { echo "::error::$GITHUB_REF_NAME was released with --latest, but the latest release is '$latest': mark $GITHUB_REF_NAME as the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
+            if [ "$mark" = not-latest ]; then
+              # Every read, not only the first: a read that lags the create shows the
+              # previous latest release either way.
+              [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "::error::$GITHUB_REF_NAME was released with --latest=false, but GitHub made it the latest release: mark the highest full release as the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
+              [ "$tries" -lt 3 ] || { echo "the latest release is still '$latest'"; break; }
+            else
+              [ "$latest" != "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is the latest release"; break; }
+              [ "$tries" -lt 3 ] || { echo "::error::$GITHUB_REF_NAME was released with --latest, but the latest release is '$latest': mark $GITHUB_REF_NAME as the latest by hand; the tap and crates-io jobs do not run"; exit 1; }
+            fi
             sleep 5
           done
 
