@@ -377,12 +377,16 @@ impl<'k, B: Backend> ChipIdentity<'k, B> {
         // The P-256 step while the helper starts. Its public half is checked before the key
         // exchange, so no secret of a key that is not the key file's is ever made.
         let p256 = self.backend.p256(self.key.p256_blob()).map_err(|f| (f, Step::P256))?;
+        crate::trace::mark("P-256: key loaded");
         let ours = p256.public_x963().map_err(|e| (p256_fault(e), Step::P256))?;
         if ours != self.key.p256_x963() {
             return Err((Fault::Disagree, Step::P256));
         }
+        crate::trace::mark("P-256: public half checked");
         let ss_t = p256_step(&*p256, entries).map_err(|f| (f, Step::P256))?;
+        crate::trace::mark("P-256: exchange done");
         let answer = answer().map_err(|f| (f, Step::Answer))?;
+        crate::trace::mark("ML-KEM: answer in");
         if answer.build != expected_build() {
             return Err((Fault::WrongBuild, Step::Checks));
         }

@@ -190,6 +190,7 @@ impl Running {
                 return Err(Fault::CannotStart);
             }
             RUNNING.store(pid, Ordering::SeqCst);
+            crate::trace::mark("chip helper spawned");
             let mut r = Running { pid, stdin: in_w, stdout: out_r, request, written: 0, started: Instant::now(), reaped: false };
             r.write_some();
             Ok(r)
@@ -261,12 +262,14 @@ impl Running {
                 }
             }
         }
+        crate::trace::mark("chip helper output closed");
         // Output closed: the exit, still under the time limit.
         loop {
             let mut st = 0;
             // SAFETY: our own child.
             let r = unsafe { libc::waitpid(self.pid, &mut st, libc::WNOHANG) };
             if r == self.pid {
+                crate::trace::mark("chip helper exited");
                 self.reaped = true;
                 let _ = RUNNING.compare_exchange(self.pid, 0, Ordering::SeqCst, Ordering::SeqCst);
                 if !(libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0) {
