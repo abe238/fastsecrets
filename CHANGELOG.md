@@ -72,7 +72,7 @@
 - Values that sat in a 0.x store stay in that store's git history under classic keys.
 - Scope names: the plan's rule (lowercase letters, digits, `_` and `-`) is not enforced yet,
   and a Mac's disk usually ignores case, so there `Prod` and `prod` name the same files.
-  [[MEASURE: the lowercase scope-name rule, plan 5.7 item 3 and B8, is not in the code at 9f10d06 ; coordinator]]
+  [[MEASURE: the lowercase rule and the device-name refusal, plan 5.7 item 3 and B8, not in the code at 9f10d06 ; W7 phase 2]]
 
 ## 0.6.0
 

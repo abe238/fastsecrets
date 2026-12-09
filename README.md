@@ -172,7 +172,10 @@ The table is for a Mac. Linux reads and a read after a long idle are not in it.
 
 `securityd` is a resident daemon that holds the keychain unlocked while you are logged in.
 fastsecrets decrypts from the store on every read: with a key file in the binary, with a
-chip key in the Secure Enclave.
+chip key in the Secure Enclave. With a chip key, a process of fastsecrets stays running by
+default too: the chip helper, which holds only the key's handle, never a value (see
+[fast chip reads](#fast-chip-reads-chip-helper)).
+[[MEASURE: the helper runs by default ; chipA brief]]
 
 - **Prompts and hangs.** Login keychain access can raise an "allow access" or password
   dialog. An agent, an SSH session or a sandbox has no screen to answer it, so the call can
@@ -294,10 +297,11 @@ case.
 Tested so far: an Apple M5 Pro makes and reads chip keys, and CI makes them on GitHub's Apple
 silicon macOS 26 machine. GitHub's Intel macOS 26 machine, which has no Secure Enclave, makes
 a key file. An Intel Mac with a T2 chip was not tested. Reads with the screen locked were
-tested on the M5 through a two-minute lock, from a shell, a launchd job and SSH. Not tested
-yet: sleep and wake, a read after a restart before login, and the helper that stays running
-while the screen is locked.
-[[MEASURE: the T24 sleep, restart and locked-helper cases ; plan T24, release candidate gate]]
+tested on the M5 (build 0a451df) through a two-minute lock, from a shell, a launchd job and
+SSH, all served by the helper that stays running
+([evidence](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t24-at-mac/)).
+Not tested yet: sleep and wake, and a read after a restart before login.
+[[MEASURE: the T24 sleep and wake and restart cases ; plan T24, release candidate gate]]
 
 Stores are standard age files. Tested with stock age: key files with age 1.3.2 and 1.4.0;
 chip keys with age 1.4.0 and age-plugin-se 0.3.0.
@@ -413,7 +417,7 @@ file. The boundary is cryptography, not convention or file permissions. `init` m
 make more by writing `recipients/<scope>.txt` and `fastsecrets set NAME --scope <scope>`. A
 name lives in one scope only. Scope names are lowercase letters, digits, `_` and `-`, and
 Windows device names (`con`, `nul` and the like) are refused.
-[[MEASURE: the lowercase scope-name rule, plan 5.7 item 3 and B8, is not in the code at 9f10d06 ; coordinator]]
+[[MEASURE: the lowercase rule and the device-name refusal, plan 5.7 item 3 and B8, not in the code at 9f10d06 ; W7 phase 2]]
 Website logins default to a scope named `mac` when the store
 has one (a scope kept to your desktops), else to `all` while `all` reaches only this machine
 (a recovery key aside). When `all` is shared with other machines, `login set` asks for
