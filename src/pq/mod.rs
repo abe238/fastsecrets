@@ -667,6 +667,14 @@ mod tests {
         }
     }
 
+    /// Plan 5.8 item 2: a type added to `ALLOWED_TYPES` alone is not enough. Its entry size
+    /// goes in `ENTRY_BYTES` too (and, in the code, the `Recipient` enum and
+    /// `parse_recipients`): one size per allowed type.
+    #[test]
+    fn one_entry_size_per_allowed_type() {
+        assert_eq!(ENTRY_BYTES.len(), ALLOWED_TYPES.len());
+    }
+
     /// The filler bound holds for many real filler entries.
     #[test]
     fn filler_bound() {
