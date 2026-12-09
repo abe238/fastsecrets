@@ -635,7 +635,7 @@ git -C "$SV" add .gitattributes; git -C "$SV" commit -qm "another machine: a tex
 was="$(on_origin rev-parse main)"
 perl -e 'print "x" x 1000000' | S set GA_BIG --scope ga >"$T/ga.out" 2>&1; r=$?
 eq "a set whose file git changes as it stages it fails" "$r" "1"
-has "and names the file" "$(cat "$T/ga.out")" "fastsecrets edit: git changed the bytes of store/ga.env.age as it staged it (a .gitattributes rule?); nothing was committed"
+has "and names the file" "$(cat "$T/ga.out")" "fastsecrets edit: git changed the bytes of store/ga.env.age as it staged it (a .gitattributes rule or core.autocrlf?); nothing was committed"
 has "and that it was undone" "$(cat "$T/ga.out")" "nothing changed anywhere"
 hasnt "it never says pushed" "$(cat "$T/ga.out")" "pushed."
 eq "nothing was pushed" "$(on_origin rev-parse main)" "$was"

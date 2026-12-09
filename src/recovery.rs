@@ -828,7 +828,8 @@ pub(crate) fn publish(
         undo(who, git, msg, paths, false, before.as_deref(), restore);
         return Err("git commit failed (see above)".into());
     }
-    // Git stores the bytes that were written, or nothing is committed, as in fastsecrets-edit:
+    // What git staged is the bytes that were written, or nothing is committed, as in
+    // fastsecrets-edit (not caught: a commit hook that stages a path again after this check):
     // a text or filter attribute on these paths (a .gitattributes a pull brings) makes git add
     // change them (CR LF into LF). A path that is not in the checkout has no file to compare.
     let same = |p: &str| match (git.output(&["cat-file", "blob", &format!(":{p}")]), crate::store::read_regular(&git.0.join(p))) {
@@ -837,7 +838,7 @@ pub(crate) fn publish(
     };
     if let Some(p) = paths.iter().find(|p| std::fs::symlink_metadata(git.0.join(p)).is_ok() && !same(p)) {
         undo(who, git, msg, paths, false, before.as_deref(), restore);
-        return Err(format!("git changed the bytes of {p} as it staged it (a .gitattributes rule?); nothing was committed"));
+        return Err(format!("git changed the bytes of {p} as it staged it (a .gitattributes rule or core.autocrlf?); nothing was committed"));
     }
     if !git.loud(&commit) {
         undo(who, git, msg, paths, false, before.as_deref(), restore);

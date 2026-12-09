@@ -402,7 +402,7 @@ fn a_list_git_changes_as_it_stages_it_is_not_committed() {
     let (code, _, err) = rekey(&t);
     assert_eq!(code, 1, "{err}");
     has(&err, "fastsecrets rekey: the change was undone on this machine; nothing changed anywhere\n");
-    has(&err, "fastsecrets rekey: git changed the bytes of recipients/aa.txt as it staged it (a .gitattributes rule?); nothing was committed\n");
+    has(&err, "fastsecrets rekey: git changed the bytes of recipients/aa.txt as it staged it (a .gitattributes rule or core.autocrlf?); nothing was committed\n");
     has(&err, "fastsecrets rekey: scope aa: failed (the recovery key was not added to its list)\n");
     assert_eq!(t.state(), before);
     assert_eq!(std::fs::read(t.list("aa")).unwrap(), crlf.as_bytes());
