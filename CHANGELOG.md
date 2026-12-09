@@ -79,6 +79,9 @@
 - With no store, `verify` and `log verify` print the line that says there is no store on
   standard error (and, when a 0.x store is at `~/.config/fastsecrets`, the line that points
   to the upgrade page).
+- `fastsecrets init`'s first commit holds only its own files. In 0.6.0 it took everything
+  staged in a prepared repository, so a file staged there and then deleted from the folder
+  went into the store's first commit.
 
 ### Known limits
 
