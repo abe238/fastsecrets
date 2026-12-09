@@ -156,8 +156,11 @@ fn the_rekey_drill() {
     let pushes = log_pushes(&t);
     let (code, out, err) = rekey(&t);
     assert_eq!(code, 0, "{err}");
-    // Standard output: nothing of rekey's own. Its `edit` runs share it, and git's
-    // autostash line lands there (`two`'s list is not committed); never a value.
+    // Standard output stays empty: rekey reports on standard error, and the output of its
+    // `edit` runs (git's autostash line among it, as `two`'s list is not committed) goes
+    // there too. No value anywhere.
+    assert_eq!(out.len(), 0, "rekey wrote {} bytes to standard output", out.len());
+    has(&err, "Created autostash");
     for v in ["one-value-1", "two-value-2", "pw-value-2", "far-value-3"] {
         assert!(!out.contains(v) && !err.contains(v), "a value was printed");
     }
@@ -284,6 +287,96 @@ fn every_moved_list_holds_the_recorded_recovery_key() {
     assert!(opens_with(&t.file("one.env.age"), &c.text) && !opens_with(&t.file("one.env.age"), &b.text));
     assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
     assert_eq!(t.git(&["status", "--porcelain"]), "");
+}
+
+/// Lists with no store file get the recorded recovery key too, all in one commit, pushed,
+/// a list without this machine's key included (no file: nothing is read, no one is locked
+/// out); one that already holds it is left as it is. Then `verify --offline` passes.
+#[test]
+fn a_list_with_no_store_file_gets_the_recorded_recovery_key() {
+    let t = T::new("recovery-empty");
+    let (b, rk) = (other(&t, "b"), other(&t, "rk"));
+    std::fs::write(t.dir().join("recovery.pub"), format!("{}\n", rk.r)).unwrap();
+    std::fs::write(t.list("one"), format!("# this machine\n{}\n# recovery\n{}\n", t.me, rk.r)).unwrap();
+    std::fs::write(t.file("one.env.age"), encrypt_to(&[&t.me, &rk.r], ONE)).unwrap();
+    for s in ["aa", "zz"] {
+        std::fs::write(t.list(s), format!("# this machine\n{}\n", t.me)).unwrap();
+    }
+    let holds = format!("# this machine\n{}\n# recovery\n{}\n", t.me, rk.r);
+    std::fs::write(t.list("kept"), &holds).unwrap();
+    let far = format!("# b\n{}\n", b.r);
+    std::fs::write(t.list("far"), &far).unwrap();
+    t.publish();
+    let before = t.git(&["rev-parse", "HEAD"]);
+    let (code, out, err) = rekey(&t);
+    assert_eq!((code, out.as_str()), (0, ""), "{err}");
+    for s in ["aa", "far", "zz"] {
+        has(&err, &format!("fastsecrets rekey: scope {s}: nothing to re-encrypt; the recovery key was added to its list\n"));
+        let list = fastsecrets::pq::parse_recipients(&std::fs::read(t.list(s)).unwrap()).unwrap();
+        assert!(list.contains(&rk.r), "recipients/{s}.txt");
+    }
+    assert!(std::fs::read_to_string(t.list("far")).unwrap().starts_with(&far), "far's own lines changed");
+    has(&err, "fastsecrets rekey: scope kept: nothing to re-encrypt\n");
+    has(&err, "fastsecrets rekey: scope one: moved\n");
+    assert_eq!(std::fs::read_to_string(t.list("kept")).unwrap(), holds);
+    let log = t.git(&["log", "--reverse", "--format=%s", &format!("{before}..HEAD")]);
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        ["fastsecrets rekey: add the recovery key to aa far zz", "fastsecrets edit: update one scope (2 secrets)"]
+    );
+    assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+    assert_eq!(t.git(&["status", "--porcelain"]), "");
+    let (code, out, err) = run(&t, &["verify", "--offline"]);
+    assert_eq!(code, 0, "verify --offline:\n{out}{err}");
+}
+
+/// A remote that refuses the push of the recovery-key commit: that commit is undone, the
+/// lists as they were, and those scopes fail; exit 1.
+#[test]
+fn a_refused_push_of_the_recovery_key_commit_is_undone() {
+    let t = T::new("recovery-empty-refused");
+    let rk = other(&t, "rk");
+    std::fs::write(t.dir().join("recovery.pub"), format!("{}\n", rk.r)).unwrap();
+    let mine = format!("# this machine\n{}\n", t.me);
+    std::fs::write(t.list("aa"), &mine).unwrap();
+    t.publish();
+    refuse_pushes(&t, "fastsecrets rekey: add the recovery key to");
+    let before = t.state();
+    let (code, _, err) = rekey(&t);
+    assert_eq!(code, 1, "{err}");
+    has(&err, "fastsecrets rekey: the change was undone on this machine; nothing changed anywhere\n");
+    has(&err, "fastsecrets rekey: scope aa: failed (the recovery key was not added to its list)\n");
+    assert_eq!(t.state(), before);
+}
+
+/// Lists, and none with this machine's key: one line, exit 1, nothing changed. With one
+/// list of this machine's beside it, the scope it cannot read is named and the run passes.
+#[test]
+fn no_scope_readable_here_is_a_failure() {
+    let t = T::new("none-mine");
+    let b = other(&t, "b");
+    std::fs::write(t.list("far"), format!("# b\n{}\n", b.r)).unwrap();
+    std::fs::write(t.file("far.env.age"), encrypt_to(&[&b.r], FAR)).unwrap();
+    t.publish();
+    let (before, files) = (t.state(), store_files(&t));
+    let (code, out, err) = rekey(&t);
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    assert_eq!(
+        err,
+        "fastsecrets rekey: this machine's key is in no recipients list, so it can re-encrypt no scope here; nothing changed\n"
+    );
+    assert_eq!(t.state(), before);
+    assert!(store_files(&t) == files, "a store file changed");
+
+    std::fs::write(t.list("one"), format!("# this machine\n{}\n", t.me)).unwrap();
+    std::fs::write(t.file("one.env.age"), encrypt_to(&[&t.me], ONE)).unwrap();
+    t.git(&["add", "-A"]);
+    t.git(&["commit", "-q", "-m", "one"]);
+    t.git(&["push", "-q"]);
+    let (code, _, err) = rekey(&t);
+    assert_eq!(code, 0, "{err}");
+    has(&err, "fastsecrets rekey: scope far: not readable here; finish it from a machine that reads it with: fastsecrets edit --reencrypt far\n");
+    has(&err, "fastsecrets rekey: scope one: moved\n");
 }
 
 /// This machine changes its own key in the two documented runs: the new key added to the
@@ -441,6 +534,49 @@ fn a_pull_during_the_run_is_named() {
     has(&err, "fastsecrets rekey: scope bb: moved\n");
     assert!(std::fs::read_to_string(t.list("aa")).unwrap().contains(&d.r), "the pull did not bring aa's change");
     assert_eq!(t.git(&["rev-parse", "HEAD"]), t.origin_head());
+}
+
+/// A pull during the run brings a store file to a scope that had none when the run started
+/// (so nothing re-encrypted it): named "changed during the run", exit 1.
+#[test]
+fn a_file_a_pull_brings_to_a_scope_with_none_is_named() {
+    let t = T::new("pull-file");
+    for (s, plain) in [("aa", ONE), ("bb", TWO)] {
+        std::fs::write(t.list(s), format!("# this machine\n{}\n", t.me)).unwrap();
+        std::fs::write(t.file(&format!("{s}.env.age")), encrypt_to(&[&t.me], plain)).unwrap();
+    }
+    std::fs::write(t.list("mm"), format!("# this machine\n{}\n", t.me)).unwrap();
+    t.publish();
+    let late = t.s.root.join("mm.env.age");
+    std::fs::write(&late, encrypt_to(&[&t.me], FAR)).unwrap();
+    // Once, at the first pull after aa's re-encryption reached the origin (bb's): another
+    // machine adds store/mm.env.age and pushes.
+    let (git, gate, origin, other_dir) = (real_git(), t.gate(), t.s.root.join("origin.git"), t.s.root.join("other"));
+    exec_file(
+        &t.gate().join("on-pull"),
+        &format!(
+            "#!/bin/sh\n[ -e '{gate}/moved' ] && exit 0\n\
+             case \"$('{git}' -C '{origin}' log -1 --format=%s main)\" in\n  'fastsecrets edit: update aa scope'*) ;;\n  *) exit 0 ;;\nesac\n\
+             : >'{gate}/moved'\n\
+             '{git}' clone -q '{origin}' '{o}' || exit 1\n\
+             cp '{late}' '{o}/store/mm.env.age' || exit 1\n\
+             '{git}' -C '{o}' add -A || exit 1\n\
+             '{git}' -C '{o}' commit -q -m 'another machine' || exit 1\n\
+             '{git}' -C '{o}' push -q origin main\n",
+            git = git.display(),
+            gate = gate.display(),
+            origin = origin.display(),
+            o = other_dir.display(),
+            late = late.display(),
+        ),
+    );
+    let (code, _, err) = rekey(&t);
+    assert!(t.gate().join("moved").exists(), "the other machine never pushed:\n{err}");
+    assert_eq!(code, 1, "{err}");
+    has(&err, "fastsecrets rekey: scope mm: changed during the run; run fastsecrets rekey again\n");
+    has(&err, "fastsecrets rekey: scope aa: moved\n");
+    has(&err, "fastsecrets rekey: scope bb: moved\n");
+    assert!(t.file("mm.env.age").exists(), "the pull did not bring mm's file");
 }
 
 /// A scope this machine cannot read whose list was changed here and not committed gets the

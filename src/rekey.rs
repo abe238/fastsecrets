@@ -18,8 +18,12 @@ use std::ffi::{OsStr, OsString};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 
-// The scope reader, the store lock, git and the signal flag are `recovery init`'s, shared.
-use crate::recovery::{interrupted, read_scopes, signals, sorted_names, Git, Scope, Signals, StoreLock};
+// The scope reader, the store lock, git, publishing a list change and the signal flag are
+// `recovery init`'s, shared.
+use crate::hidden::{add_to_list, Recorded};
+use crate::recovery::{
+    holds_key, interrupted, publish, read_scopes, restore_list, signals, sorted_names, Git, Scope, Signals, StoreLock,
+};
 use crate::{audit, handoff, harden_process, hidden, pq, util, Config};
 
 const REKEY: &str = "fastsecrets rekey";
@@ -30,7 +34,8 @@ Re-encrypt every scope this machine can read to its recipients list as the list 
 now: after you add a machine to recipients/ or take one off. Each scope is rebuilt
 by 'fastsecrets edit --reencrypt', its env file and its logins file, in name order;
 each file is committed, and pushed when there is a remote, on its own. A recovery
-key that recovery.pub records is added to each list it rebuilds.
+key that recovery.pub records is added to each list it rebuilds, and, in one commit,
+to each list that has no store file yet.
 
 A scope this machine cannot read is named, with the command that finishes it on a
 machine that can. A run that stops part way leaves the scopes it moved moved; the
@@ -49,8 +54,9 @@ Refused in an AI agent's shell: the person runs it in their own terminal.
 exit status:
   0  every scope this machine reads was re-encrypted, or had nothing to re-encrypt
      (a scope it cannot read does not fail it)
-  1  refused, or a scope failed, changed during the run, or is one this machine cannot
-     read whose list was changed on this machine only
+  1  refused; this machine reads no scope at all; or a scope failed, changed during
+     the run, or is one this machine cannot read whose list was changed on this
+     machine only
   2  usage error
 ";
 
@@ -80,11 +86,14 @@ enum Done {
     Moved(Option<Vec<u8>>),
     /// No store file, so nothing to re-encrypt.
     Nothing,
+    /// No store file, and the recorded recovery key was added to its list, committed and
+    /// pushed (as `edit` adds it to the list of a scope it writes). The list as it was then.
+    Added(Option<Vec<u8>>),
     /// The run of `edit` failed: how, for the report (`edit` said why).
     Failed(String),
     /// Not started: a signal came before it.
     NotStarted,
-    /// This machine's key is not on its list.
+    /// This machine's key is not on its list, and it has a store file.
     NotMine,
 }
 
@@ -165,6 +174,27 @@ fn run() -> i32 {
         errln!("{REKEY}: the store has no recipients lists, so there is nothing to re-encrypt");
         return 0;
     }
+    // Lists, and none with this machine's key: nothing it can do here, and a run that moved
+    // nothing is not reported as done.
+    if !before.iter().any(|s| s.mine) {
+        errln!("{REKEY}: this machine's key is in no recipients list, so it can re-encrypt no scope here; nothing changed");
+        return 1;
+    }
+    // The recovery key recovery.pub records goes on each list `rekey` leaves, as `edit` adds
+    // it to the list of each scope it writes. A recovery.pub that does not read stops the run
+    // here, as it would stop every `edit`.
+    let rk = match hidden::recorded_recovery_key(store) {
+        Recorded::None => None,
+        Recorded::Key(k) => Some(k),
+        Recorded::Unreadable => {
+            errln!("{REKEY}: cannot read {}; no scope was touched", store.join("recovery.pub").display());
+            return 1;
+        }
+        Recorded::Refused(why) => {
+            errln!("{REKEY}: {} is refused ({why}); no scope was touched", store.join("recovery.pub").display());
+            return 1;
+        }
+    };
     if before.iter().any(|s| s.mine && !s.files.is_empty()) {
         let edit = handoff::libexec_dir().map(|d| d.join("fastsecrets-edit"));
         if !edit.as_ref().is_ok_and(|p| p.is_file()) {
@@ -174,15 +204,80 @@ fn run() -> i32 {
         }
     }
 
+    // The `edit` runs and git write their progress to standard output. rekey's own standard
+    // output stays empty (its report goes to standard error, as `recovery init`'s does), so
+    // theirs goes to standard error too: standard output never carries another program's
+    // lines. Nothing in this process writes to standard output after this.
+    // SAFETY: dup2 on this process's own standard descriptors.
+    unsafe {
+        libc::dup2(libc::STDERR_FILENO, libc::STDOUT_FILENO);
+    }
+
+    // A list with no store file that lacks the recorded recovery key: there is no file for
+    // `edit --reencrypt`, so the key is added here, to all such lists in one commit, pushed
+    // or undone (as `recovery init` adds it to them), so that `verify` finds it on every
+    // list. A list without this machine's key too: with no file, adding a key locks no one
+    // out and reads nothing.
+    let git = Git(store);
+    let to_add: Vec<&Scope> = match &rk {
+        Some(k) => before.iter().filter(|s| s.files.is_empty() && !holds_key(s, k)).collect(),
+        None => Vec::new(),
+    };
+    let mut added: Option<Result<(), ()>> = None;
+    if let (Some(k), false) = (&rk, to_add.is_empty() || interrupted()) {
+        let names: Vec<&str> = to_add.iter().map(|s| s.name.as_str()).collect();
+        let rel: Vec<String> = names.iter().map(|n| format!("recipients/{n}.txt")).collect();
+        let rel: Vec<&str> = rel.iter().map(String::as_str).collect();
+        let repo = git.output(&["rev-parse", "--git-dir"]).is_some();
+        let origin = repo && git.output(&["remote", "get-url", "origin"]).is_some();
+        let originals = std::cell::RefCell::new(Vec::new());
+        // Signals wait while the change is published or undone, as in `recovery init`.
+        signals(Signals::Ignore);
+        let res = publish(
+            REKEY,
+            repo,
+            origin,
+            &git,
+            &format!("fastsecrets rekey: add the recovery key to {}", names.join(" ")),
+            &rel,
+            || {
+                for s in &to_add {
+                    let orig = add_to_list(&s.list, k).map_err(|why| format!("scope {}: {why}", s.name))?;
+                    originals.borrow_mut().push((s.list.clone(), orig));
+                }
+                Ok(())
+            },
+            |p| restore_list(REKEY, &originals.borrow(), &store.join(p)),
+        );
+        signals(Signals::Note);
+        added = Some(match res {
+            Ok(how) => {
+                errln!("{REKEY}: added the recovery key to the recipients list of {} ({how})", names.join(" "));
+                Ok(())
+            }
+            Err(why) => {
+                errln!("{REKEY}: {why}");
+                Err(())
+            }
+        });
+    }
+
     // Steps 6 and 7: each scope this machine reads, in name order, through `edit`.
     let mut done: Vec<Done> = Vec::with_capacity(before.len());
     for s in &before {
-        if !s.mine {
-            done.push(Done::NotMine);
+        // No store file, whoever's list it is: nothing to re-encrypt and nothing to finish
+        // elsewhere, as no file was written to the old list.
+        if s.files.is_empty() {
+            done.push(match added {
+                _ if !to_add.iter().any(|a| a.name == s.name) => Done::Nothing,
+                Some(Ok(())) => Done::Added(std::fs::read(&s.list).ok()),
+                Some(Err(())) => Done::Failed("the recovery key was not added to its list".into()),
+                None => Done::NotStarted,
+            });
             continue;
         }
-        if s.files.is_empty() {
-            done.push(Done::Nothing);
+        if !s.mine {
+            done.push(Done::NotMine);
             continue;
         }
         if interrupted() {
@@ -218,19 +313,21 @@ fn run() -> i32 {
     // bring a scope or change a list after that scope's `edit` ran. A scope that was not
     // there before, and a scope whose list is not what it was left at (the list `edit`
     // installed for one it moved, the list as first read for the rest), changed during the
-    // run. A failed scope is reported as failed.
+    // run; so did a scope that had no store file and has one now. A failed scope is reported
+    // as failed.
     let mut changed: Vec<String> = Vec::new();
     let mut late_lines: Vec<String> = Vec::new();
     match read_scopes(store, &me) {
         Ok(after) => {
             for (s, d) in before.iter().zip(&done) {
                 let left = match d {
-                    Done::Moved(installed) => installed.as_deref(),
+                    Done::Moved(installed) | Done::Added(installed) => installed.as_deref(),
                     Done::Nothing | Done::NotMine => Some(s.text.as_slice()),
                     Done::Failed(_) | Done::NotStarted => continue,
                 };
-                let now = after.iter().find(|a| a.name == s.name).map(|a| a.text.as_slice());
-                if now.is_none() || now != left {
+                let now = after.iter().find(|a| a.name == s.name);
+                let new_file = now.is_some_and(|a| s.files.is_empty() && !a.files.is_empty());
+                if now.is_none() || now.map(|a| a.text.as_slice()) != left || new_file {
                     changed.push(s.name.clone());
                 }
             }
@@ -241,7 +338,6 @@ fn run() -> i32 {
     }
     // A list this machine cannot read and changed here, not committed: that change reaches
     // no other machine until it is committed and pushed.
-    let git = Git(store);
     let local_only = |s: &Scope| {
         git.output(&["status", "--porcelain", "--", &format!("recipients/{}.txt", s.name)]).is_some_and(|o| !o.is_empty())
     };
@@ -254,6 +350,7 @@ fn run() -> i32 {
         let line = match d {
             Done::Moved(_) => "moved".to_string(),
             Done::Nothing => "nothing to re-encrypt".to_string(),
+            Done::Added(_) => "nothing to re-encrypt; the recovery key was added to its list".to_string(),
             Done::Failed(how) => {
                 fine = false;
                 format!("failed ({how})")
@@ -262,8 +359,6 @@ fn run() -> i32 {
                 fine = false;
                 "not started: stopped by a signal".to_string()
             }
-            // Nothing to finish elsewhere: no file was written to the old list.
-            Done::NotMine if s.files.is_empty() => "nothing to re-encrypt".to_string(),
             Done::NotMine => {
                 let logins = if s.files.iter().any(|f| f.as_os_str().as_bytes().ends_with(b".env.age")) { "" } else { " --logins" };
                 let mut l = format!("not readable here; finish it from a machine that reads it with: fastsecrets edit --reencrypt{logins} {}", s.name);

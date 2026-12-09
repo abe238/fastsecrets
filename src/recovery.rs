@@ -727,7 +727,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
             signals(Signals::Ignore);
             // It was there before this run, and no undo touches it: its saved state is the
             // file as it is (HEAD, even after a pull moved it, has no recovery.pub).
-            let res = publish(plan, git, RECORD, &["recovery.pub"], || Ok(()), |_| true);
+            let res = publish(INIT, plan.repo, plan.origin, git, RECORD, &["recovery.pub"], || Ok(()), |_| true);
             signals(Signals::Note);
             return match res {
                 Ok(how) => {
@@ -761,7 +761,7 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
     // From here until the change is published or undone, signals wait, as in
     // fastsecrets-edit: git inherits the ignored signals and finishes.
     signals(Signals::Ignore);
-    let res = publish(plan, git, RECORD, &["recovery.pub"], || {
+    let res = publish(INIT, plan.repo, plan.origin, git, RECORD, &["recovery.pub"], || {
         pq::write_file(&rp, format!("{}\n", rkey.recipient()).as_bytes())
             .map_err(|e| format!("cannot write {}: {}", rp.display(), e.kind()))
     }, |_| {
@@ -781,9 +781,13 @@ fn record(plan: &Plan, git: &Git, rkey: &pq::FileKey, made_here: bool) -> Result
 /// Writes a change (`write`), then commits exactly `paths` and pushes, as one change that
 /// reaches the remote or is undone (`restore` puts one of `paths` back as it was before the
 /// write; a write that fails half way is put back the same way). Returns how far it went,
-/// or the line of what failed.
-fn publish(
-    plan: &Plan,
+/// or the line of what failed. `who` heads the undo's lines; `repo` and `origin` say whether
+/// the store is a git repository and has a remote. Shared with `rekey`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn publish(
+    who: &str,
+    repo: bool,
+    origin: bool,
     git: &Git,
     msg: &str,
     paths: &[&str],
@@ -797,7 +801,7 @@ fn publish(
         });
         return Err(why);
     }
-    if !plan.repo {
+    if !repo {
         return Ok("the store is not a git repository");
     }
     let mut add = vec!["add", "--"];
@@ -806,24 +810,24 @@ fn publish(
     commit.extend_from_slice(paths);
     let before = git.head();
     if !(git.loud(&add) && git.loud(&commit)) {
-        undo(git, msg, paths, false, before.as_deref(), restore);
+        undo(who, git, msg, paths, false, before.as_deref(), restore);
         return Err("git commit failed (see above)".into());
     }
-    if !plan.origin {
+    if !origin {
         return Ok("committed, no remote configured");
     }
     if git.loud(&["pull", "--rebase", "--autostash", "--quiet"]) && git.output(&["ls-files", "-u"]).is_some_and(|o| o.is_empty()) {
         // A format file that came with the pull (plan D9): nothing is pushed to a store this
         // version does not read, and the commit is undone.
         if !crate::store::check(git.0) {
-            undo(git, msg, paths, true, before.as_deref(), restore);
+            undo(who, git, msg, paths, true, before.as_deref(), restore);
             return Err(unread_after_pull("nothing was pushed"));
         }
         if git.loud(&["push", "--quiet"]) {
             return Ok("pushed");
         }
     }
-    undo(git, msg, paths, true, before.as_deref(), restore);
+    undo(who, git, msg, paths, true, before.as_deref(), restore);
     Err("could not publish it (the remote moved or cannot be reached)".into())
 }
 
@@ -843,12 +847,12 @@ fn unread_after_pull(what: &str) -> String {
 /// was not committed yet, or a recovery.pub an earlier run left, stays as it was. Nothing is
 /// put back after a stop at COMMITTED LOCALLY. A put-back that fails (`restore` says false,
 /// having named it) is never reported as nothing changed.
-fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl Fn(&str) -> bool) {
+fn undo(who: &str, git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[u8]>, restore: impl Fn(&str) -> bool) {
     git.quiet(&["rebase", "--abort"]);
     if committed {
         if git.output(&["log", "-1", "--format=%s"]).is_none_or(|s| s.strip_suffix(b"\n").unwrap_or(&s) != msg.as_bytes()) {
-            errln!("{INIT}: COMMITTED LOCALLY BUT NOT PUSHED, and the checkout is not where it was left.");
-            errln!("{INIT}: look at it before anything else: git -C {} status", git.0.display());
+            errln!("{who}: COMMITTED LOCALLY BUT NOT PUSHED, and the checkout is not where it was left.");
+            errln!("{who}: look at it before anything else: git -C {} status", git.0.display());
             return;
         }
         git.quiet(&["reset", "-q", "--mixed", "HEAD~1"]);
@@ -866,9 +870,9 @@ fn undo(git: &Git, msg: &str, paths: &[&str], committed: bool, before: Option<&[
         }
     }
     if all_back {
-        errln!("{INIT}: the change was undone on this machine; nothing changed anywhere");
+        errln!("{who}: the change was undone on this machine; nothing changed anywhere");
     } else {
-        errln!("{INIT}: the commit was undone on this machine; what is named above was not put back");
+        errln!("{who}: the commit was undone on this machine; what is named above was not put back");
     }
 }
 
@@ -900,7 +904,9 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
         let originals = std::cell::RefCell::new(Vec::new());
         signals(Signals::Ignore);
         let res = publish(
-            plan,
+            INIT,
+            plan.repo,
+            plan.origin,
             git,
             &format!("fastsecrets recovery init: add the recovery key to {}", names.join(" ")),
             &rel,
@@ -911,7 +917,7 @@ fn enroll(plan: &Plan, git: &Git, rkey: &pq::FileKey, lock: &StoreLock) -> (Vec<
                 }
                 Ok(())
             },
-            |p| restore_list(&originals.borrow(), &git.0.join(p)),
+            |p| restore_list(INIT, &originals.borrow(), &git.0.join(p)),
         );
         signals(Signals::Note);
         match res {
@@ -1035,9 +1041,9 @@ fn published(plan: &Plan, git: &Git, done: &[String]) -> Result<(), Vec<String>>
     Ok(())
 }
 
-/// Puts `list` back as it was, when `originals` saved it. False, the scope named, when that
-/// failed.
-fn restore_list(originals: &[(PathBuf, Vec<u8>)], list: &Path) -> bool {
+/// Puts `list` back as it was, when `originals` saved it. False, the scope named under
+/// `who`, when that failed.
+pub(crate) fn restore_list(who: &str, originals: &[(PathBuf, Vec<u8>)], list: &Path) -> bool {
     let Some((p, b)) = originals.iter().find(|(p, _)| p == list) else {
         return true;
     };
@@ -1045,14 +1051,14 @@ fn restore_list(originals: &[(PathBuf, Vec<u8>)], list: &Path) -> bool {
         Ok(()) => true,
         Err(why) => {
             let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            errln!("{INIT}: scope {name}: {why}");
+            errln!("{who}: scope {name}: {why}");
             false
         }
     }
 }
 
 /// The scope's recipients list, as it is now, parses and holds `recipient`.
-fn holds_key(s: &Scope, recipient: &str) -> bool {
+pub(crate) fn holds_key(s: &Scope, recipient: &str) -> bool {
     std::fs::read(&s.list).ok().and_then(|t| pq::parse_recipients(&t).ok()).is_some_and(|r| r.contains(recipient))
 }
 
@@ -1535,7 +1541,7 @@ mod tests {
         // Twice is a repeated recipient: refused, and the put-back fails.
         let why = add_to_list(&list, &rk).unwrap_err();
         assert!(why.ends_with("; could not put its list back (permission denied)"), "the failed put-back was not reported");
-        assert!(!restore_list(&[(list.clone(), b"# me\n".to_vec())], &list));
-        assert!(restore_list(&[], &list), "a list that was never saved is not a failure");
+        assert!(!restore_list(INIT, &[(list.clone(), b"# me\n".to_vec())], &list));
+        assert!(restore_list(INIT, &[], &list), "a list that was never saved is not a failure");
     }
 }
