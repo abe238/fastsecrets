@@ -451,6 +451,24 @@ eq "the list is put back" "$(sum "$FASTSECRETS_DIR/recipients/sn.txt")" "$snl"
 undone_back sn
 yes "setup: clean again" test -z "$(D status --porcelain)"
 
+# ---- a list git will not take stops the write ----
+# A new scope's list covered by an ignore rule: git add refuses it. The store file used to be
+# committed and pushed without its list ("pushed", exit 0), and no other machine could
+# write to the scope or re-encrypt it.
+printf 'recipients/ign.txt\n' >>"$FASTSECRETS_DIR/.git/info/exclude"
+cp "$FASTSECRETS_DIR/recipients/mac.txt" "$FASTSECRETS_DIR/recipients/ign.txt"
+was="$(on_origin rev-parse main)"
+out="$(printf 'i1' | S set IGN1 --scope ign 2>&1)"; r=$?
+eq "a set whose list git will not take fails" "$r" "1"
+has "and names the list" "$out" "fastsecrets edit: git add failed for recipients/ign.txt"
+has "git's own message stays" "$out" "ignored by one of your"
+has "and it was undone" "$out" "nothing changed anywhere"
+eq "nothing was pushed" "$(on_origin rev-parse main)" "$was"
+no "no store file is left" test -e "$FASTSECRETS_DIR/store/ign.env.age"
+yes "nothing is left to commit" test -z "$(D status --porcelain)"
+grep -v '^recipients/ign.txt$' "$FASTSECRETS_DIR/.git/info/exclude" >"$T/exclude"; cp "$T/exclude" "$FASTSECRETS_DIR/.git/info/exclude"
+rm -f "$FASTSECRETS_DIR/recipients/ign.txt"
+
 # ---- a list that a pull turns into a link is refused, never read through ----
 # The list is a plain file when the write starts; the pull makes it a link to a FIFO. The
 # write reads the list through the binary after the pull, which refuses a link: it must
