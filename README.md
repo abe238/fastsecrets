@@ -71,7 +71,6 @@ one). macOS 15 is the oldest system 1.0.0 was tested on. fastsecrets needs git. 
 
 The Homebrew formula is pushed to the tap by hand after each release, so `brew install` may
 lag the newest release for a while.
-[[MEASURE: the tap token, or the formula pushed by hand ; release, plan section 11]]
 
 After `cargo install`, `fastsecrets setup-libexec` writes the helper scripts (built into the
 binary) to `~/.cargo/libexec/fastsecrets/<version>/`. Run it again after every
@@ -85,8 +84,8 @@ On 0.6.0, `fastsecrets update` installs 1.0.0 once it is the latest release, and
 not read the 0.x store: follow the
 [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
 The crates.io package is published by this repository's release workflow through crates.io
-trusted publishing, from the same tag as the prebuilt binaries.
-[[MEASURE: the first real crates.io publish from the workflow ; release]]
+trusted publishing, from the same tag as the prebuilt binaries (0.6.0 was the first, on
+2026-12-06).
 
 ## 60-second quickstart
 
@@ -139,7 +138,8 @@ and enroll each machine (below).
   the program is not started with half of what it asked for. Each store file is checked
   before a key is used on it: a classic key's entry, an unknown entry type, a passphrase
   file or a header over 65,536 bytes is refused, and one refused file fails the whole read
-  with a one-line reason. With a chip key, every scope file is checked before the chip is
+  with a one-line reason. `get` and `run` check the files they read (`store/*.env.age`); the
+  other commands that read the store check every store file, website logins included. With a chip key, every scope file is checked before the chip is
   asked at all. A classic key file is refused the same way. Nothing runs an `age` binary or
   plugin found on PATH: the bash side reads and writes store files through the binary.
 
@@ -541,7 +541,8 @@ Protects against:
 - An agent printing a run-only secret by mistake: in a recognized agent shell `get`,
   `get --copy` and `load --render` refuse it and `run` masks it. Also a guardrail.
 - A quiet edit of access-log lines that were already sealed and pushed. `set`, `rm`, `login`
-  and `purge` add a seal to `audit-seals/<machine-id>.txt` in the store, in the commit they
+  and `purge` add a seal to `audit-seals/<machine-id>.txt` in the store (the id is this machine's short
+  host name and a random part), in the commit they
   push; `load` after a pull (the hourly sync) and `fastsecrets log seal` push it as its own
   commit. A seal is the log's length and its sha256 at that moment. `fastsecrets log verify`
   rechecks every seal of this machine, names the first one that no longer matches, counts the
@@ -654,7 +655,6 @@ key or keychain. `DESIGN.md` is the reader's contract. Releases are built by
 `.github/workflows/release.yml`; see `RELEASE-CHECKLIST.md`. The same workflow publishes the
 crate to crates.io with trusted publishing (a short-lived OIDC token from GitHub Actions; no
 long-lived crates.io token is stored anywhere).
-[[MEASURE: the first real crates.io publish from the workflow ; release]]
 
 ## License
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 ([[MEASURE: release date ; release]])
+## 1.0.0 (unreleased)
 
 ### Breaking
 
@@ -29,7 +29,9 @@
   `setup-libexec` leaves those files in place; a Homebrew upgrade removes them.
 - With no store, a usage error in a command handed to the bash scripts that reads or changes
   the store (`set`, `rm`, `list`, `edit`, `purge`, `login`, `load`, `verify`, `export`,
-  `log seal` and `log verify`) now exits 1 with the one line that says there is no store. It used to exit 2 with the usage text.
+  `log seal` and `log verify`) now exits 1 with the line that says there is no store (and,
+  when a 0.x store is at `~/.config/fastsecrets`, the line that points to the upgrade page).
+  It used to exit 2 with the usage text.
 - Chip keys are made by fastsecrets' own helper and need macOS 26 or newer and a Secure
   Enclave. Elsewhere `key new` makes a key file and says why. macOS 15 is the oldest system
   tested.
@@ -66,8 +68,9 @@
 
 ### Changed
 
-- With no store, `verify` and `log verify` print the one line that says there is no store,
-  on standard error.
+- With no store, `verify` and `log verify` print the line that says there is no store on
+  standard error (and, when a 0.x store is at `~/.config/fastsecrets`, the line that points
+  to the upgrade page).
 
 ### Known limits
 
