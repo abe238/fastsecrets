@@ -319,13 +319,14 @@ jobs:
         run: cargo test --locked --test chip_real -- --ignored --nocapture --exact the_intel_mac_answers_no
       # The served tests (set B on both machines, set C here) start helpers that stay running,
       # with state folders under /tmp/fsc.*: each test kills its own and removes its folder.
-      # None may be left, even after a failed step.
+      # The same for the other test folders under /tmp: fsu.* (the served unit tests) and
+      # fst16.* (the speed test's run folder). None may be left, even after a failed step.
       - name: no helper or served test folder is left
         if: always()
         run: |
           left=0
-          if pgrep -fl '_fastsecrets-chip serve /tmp/fsc\.'; then echo "a helper of a served test is still running"; left=1; fi
-          for d in /tmp/fsc.*; do
+          if pgrep -fl '_fastsecrets-chip serve /tmp/(fsc|fsu|fst16)\.'; then echo "a helper of a served test is still running"; left=1; fi
+          for d in /tmp/fsc.* /tmp/fsu.* /tmp/fst16.*; do
             if [ -e "$d" ]; then echo "left behind: $d"; left=1; fi
           done
           exit "$left"
