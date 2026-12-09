@@ -1,5 +1,6 @@
 #!/bin/sh
-# scripts/check-package.sh TARBALL TARGET [EXPECT] - check a tarball from scripts/package.sh.
+# scripts/check-package.sh [--release] TARBALL TARGET [EXPECT] - check a tarball from
+# scripts/package.sh.
 #
 # Used by both workflows (release.yml before the GitHub release, ci.yml on every push), so
 # the release and CI check the same things. Fails on any miss:
@@ -10,6 +11,11 @@
 #     holding arm64 and x86_64, each half with a minimum system of 14.0, and not the
 #     test-keys build (scripts/build-chip-helper.sh --test-keys);
 #   - a Linux target: no chip helper anywhere in the tarball;
+#   - exactly the members package.sh puts in, each once, all folders or regular files (no
+#     link): the folders, bin/fastsecrets, LICENSE-APACHE, NOTICE, README.md, in the version
+#     folder one file per file in this checkout's libexec/fastsecrets/ (the list package.sh
+#     copies, so a helper script added there needs no change here), and on a Mac target
+#     _fastsecrets-chip;
 #   - where this machine runs the target's binaries: `bin/fastsecrets version` prints
 #     "fastsecrets <v>", and for a Mac target `bin/fastsecrets _chip` exits 0 with one line
 #     that starts with EXPECT. `_chip` only asks the helper; it makes no key.
@@ -20,12 +26,16 @@
 # Whether the binary is run is decided by the machine (uname), never by trying it: a crash
 # on a machine that should run it must fail, not read as "could not run here". A Mac
 # target on another machine fails (its _chip answer is the point of the check); a Linux
-# target on another machine prints SKIPPED for the run checks and checks the files only.
+# target on another machine prints SKIPPED for the run checks and checks the files only,
+# except with --release (release.yml): a release ships only packages whose binary ran, so
+# there it fails.
 #
 # The binary runs with a cleared environment, a temporary HOME and PATH=/usr/bin:/bin, so
 # no real store, key or setting on this machine is ever read.
 set -eu
-usage() { echo "usage: $0 TARBALL TARGET [EXPECT]" >&2; exit 2; }
+usage() { echo "usage: $0 [--release] TARBALL TARGET [EXPECT]" >&2; exit 2; }
+release=0
+if [ "${1:-}" = --release ]; then release=1; shift; fi
 [ $# -eq 2 ] || [ $# -eq 3 ] || usage
 tarball="$1"; target="$2"; expect="${3:-}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -107,6 +117,31 @@ else
   ok "no chip helper"
 fi
 
+# Exactly what package.sh puts in. Unpacking hides a repeated member and resolves links,
+# so this reads the listings: the names from the plain one (a link's -tv line ends with its
+# target), each member's type from the first character of its -tv line.
+odd="$(awk '{ t = substr($1, 1, 1); if (t != "-" && t != "d") { print; exit } }' "$work/listing")"
+[ -z "$odd" ] || fail "the tarball holds a link or another special member: $odd"
+tar -tzf "$tarball" > "$work/names" || fail "cannot list $tarball"
+sed -e 's|^\./||' -e 's|/$||' "$work/names" | LC_ALL=C sort > "$work/got"
+twice="$(uniq -d "$work/got")"
+[ -z "$twice" ] || fail "the tarball holds a member more than once: $(printf '%s' "$twice" | tr '\n' ' ')"
+p="fastsecrets-$target"
+{
+  printf '%s\n' "$p" "$p/bin" "$p/bin/fastsecrets" "$p/libexec" "$p/libexec/fastsecrets" \
+    "$p/libexec/fastsecrets/$version" "$p/LICENSE-APACHE" "$p/NOTICE" "$p/README.md"
+  # The same list package.sh copies into the version folder.
+  for f in "$here"/libexec/fastsecrets/*; do
+    printf '%s\n' "$p/libexec/fastsecrets/$version/$(basename "$f")"
+  done
+  if [ "$mac" = 1 ]; then printf '%s\n' "$p/libexec/fastsecrets/$version/_fastsecrets-chip"; fi
+} | LC_ALL=C sort > "$work/want"
+extra="$(LC_ALL=C comm -13 "$work/want" "$work/got")"
+[ -z "$extra" ] || fail "the tarball holds what package.sh does not put in: $(printf '%s' "$extra" | tr '\n' ' ')"
+missing="$(LC_ALL=C comm -23 "$work/want" "$work/got")"
+[ -z "$missing" ] || fail "the tarball lacks: $(printf '%s' "$missing" | tr '\n' ' ')"
+ok "exactly the $(wc -l < "$work/want" | tr -d ' ') members package.sh puts in, no link, none twice"
+
 # Can this machine run the target's binaries? Decided by the machine, not by a try.
 host="$(uname -s)-$(uname -m)"
 case "$host" in
@@ -118,6 +153,7 @@ case "$host" in
 esac
 if [ "$here_target" != "$target" ]; then
   [ "$mac" = 0 ] || fail "this machine ($host) cannot run $target binaries, so the _chip answer cannot be checked here"
+  [ "$release" = 0 ] || fail "this machine ($host) cannot run $target binaries, so 'version' cannot be run here; a release (--release) ships only packages whose binary ran on its own target"
   echo "check-package: $target: SKIPPED: this machine ($host) does not run $target binaries; 'version' was not run"
   exit 0
 fi

@@ -44,6 +44,9 @@ env:
 
 jobs:
   build:
+    # A hang fails the leg here, not after GitHub's 6 hours. The legs took 0 to 5 minutes in
+    # the scratch repository's runs.
+    timeout-minutes: 20
     strategy:
       fail-fast: true
       matrix:
@@ -93,14 +96,15 @@ jobs:
           scripts/package.sh "$@"
       # Every runner here runs its own target's binaries (macos-26-intel runs
       # x86_64-apple-darwin), so the check runs `version` on the unpacked tarball, plus the
-      # helper checks and `_chip` on the Macs.
+      # helper checks and `_chip` on the Macs. --release: a runner that cannot run them
+      # fails the leg instead of printing SKIPPED.
       - name: Check the tarball
         env:
           EXPECT: ${{ matrix.chip }}
         run: |
           set -- "dist/fastsecrets-${{ matrix.target }}.tar.gz" "${{ matrix.target }}"
           if [ -n "$EXPECT" ]; then set -- "$@" "$EXPECT"; fi
-          scripts/check-package.sh "$@"
+          scripts/check-package.sh --release "$@"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-${{ matrix.target }}
@@ -305,7 +309,7 @@ jobs:
           ok=true
           [ "$DRY_RUN_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "the dry run ran in attempt ${DRY_RUN_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT)"; ok=false; }
           [ "$PREFLIGHT_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ] || { echo "preflight ran in attempt ${PREFLIGHT_ATTEMPT:-unknown}, not in this attempt ($GITHUB_RUN_ATTEMPT)"; ok=false; }
-          [ "$ok" = true ] || { echo "if this run made no GitHub release, use \"Re-run all jobs\" (or \"Re-run failed jobs\" after a failed build leg or a failed dry run, which runs the dry run and preflight again; never after a failed preflight, which keeps the dry run of the earlier attempt); once the release exists, re-run only a failed tap or crates-io job (RELEASE-CHECKLIST.md)"; exit 1; }
+          [ "$ok" = true ] || { echo "\"Re-run failed jobs\" cannot help now: it runs only this job again, with the same dry run and preflight, and this step stops it again. If this tag has no GitHub release yet, use \"Re-run all jobs\". If it has one, never re-run this job: re-run only a failed tap or crates-io job (RELEASE-CHECKLIST.md)"; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

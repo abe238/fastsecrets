@@ -233,3 +233,18 @@ Nothing here is done yet. The repository is local and private until every box is
       publishing (no token) and skips a version that is already there (`dry-run` skips its
       dry run, and `preflight` its token check, for such a version too). Check that the
       version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`.
+
+## Known, not fixed in 1.0.0
+
+None of these lets a release be made when it should not be.
+
+- Every checkout except the `dry-run` job's keeps the job's token in the repository's git
+  settings for the later steps of its job (`actions/checkout`'s default,
+  `persist-credentials`), in both workflows.
+- `tests/bash/test-release-tap.sh` checks that the `dry-run` job and the workflow's top
+  level name no secret, and misses some spellings (`secrets['X']`, `toJSON(secrets)`,
+  `write-all`) and a commented line inside a script.
+- `tests/bash/test-release-tap.sh` reads the `tap` job by its indentation, and fails, loudly,
+  on some unusual layouts of the job.
+- CI's test job downloads stock age with no hash check (`.github/workflows/ci.yml`; the
+  `chip` job's downloads are checked against SHA-256 values).
