@@ -11,8 +11,8 @@
 # 2. T11. No 0.x variable name and no instruction to run an age program, except the hits in
 #    ALLOWED below, each named by its file and a fixed text. An allowed text covers only the
 #    part of the line it spans: it is taken out of the line, and any hit left still fails.
-#    A file in PHASE2_FILES has its hits printed, not failed: phase 2 rewrites those files
-#    and then empties the list.
+#    A file in PHASE2_FILES has its hits printed, not failed. Phase 2 rewrote those files
+#    and emptied the list, so every file now fails on a hit.
 # 3. Links. Every relative link, and every link into this repository on GitHub (blob/main,
 #    tree/main, raw.githubusercontent.com/.../main, #anchors), must name a file in the tree,
 #    and an anchor must name a heading. Targets under docs/pqc/ are merged later: listed
@@ -25,7 +25,7 @@
 # shellcheck disable=SC2016
 set -uo pipefail
 
-PHASE2_FILES="DESIGN.md AGENTS.md skill/SKILL.md"
+PHASE2_FILES=""
 FILES="README.md llms.txt skill/SKILL.md AGENTS.md CHANGELOG.md DESIGN.md docs/upgrade-from-0.x.md"
 Q2='1.0.0 is a fresh start: it does not read a 0.x store, and no further 0.x releases are planned.'
 GH='https://github.com/abe238/fastsecrets'
@@ -99,7 +99,8 @@ self_test() {
   case_ "age on PATH" 1 README.md 'Keep `age` on PATH.' 'an age program: Keep `age` on PATH.'
   case_ "an allowed text and a second hit on one line" 1 README.md 'age -d -i fastsecrets-pq-recovery-key.age store/all.env.age, then install age' 'an age program: age -d -i fastsecrets-pq-recovery-key.age store/all.env.age, then install age'
   case_ "an allowed text alone, on a line of its own" 0 README.md 'age -d -i fastsecrets-pq-recovery-key.age store/all.env.age'
-  case_ "an old name in a phase-2 file" 0 DESIGN.md 'SECRETS_DIR'
+  case_ "an old name in DESIGN.md" 1 DESIGN.md 'Set SECRETS_DIR first.' 'a 0.x name: Set SECRETS_DIR first.'
+  case_ "an age program in skill/SKILL.md" 1 skill/SKILL.md 'Then install age.' 'an age program: Then install age.'
   case_ "a dead relative link" 1 README.md '[x](docs/no-such-file.md)' 'links docs/no-such-file.md, which is not in the tree'
   case_ "a dead link into this repository" 1 llms.txt '[x](https://github.com/abe238/fastsecrets/blob/main/docs/no-such-file.md)' 'links docs/no-such-file.md, which is not in the tree'
   case_ "a dead raw link" 1 README.md '<img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/no-such.webp">' 'links .github/assets/no-such.webp, which is not in the tree'
