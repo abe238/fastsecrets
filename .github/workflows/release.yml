@@ -4,7 +4,9 @@
 # publish the Homebrew formula with its sha256 values filled in (scripts/render-formula.sh).
 # The release needs no secret: fastsecrets.rb is always attached to the release, and the
 # owner pushes it to abe238/homebrew-tap. The tap job pushes that attached file itself only
-# if the optional HOMEBREW_TAP_TOKEN secret is set, and skips the push otherwise. The
+# if the optional HOMEBREW_TAP_TOKEN secret is set, and skips the push otherwise. Either way
+# the tap gets a tag's formula only while that tag is the latest release (see the release
+# job's "GitHub Release" step for which release is the latest). The
 # crates-io job publishes the crate with crates.io trusted publishing (OIDC, no stored
 # token; crates.io lists abe238/fastsecrets and release.yml as the trusted publisher). It
 # skips a version that is already on crates.io, so a hand `cargo publish` never collides.
@@ -217,7 +219,7 @@ jobs:
       # shows both faults.
       - name: No tap token
         if: ${{ !cancelled() && env.HAVE_TAP_TOKEN != 'true' }}
-        run: echo "::warning::HOMEBREW_TAP_TOKEN is not set; the tap job will skip the push and the owner pushes fastsecrets.rb by hand"
+        run: echo "::warning::HOMEBREW_TAP_TOKEN is not set; the tap job will skip the push, and its warning says whether fastsecrets.rb may be pushed to the tap by hand"
       # Reads only. What it shows: the token is accepted (run C's failure was a 401 here),
       # the tap is visible to it, the formula path answers 200 or 404 as the tap job's read
       # of the formula's sha needs, and the owner of the token has push rights on the tap
@@ -318,24 +320,71 @@ jobs:
           cat SHA256SUMS
       - name: Homebrew formula
         run: scripts/render-formula.sh "${GITHUB_REF_NAME#v}" dist/SHA256SUMS > dist/fastsecrets.rb
+      # Which release is the latest, the one releases/latest names (read by install.sh,
+      # `fastsecrets update` and the tap job). GitHub makes a new full release the latest
+      # unless told otherwise, so a plain tag on an older line (a 0.5.x after 0.6.0) took it
+      # in the scratch repository, and install.sh, `fastsecrets update` and the tap would go
+      # back to the older version. So a plain tag gets --latest only when no full release
+      # (drafts and pre-releases left out, every page of the list) has a higher version, and
+      # --latest=false otherwise. Versions compare as numbers; vX.Y.Z-suffix is lower than
+      # vX.Y.Z; a tag that is neither vX.Y.Z nor vX.Y.Z-suffix is ignored. A list that fails
+      # fails the job before the release is made: it never falls back to --latest. On an
+      # error gh prints the error body to standard output, so only its exit status is read.
+      # Two plain tags pushed at once can each find no higher release: push one at a time
+      # (RELEASE-CHECKLIST.md). A candidate is never the latest.
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          # Unquoted below on purpose: two flags for a candidate, nothing for a release.
-          CANDIDATE_FLAGS: ${{ contains(github.ref_name, '-') && '--prerelease --latest=false' || '' }}
+          CANDIDATE: ${{ contains(github.ref_name, '-') }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag $CANDIDATE_FLAGS --title "$GITHUB_REF_NAME" --generate-notes \
+          if [ "$CANDIDATE" = true ]; then
+            set -- --prerelease --latest=false
+          else
+            list="$RUNNER_TEMP/full-releases.txt"
+            rc=0
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$list" || rc=$?
+            [ "$rc" -eq 0 ] || { echo "::error::cannot list the releases of $GITHUB_REPOSITORY (gh exit $rc): no release is made"; exit 1; }
+            rc=0
+            higher="$(awk -v tag="$GITHUB_REF_NAME" '
+              # kind: 0 not a version tag, 1 vX.Y.Z, 2 vX.Y.Z-suffix; n[1..3] its numbers.
+              function parse(s, n,   core) {
+                if (s !~ /^v[0-9]+\.[0-9]+\.[0-9]+(-.+)?$/) return 0
+                core = substr(s, 2); sub(/-.*/, "", core); split(core, n, ".")
+                return index(s, "-") ? 2 : 1
+              }
+              # 1 when version a is higher than version b.
+              function above(a, ka, b, kb,   i) {
+                for (i = 1; i <= 3; i++) { if (a[i] + 0 > b[i] + 0) return 1; if (a[i] + 0 < b[i] + 0) return 0 }
+                return ka == 1 && kb == 2
+              }
+              BEGIN { kt = parse(tag, t); if (kt != 1) exit 2 }
+              { k = parse($0, r); if (k && above(r, k, t, kt)) print $0 }
+            ' "$list")" || rc=$?
+            [ "$rc" -eq 0 ] || { echo "::error::$GITHUB_REF_NAME is not a vX.Y.Z tag, or the release list could not be read (awk exit $rc): no release is made"; exit 1; }
+            if [ -z "$higher" ]; then
+              echo "no full release has a higher version: $GITHUB_REF_NAME becomes the latest release"
+              set -- --latest
+            else
+              echo "full releases with a higher version: $(printf '%s' "$higher" | tr '\n' ' '); $GITHUB_REF_NAME is released, not as the latest"
+              set -- --latest=false
+            fi
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag "$@" --title "$GITHUB_REF_NAME" --generate-notes \
             dist/fastsecrets-*.tar.gz dist/SHA256SUMS dist/fastsecrets.rb install.sh
 
   # Plain tags only, after the release job succeeded; crates-io does not wait for it. A job
   # of its own, so a failed tap update fails only this job: crates-io still runs, and
   # "Re-run failed jobs" runs this job again without `gh release create`, which fails on a
   # release that exists. It pushes the fastsecrets.rb attached to the release, so a re-run
-  # pushes what was released, and only while this tag is the latest release: a re-run of an
-  # old run's tap job after a newer release stops before it writes, so the older formula is
-  # never written back. The tap token is only in the env of the step that writes the tap;
-  # the job level holds only whether it is set, as "true" or "false". These steps are run
-  # by tests/bash/test-release-tap.sh, with stand-ins for gh and base64.
+  # pushes what was released, and only while this tag is the latest release: for a plain tag
+  # on an older line (released with --latest=false), or a re-run of an old run's tap job
+  # after a newer release, it writes nothing and ends with a warning and exit 0, so the
+  # older formula never replaces the newer one. With no tap token it reads the latest release
+  # too, and its warning says whether the owner may push fastsecrets.rb by hand. The tap
+  # token is only in the env of the step that writes the tap; the job level holds only
+  # whether it is set, as "true" or "false". These steps are run by
+  # tests/bash/test-release-tap.sh, with stand-ins for gh and base64.
   tap:
     needs: release
     if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') }}
@@ -345,23 +394,40 @@ jobs:
     env:
       HAVE_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
     steps:
+      # The same read of the latest release as the check below, with the job's own token: a
+      # hand push of an older line's formula would take the tap back to the older version.
       - name: No tap token
         if: env.HAVE_TAP_TOKEN != 'true'
-        run: echo "::warning::HOMEBREW_TAP_TOKEN is not set; the tap is skipped and the owner pushes fastsecrets.rb by hand"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || { echo "::error::HOMEBREW_TAP_TOKEN is not set, and the latest release of $GITHUB_REPOSITORY cannot be read: do not push this release's fastsecrets.rb to the tap until releases/latest names $GITHUB_REF_NAME"; exit 1; }
+          if [ "$latest" = "$GITHUB_REF_NAME" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set; the tap is skipped and the owner pushes fastsecrets.rb by hand"
+          else
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set, and $GITHUB_REF_NAME is not the latest release (that is '$latest'): do not push this release's fastsecrets.rb to the tap, it would replace the newer formula"
+          fi
       - name: The formula attached to the release
         if: env.HAVE_TAP_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern fastsecrets.rb --dir "$RUNNER_TEMP/formula"
-      # With the job's own token, never the tap token.
+      # With the job's own token, never the tap token. A step that passes does not stop the
+      # job, so this one only records the latest release's tag in $RUNNER_TEMP/latest-release
+      # (emptied at the start of every job), and the step that writes the tap goes on only
+      # when that file names this tag.
       - name: This tag is still the latest release
         if: env.HAVE_TAP_TOKEN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" || { echo "::error::cannot read the latest release of $GITHUB_REPOSITORY: the tap is not written"; exit 1; }
-          [ "$latest" = "$GITHUB_REF_NAME" ] || { echo "::error::the latest release is '$latest', not $GITHUB_REF_NAME: the tap is not written (an older formula would replace a newer one)"; exit 1; }
-          echo "$GITHUB_REF_NAME is the latest release"
+          printf '%s\n' "$latest" > "$RUNNER_TEMP/latest-release"
+          if [ "$latest" = "$GITHUB_REF_NAME" ]; then
+            echo "$GITHUB_REF_NAME is the latest release"
+          else
+            echo "the latest release is '$latest', not $GITHUB_REF_NAME: the next step writes nothing to the tap"
+          fi
       # The sha is empty whenever its read fails: on an error gh prints the error body to
       # standard output and skips --jq (cli/cli pkg/cmd/api/api.go, processResponse), so a
       # missing file must not pass that body on as the sha.
@@ -370,6 +436,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
+          # Only for the latest release, as the step above read it: never write without that read.
+          [ -s "$RUNNER_TEMP/latest-release" ] || { echo "::error::the latest release was not read before this step: the tap is not written"; exit 1; }
+          latest="$(cat "$RUNNER_TEMP/latest-release")"
+          if [ "$latest" != "$GITHUB_REF_NAME" ]; then
+            echo "::warning::$GITHUB_REF_NAME is not the latest release (that is '$latest'): the tap is not written, so it keeps the newer formula"
+            exit 0
+          fi
           path=repos/abe238/homebrew-tap/contents/Formula/fastsecrets.rb
           formula="$RUNNER_TEMP/formula/fastsecrets.rb"
           test -s "$formula" || { echo "::error::no formula at $formula, or it is empty: the tap is not written"; exit 1; }

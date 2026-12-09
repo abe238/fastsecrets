@@ -145,13 +145,24 @@ Nothing here is done yet. The repository is local and private until every box is
       four targets (the Mac ones with the chip helper), checks each tarball with
       `scripts/check-package.sh` (`_chip` must answer `yes` on `macos-26` and
       `no: no Secure Enclave` on `macos-26-intel`), writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
-- [ ] **A plain tag on an older line** (a 0.5.x tag after 0.6.0 is out): do not use this
-      workflow for one until this is handled. `gh release create` runs here without
-      `--latest`, and such a release became the repository's latest release (the scratch
-      repository showed it on 2026-12-08 UTC: 0.5.0, made after 0.6.0, took "latest").
-      `releases/latest`, which `install.sh` and `fastsecrets update` read, then points at
-      the older version, and the `tap` job's check passes, so the tap gets the older
-      formula too.
+      With no tap token, push it by hand only when the `tap` job's warning says the owner
+      pushes it; for a tag that is not the latest release the warning says not to.
+- [ ] **One plain tag at a time.** Push a plain tag, wait for its `release` job to finish,
+      then push the next. Two plain tags pushed at once can each find no higher release
+      (below) and each be made the latest, and the one made last wins, whichever version
+      it is.
+- [ ] **A plain tag on an older line** (a 0.5.x tag after 0.6.0 is out). The release job
+      lists every full release (drafts and pre-releases left out) and passes `--latest` to
+      `gh release create` only when none has a higher version than the tag, `--latest=false`
+      otherwise, so `releases/latest`, which `install.sh` and `fastsecrets update` read,
+      stays on the newer release. A list that fails stops the release job before the
+      release is made. The `tap` job then writes nothing to the tap: with the tap token it
+      ends with a warning and exit 0, and with none its warning says not to push this
+      formula to the tap. The `crates-io` job publishes the version as before. Why: without
+      `--latest`, such a release became the latest release (the scratch repository showed
+      it on 2026-12-08 UTC: 0.5.0, made after 0.6.0, took "latest"), and the `tap` job's
+      check would then have passed, so the tap would have gone back too. The fix has run
+      only with stand-ins for `gh` so far (not run yet in a repository).
 - [ ] For a plain tag, two jobs run before the GitHub release is created. First `dry-run`:
       the crate must pass `cargo publish --dry-run --locked`, which packs and builds it,
       uploads nothing and asks for no token (not run yet: a dry run that passes, in the
@@ -195,8 +206,8 @@ Nothing here is done yet. The repository is local and private until every box is
       which need a release job that succeeded, are left behind, so recovery is by hand
       (read from the workflow and GitHub's documentation, not run). Re-run only a failed
       `tap` or `crates-io` job, on its own; neither waits for the other. The `tap` job
-      pushes the `fastsecrets.rb` attached to the release, and stops before it writes when
-      its tag is no longer the latest release. A re-run of the `tap` job on its own
+      pushes the `fastsecrets.rb` attached to the release, and writes nothing, with a
+      warning and exit 0, when its tag is no longer the latest release. A re-run of the `tap` job on its own
       (not run yet); a re-run of the `crates-io` job on its own (not run yet).
 - [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
