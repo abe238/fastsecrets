@@ -185,6 +185,11 @@ impl Recipients {
     pub fn contains(&self, recipient: &str) -> bool {
         self.0.iter().any(|r| r.to_string() == recipient)
     }
+
+    /// Each recipient in list order, in the form `contains` compares. Public keys only.
+    pub fn canonical(&self) -> impl Iterator<Item = String> + '_ {
+        self.0.iter().map(|r| r.to_string())
+    }
 }
 
 /// Reads a store's `recovery.pub` (plan 5.5 item 5): exactly one post-quantum file-key
@@ -927,6 +932,19 @@ mod tests {
         assert!(list(41).header_bytes_with_one_more_file_key() > MAX_HEADER);
         assert!(encrypt(b"x", &list(41)).is_ok());
         assert!(encrypt(b"x", &list(42)).is_err());
+    }
+
+    /// `canonical` gives each recipient once, in list order, a chip key included, each in
+    /// the form `contains` finds.
+    #[test]
+    fn canonical_lists_each_recipient_in_order() {
+        let (_, a) = generate_key();
+        let (_, b) = generate_key();
+        let chip = CHIP_EXAMPLE.trim();
+        let list = parse_recipients(format!("# a\n{a}\n\n  # chip\n{chip}\n{b}").as_bytes()).unwrap();
+        let got: Vec<String> = list.canonical().collect();
+        assert_eq!(got, [a, chip.to_string(), b]);
+        assert!(got.iter().all(|r| list.contains(r)));
     }
 
     #[test]

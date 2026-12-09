@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use zeroize::Zeroizing;
 
-use crate::hidden::{self, Recorded};
+use crate::hidden::{self, add_to_list, put_back, Recorded};
 use crate::{audit, handoff, harden_process, key, pq, util, Config};
 
 /// The crate's `errln!`, with each line in one write: `writeln!` on standard error writes
@@ -74,10 +74,6 @@ const TEST: &str = "fastsecrets recovery test";
 
 /// The subject of the commit that records the recovery key.
 const RECORD: &str = "fastsecrets recovery init: record the recovery key";
-
-/// The line above the recovery key in a recipients list. The bash side tells the recovery
-/// key from a machine by it (`login`, `verify`) until W5, so it stays exactly this.
-const COMMENT: &str = "# recovery (offline key in a passphrase-locked file; see README)";
 
 /// The 32 symbols of a generated passphrase: the capital letters and digits without the
 /// look-alikes 0, 1, I and O.
@@ -1009,40 +1005,6 @@ fn published(plan: &Plan, git: &Git, done: &[String]) -> Result<(), Vec<String>>
     Ok(())
 }
 
-/// Adds the comment line and the key to a recipients list (a newline first if its last
-/// line has none), then checks that the list still parses and that its files' header stays
-/// under the limit (D14); if not, the list is put back. Returns the list as it was.
-fn add_to_list(list: &Path, recipient: &str) -> Result<Vec<u8>, String> {
-    let original = std::fs::read(list).map_err(|e| format!("cannot read {}: {}", list.display(), e.kind()))?;
-    let mut add = Vec::new();
-    if original.last().is_some_and(|&b| b != b'\n') {
-        add.push(b'\n');
-    }
-    add.extend_from_slice(format!("{COMMENT}\n{recipient}\n").as_bytes());
-    let appended = std::fs::OpenOptions::new().append(true).open(list).and_then(|mut f| f.write_all(&add));
-    let check = appended.map_err(|e| format!("cannot write {}: {}", list.display(), e.kind())).and_then(|()| {
-        let r = std::fs::read(list).map_err(|e| format!("cannot read {}: {}", list.display(), e.kind()))?;
-        let r = pq::parse_recipients(&r).map_err(|why| format!("{} with the recovery key: {why}", list.display()))?;
-        if r.header_bytes() > pq::MAX_HEADER {
-            return Err(format!("its files would need up to {} header bytes, over the limit of {}", r.header_bytes(), pq::MAX_HEADER));
-        }
-        Ok(())
-    });
-    match check {
-        Ok(()) => Ok(original),
-        Err(why) => match put_back(list, &original) {
-            Ok(()) => Err(format!("{why}; its list was put back")),
-            Err(not) => Err(format!("{why}; {not}")),
-        },
-    }
-}
-
-/// Puts a list back as it was, through a temp file and a rename: a crash in the middle
-/// never leaves a shortened list. The line of what failed, if it did.
-fn put_back(list: &Path, original: &[u8]) -> Result<(), String> {
-    pq::write_file(list, original).map_err(|e| format!("could not put its list back ({})", e.kind()))
-}
-
 /// Puts `list` back as it was, when `originals` saved it. False, the scope named, when that
 /// failed.
 fn restore_list(originals: &[(PathBuf, Vec<u8>)], list: &Path) -> bool {
@@ -1428,6 +1390,7 @@ fn read_passphrase(prompt: &str) -> Result<Zeroizing<Vec<u8>>, Stop> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hidden::COMMENT;
 
     /// The generated passphrase: 26 symbols of the alphabet in groups of 6, 5, 5, 5 and 5
     /// joined by `-`; the alphabet is 32 distinct symbols with no look-alikes.

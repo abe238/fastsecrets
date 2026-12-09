@@ -278,3 +278,23 @@ fn the_deadline_kills_a_hung_helper() {
     }
     assert!(gone(pid), "the helper outlived the reader");
 }
+
+/// W5 D1: `_recipients` prints a chip key in the form `_pubkey` prints for its key file,
+/// next to a file key, and starts no helper (no key is read).
+#[test]
+fn recipients_matches_pubkey_for_a_chip_key() {
+    let (b, helper, made) = setup("rcpts");
+    b.install(Helper::Good(&helper));
+    let (o, _) = b.run(&["_pubkey"], &made.key_file());
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    let chip = s(&o.stdout);
+    assert_eq!(chip, format!("{}\n", made.recipient()));
+    let (_, file_key) = fastsecrets::pq::generate_key();
+    let list = b.root.join("all.txt");
+    std::fs::write(&list, format!("# chip\n{chip}# file\n{file_key}\n")).unwrap();
+    b.clear_starts();
+    let (o, _) = b.run(&["_recipients", list.to_str().unwrap()], "");
+    assert_eq!(o.status.code(), Some(0), "{}", s(&o.stderr));
+    assert_eq!(s(&o.stdout), format!("key {chip}key {file_key}\n"));
+    assert_eq!(b.starts(), 0, "a helper start");
+}
