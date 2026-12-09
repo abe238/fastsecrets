@@ -1,11 +1,4 @@
-<p align="center">
-  <a href="https://fastsecrets.abediaz.ai">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/banner-dark.webp">
-      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/banner-light.webp" width="880" alt="fastsecrets: The fastest local secrets tool for agents.">
-    </picture>
-  </a>
-</p>
+<h1 align="center">fastsecrets</h1>
 
 <p align="center">
   <strong>Post-quantum encrypted secrets for people and AI agents.</strong>
@@ -51,9 +44,9 @@ outside the store.
 `fastsecrets run` hands values to a program without ever printing them. The read path keeps
 no plaintext cache, and no plaintext copy is kept anywhere by default. (On a Mac,
 `FASTSECRETS_BACKEND=keychain` opts in to a login-keychain copy for other programs; see the
-security model.) With a chip key, a small helper stays running for your user while you use
-secrets, and you can turn it off; see [fast chip reads](#fast-chip-reads-chip-helper).
-[[MEASURE: the helper runs by default ; chipA brief]]
+security model.) With a chip key, a small helper process stays running for your user while
+you use secrets (on by default), and exits after 10 minutes without a read. Turn it off
+with `fastsecrets chip-helper off`; see [fast chip reads](#fast-chip-reads-chip-helper).
 
 ## Install
 
@@ -116,7 +109,6 @@ keychain unless you opt in with `FASTSECRETS_BACKEND=keychain`. It never touches
 store: run again, it reports there is nothing to do. With a chip key, make the recovery key
 next: `fastsecrets recovery init` (see [Machines](#machines)). When it makes a chip key,
 `init` also says on standard error that a helper stays running and how to turn it off.
-[[MEASURE: init's helper line ; chipA brief item 7]]
 
 To use the store from more machines, give it a private git remote
 (`git -C ~/.fastsecrets/store remote add origin URL && git -C ~/.fastsecrets/store push -u origin HEAD`)
@@ -132,8 +124,8 @@ and enroll each machine (below).
   five names costs one decrypt per scope file, the same as one name.
 - **No plaintext cache on the read path.** `get` and `run` write no decrypted value to disk.
   Every call decrypts from the ciphertext again, and with a Secure Enclave key every call
-  uses the chip. The chip helper that stays running holds the chip key's handle, never a
-  value or a file key. [[MEASURE: the helper runs by default ; chipA brief]] The only thing
+  uses the chip. The chip helper that stays running (on by default) holds the chip key's
+  handle, never a value or a file key. The only thing
   reads cache is a names-only index (which scope holds which name, macOS only), so a warm
   read decrypts one scope instead of all. (The macOS keychain cache below is a separate,
   bash-side feature that the native `get` and `run` never read. `get --copy` and a `run`
@@ -175,7 +167,6 @@ fastsecrets decrypts from the store on every read: with a key file in the binary
 chip key in the Secure Enclave. With a chip key, a process of fastsecrets stays running by
 default too: the chip helper, which holds only the key's handle, never a value (see
 [fast chip reads](#fast-chip-reads-chip-helper)).
-[[MEASURE: the helper runs by default ; chipA brief]]
 
 - **Prompts and hangs.** Login keychain access can raise an "allow access" or password
   dialog. An agent, an SSH session or a sandbox has no screen to answer it, so the call can
@@ -262,7 +253,7 @@ fastsecrets run --mask --env-file .fastsecrets -- npm test
 - **Deleting is for the person.** In a shell recognized as an agent's (the same check that
   turns on `--mask`), `rm`, `login rm`, `purge` and `edit --reencrypt` refuse with exit 1 and
   one line asking the person to run that command in their own terminal; nothing changes.
-  So does `rekey`. [[MEASURE: rekey refuses in an agent shell ; W7 brief]]
+  So does `rekey`.
   `set` and `login set` still create and replace values there, except after a machine
   was removed from `recipients/` and before the person re-encrypts (that write would cut
   the machine off), and a write there leaves expired secrets in place where a person's
@@ -298,10 +289,13 @@ Tested so far: an Apple M5 Pro makes and reads chip keys, and CI makes them on G
 silicon macOS 26 machine. GitHub's Intel macOS 26 machine, which has no Secure Enclave, makes
 a key file. An Intel Mac with a T2 chip was not tested. Reads with the screen locked were
 tested on the M5 (build 0a451df) through a two-minute lock, from a shell, a launchd job and
-SSH, all served by the helper that stays running
+SSH, all served by the helper that stays running. Sleep and wake were tested on the same
+build: every read was right before sleep, during dark wakes, after the wake with the screen
+locked, and after login, with the helper on and off
 ([evidence](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t24-at-mac/)).
-Not tested yet: sleep and wake, and a read after a restart before login.
-[[MEASURE: the T24 sleep and wake and restart cases ; plan T24, release candidate gate]]
+That build predates the helper default: its "on" reads used the old opt-in marker.
+Not tested yet: a read after a restart, before login.
+[[MEASURE: the T24 restart case ; plan T24, release candidate gate]]
 
 Stores are standard age files. Tested with stock age: key files with age 1.3.2 and 1.4.0;
 chip keys with age 1.4.0 and age-plugin-se 0.3.0.
@@ -313,11 +307,9 @@ copied, not against a process on this Mac using it.
 
 ## Fast chip reads (`chip-helper`)
 
-[[MEASURE: this whole section describes the helper as on by default ; chipA brief]]
-
 With a Secure Enclave key, a small helper program stays running for your user while you use
-secrets, so a chip read does not start a helper of its own. It exits after 10 minutes
-without a read. Turn it off and on in your own terminal: in an agent's shell `on` and `off`
+secrets, so a chip read does not start a helper of its own. This is on by default. It exits
+after 10 minutes without a read. Turn it off and on in your own terminal: in an agent's shell `on` and `off`
 refuse with one line and change nothing.
 
 ```bash
@@ -331,9 +323,12 @@ fastsecrets chip-helper on
 
 - **What starts it:** a native `get` or `run` that reads with the chip key while no helper
   runs. A job of your own that reads with `get` or `run` on a schedule keeps it up while that
-  job runs: a read every 5 minutes means it never exits. The hourly sync job never starts it,
-  and neither does a read under `sudo`; those reads use a helper that is already running, or
-  start a helper for that one read, as with fast chip reads off.
+  job runs: a read every 5 minutes means it never exits.
+- **What never starts it:** the hourly sync job, and every read a bash command makes (`load`,
+  `list`, `verify`, `edit`, `export`, `get --copy` and the others read through the binary's
+  `_decrypt`). Those reads use a helper that is already running, or start a helper for that
+  one read, as with fast chip reads off. A read under `sudo` (as root) never starts it and
+  never uses your helper: it starts a helper for that one read.
 - **What runs:** one background process for your user. It answers only your own user on a
   socket in `run/` in the state folder. No login item, no launchd job.
 - **What it costs:** while it runs it keeps this Mac's chip key loaded. The key still cannot
@@ -363,7 +358,7 @@ fastsecrets set NAME [--scope S] [--ttl 2h]    create or replace (prompts, or st
 fastsecrets set NAME --run-only                an agent may use it with run, never see it
 fastsecrets rm NAME [--scope S]                delete (people only; also: delete, remove)
 fastsecrets edit [--reencrypt] [--logins] [S]  edit a whole scope in $EDITOR (people only)
-fastsecrets rekey                              re-encrypt every scope to its current list (people only)
+fastsecrets rekey                              re-encrypt the scopes this machine reads (people only)
 fastsecrets purge                              drop secrets past their time limit (people only)
 fastsecrets login set|get|list|rm              website logins
 fastsecrets load [--no-pull] [--render PATH]   pull and verify; with FASTSECRETS_BACKEND=keychain fill the login keychain
@@ -379,15 +374,13 @@ fastsecrets update [--check]                   upgrade to the latest release (ho
 fastsecrets help [COMMAND] | version | setup-libexec
 ```
 
-[[MEASURE: the rekey line ; W7 brief]]
-
 SPEC for `run`: `NAME`, `VAR=NAME`, or `VAR=login:SITE[:FIELD]` (FIELD: password, username,
 url, note). `--env-file FILE` adds the SPECs written in FILE as `VAR=fastsecrets://NAME` lines
 (no logins); with it, a SPEC on the command line is optional. Exit codes: 0 success, 1 failure (missing, expired, refused), 2 usage error; `run`
 exits with the program's status (126 / 127 when it cannot be executed / is not found).
 
 `get`, `run`, `key`, `recovery`, `rekey` and `chip-helper` are answered by the binary.
-[[MEASURE: rekey is native ; W7 brief]] Every other command, `get --copy`, and a `run` with a
+Every other command, `get --copy`, and a `run` with a
 website login are handed to the bash scripts in `<prefix>/libexec/fastsecrets/<version>/`,
 found next to the binary itself and never on PATH.
 
@@ -397,9 +390,9 @@ found next to the binary itself and never on PATH.
 |---|---|---|
 | `FASTSECRETS_DIR` | `~/.fastsecrets/store` | the store (a git repository) |
 | `FASTSECRETS_KEY` | `~/.fastsecrets/key.txt` | this machine's key |
-| `FASTSECRETS_STATE_DIR` | `~/.fastsecrets/state` | access log, sync log, index; for fast chip reads, the marker `chip-helper.off` and the folder `run/` [[MEASURE: the off marker ; chipA brief]] |
+| `FASTSECRETS_STATE_DIR` | `~/.fastsecrets/state` | access log, sync log, index; for fast chip reads, the marker `chip-helper.off` and the folder `run/` |
 | `FASTSECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
-| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt`, `rekey`, `set --no-run-only`, `chip-helper on` and `chip-helper off` refused; run-only secrets never printed) [[MEASURE: rekey refused ; W7 brief]] |
+| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt`, `rekey`, `set --no-run-only`, `chip-helper on` and `chip-helper off` refused; run-only secrets never printed) |
 | `FASTSECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
 | `FASTSECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
 | `FASTSECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
@@ -415,9 +408,11 @@ A scope is a recipients list. `store/<scope>.env.age` is encrypted only to the p
 `recipients/<scope>.txt`, so a machine outside that list cannot read it even while holding the
 file. The boundary is cryptography, not convention or file permissions. `init` makes `all`;
 make more by writing `recipients/<scope>.txt` and `fastsecrets set NAME --scope <scope>`. A
-name lives in one scope only. Scope names are lowercase letters, digits, `_` and `-`, and
-Windows device names (`con`, `nul` and the like) are refused.
-[[MEASURE: the lowercase rule and the device-name refusal, plan 5.7 item 3 and B8, not in the code at 9f10d06 ; W7 phase 2]]
+name lives in one scope only. Scope names use lowercase letters, digits, `_` and `-` only,
+do not start with `-`, and are not a Windows device name (`con`, `prn`, `aux`, `nul`,
+`com0` to `com9`, `lpt0` to `lpt9`). Any other name is refused with one line that names it.
+In a store you pulled, rename such a store file and `recipients/NAME.txt` to a scope name
+with `git mv`.
 Website logins default to a scope named `mac` when the store
 has one (a scope kept to your desktops), else to `all` while `all` reaches only this machine
 (a recovery key aside). When `all` is shared with other machines, `login set` asks for
@@ -468,13 +463,12 @@ A server can pull with a read-only deploy key; it can then read but never rewrit
 `fastsecrets edit --reencrypt <scope>` for each scope, or `fastsecrets rekey` for all of them,
 in your own terminal (an agent's shell refuses both). It already read the current values,
 and git history keeps every old ciphertext, so rotate the secrets at their source too.
-[[MEASURE: rekey for all scopes, refused in an agent shell ; W7 brief]]
 
-**Changing keys (`rekey`):** [[MEASURE: this paragraph and its list describe rekey as the W7 brief specifies it ; W7 brief]]
-`fastsecrets rekey` re-encrypts every scope this machine can read to the current recipients
-lists, in one step, and names each scope moved, failed, not readable here, or changed during
-the run. A scope this machine cannot read is finished from a machine that can, with
-`fastsecrets edit --reencrypt <scope>`.
+**Changing keys (`rekey`):** the person runs `fastsecrets rekey` in their own terminal, on a
+machine whose key is on the lists; an agent's shell refuses it. It re-encrypts every scope
+this machine can read to the current recipients lists, in one step, and names each scope
+moved, failed, not readable here, or changed during the run. A scope this machine cannot
+read is finished from a machine that can, with `fastsecrets edit --reencrypt <scope>`.
 
 - It makes one commit per store file, and one push each when there is a remote, so a scope
   with secrets and website logins gives two. If it stops in the middle, the files it already
@@ -482,6 +476,9 @@ the run. A scope this machine cannot read is finished from a machine that can, w
 - The limit: `rekey` does not protect what was already encrypted and pushed. Old files stay
   in the git history and on the remote under the old keys. If a value is believed exposed,
   replace it at its provider.
+- When no recovery key is recorded and it leaves scopes that only a chip key reads, it
+  warns on standard error, and the exit code does not change:
+  `a chip key has no recovery key: if this Mac is lost, so is every scope it alone reads (fastsecrets recovery init)`.
 - To change this machine's own key, run it twice. First add the new key to the lists, then
   `rekey`. Then switch the key file to the new key, remove the old key from the lists, and
   `rekey` again. A write never leaves a scope that this machine's current key cannot read,
@@ -502,7 +499,7 @@ named: finish it from a machine that can, with `fastsecrets edit --reencrypt <sc
 then on every write keeps the recovery key on the list. Keep the file and the passphrase in
 two different places. `fastsecrets recovery test FILE` proves they
 still open every scope. `fastsecrets verify` fails a store that has a chip key and no
-recovery key. [[MEASURE: verify's chip-key check ; W7 brief]] With only the file, the
+recovery key, and a recipients list that lacks the recorded recovery key. With only the file, the
 passphrase and a copy of the store, stock age opens a scope (it asks for the passphrase):
 
 ```bash
@@ -520,15 +517,6 @@ not tried yet. Two behaviors to know:
   until the rule is removed.
 
 ## Security model
-
-<p align="center">
-  <a href="https://fastsecrets.abediaz.ai/#security">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/architecture-dark.webp">
-      <img src="https://raw.githubusercontent.com/abe238/fastsecrets/main/.github/assets/architecture-light.webp" width="880" alt="Architecture of fastsecrets. A coding agent and a voice agent call fastsecrets run --mask, the native Rust reader. It reads ciphertext from the scope files in a git repo, decrypts in-process with this machine's key (a key file, mode 600, or a Secure Enclave key that stays in the chip) and hands values to your command in its environment, nothing printed. The tools for set, edit and init write the scope files and commit. Dashed lines: git push and pull to a private git remote, and load with an hourly sync to other machines, each with its own key. Each scope is encrypted only to the keys in recipients/&lt;scope&gt;.txt.">
-    </picture>
-  </a>
-</p>
 
 Protects against:
 
