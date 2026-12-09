@@ -584,6 +584,33 @@ fn a_refused_file_name_is_shown_without_its_control_bytes() {
     assert!(err.contains("'GOOD': not read: scope b?[31m: entry type \"X25519\""), "{err}");
 }
 
+/// A store file name with bytes outside printable ASCII: U+009B (a C1 control some
+/// terminals take as the start of an escape) and U+202E (it turns the text after it
+/// around). Each such byte is shown as `?`, one per byte, as bash shows it: in the
+/// scope-name refusal, and in the policy refusal of a file whose name breaks the rule too.
+/// fast.log keeps its own rule (control bytes only).
+#[test]
+fn a_file_name_outside_printable_ascii_is_shown_with_a_question_mark_per_byte() {
+    for (tag, name, shown) in [("c1", "x\u{9b}31m", "x??31m"), ("bidi", "a\u{202e}b", "a???b")] {
+        let s = Sandbox::new(&format!("name-{tag}"));
+        s.scope("good.env.age", b"GOOD=g-dummy-1\n");
+        let f = s.store().join(format!("{name}.env.age"));
+        std::fs::copy(s.store().join("good.env.age"), &f).unwrap();
+        let o = s.get(&["GOOD"]);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!((code(&o), o.stdout.len()), (1, 0), "{tag}: {err}");
+        assert!(err.contains(&format!("'GOOD': not read: store/{shown}.env.age: not a scope name")), "{tag}: {err}");
+        assert!(!err.contains(name), "{tag}: the name as it is reached the terminal");
+        let log = String::from_utf8_lossy(&read(&s.state().join("fast.log"))).into_owned();
+        assert!(log.contains(&format!("refused store/{name}.env.age: ")), "{tag}: {log}");
+        std::fs::write(&f, fixture("x25519-go-age-1.4.0.age")).unwrap();
+        let o = s.get(&["GOOD"]);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(err.contains(&format!("'GOOD': not read: scope {shown}: entry type \"X25519\"")), "{tag}: {err}");
+        assert!(!err.contains(name), "{tag}: the name as it is reached the terminal");
+    }
+}
+
 /// an armored scope with a blank line before the BEGIN line
 /// is a scope `age -d` reads. Its own name is found, and a second copy of a name in it is
 /// refused as a duplicate, cold and warm.

@@ -537,6 +537,15 @@ fn check_needs_no_key_and_cleans_names() {
     let want = format!("{}/a?[2J?b?.age: refused: entry type \"X25519\" is not an allowed post-quantum type\n", dir.display());
     assert_eq!((code(&o), String::from_utf8_lossy(&o.stdout).into_owned()), (4, want));
     assert!(o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
+    // The folder part is the caller's and keeps its letters; in the file name each byte
+    // outside printable ASCII is `?` (U+009B, U+202E: a name can come with a pull).
+    let cafe = s.root.join("caf\u{e9}");
+    std::fs::create_dir(&cafe).unwrap();
+    let c1 = cafe.join("x\u{9b}31m\u{202e}.age");
+    std::fs::write(&c1, fixture("x25519-go-age-1.4.0.age")).unwrap();
+    let o = s.cmd().arg("_check").arg(&c1).output().unwrap();
+    let want = format!("{}/x??31m???.age: refused: entry type \"X25519\" is not an allowed post-quantum type\n", cafe.display());
+    assert_eq!((code(&o), String::from_utf8_lossy(&o.stdout).into_owned()), (4, want));
     // No file (a glob that matched nothing), a missing file, a folder: 0 and nothing printed.
     for args in [vec![], vec![dir.join("missing.age")], vec![dir.clone()]] {
         let o = s.cmd().arg("_check").args(&args).output().unwrap();

@@ -164,7 +164,7 @@ fn run() -> i32 {
             refused += 1;
             errln!(
                 "{REKEY}: not read: store/{}: refused: {why}. Nothing is read from a store that holds a file this tool refuses; restore or remove that file with git",
-                String::from_utf8_lossy(&util::sanitize(n.as_bytes()))
+                util::printable_name(n.as_bytes())
             );
         }
     }

@@ -462,11 +462,7 @@ pub(crate) fn read_scopes(store: &Path, me: &str) -> Result<Vec<Scope>, Vec<Stri
         }))
     {
         if scope.is_some_and(|s| !crate::store::scope_name_ok(s)) {
-            bad.push(format!(
-                "{folder}/{}: {}",
-                String::from_utf8_lossy(&util::sanitize(n.as_bytes())),
-                crate::store::NOT_A_SCOPE_NAME
-            ));
+            bad.push(format!("{folder}/{}: {}", util::printable_name(n.as_bytes()), crate::store::NOT_A_SCOPE_NAME));
         }
     }
     if !bad.is_empty() {
@@ -1158,7 +1154,7 @@ fn test(cfg: &Config, file: &Path) -> i32 {
         errln!("  recipients/: no recipients list holds this key");
     }
     for n in &lists {
-        let shown = String::from_utf8_lossy(&util::sanitize(n.as_bytes())).into_owned();
+        let shown = util::printable_name(n.as_bytes());
         match std::fs::read(store.join("recipients").join(n)).map_err(|e| e.kind().to_string()).and_then(|t| pq::parse_recipients(&t)) {
             Ok(r) if r.contains(rkey.recipient()) => errln!("  recipients/{shown}: holds this key"),
             Ok(_) => {
@@ -1178,7 +1174,7 @@ fn test(cfg: &Config, file: &Path) -> i32 {
     });
     let mut bad = 0;
     for n in &files {
-        let shown = String::from_utf8_lossy(&util::sanitize(n.as_bytes())).into_owned();
+        let shown = util::printable_name(n.as_bytes());
         let opened = std::fs::read(store.join("store").join(n))
             .map(|ct| pq::decrypt(&ct, &[rkey.identity() as &dyn age::Identity]))
             .unwrap_or(pq::Opened::Error("cannot be read"));

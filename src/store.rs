@@ -51,11 +51,12 @@ pub fn list_scopes(store_dir: &Path) -> io::Result<Vec<OsString>> {
     Ok(out)
 }
 
-/// The scope's display name, as bash prints it: `basename "$f" .env.age`.
+/// The scope's display name, as bash prints it: `basename "$f" .env.age`, with every byte
+/// outside printable ASCII as `?` (`util::printable_name`; a scope name that passes the
+/// rule has none).
 pub fn scope_label(file: &OsString) -> String {
     let b = file.as_bytes();
-    let b = b.strip_suffix(b".env.age").unwrap_or(b);
-    String::from_utf8_lossy(b).into_owned()
+    crate::util::printable_name(b.strip_suffix(b".env.age").unwrap_or(b))
 }
 
 /// Bash reads the plaintext through command substitution, which drops every NUL byte

@@ -558,30 +558,28 @@ pub(crate) fn read_names(cmd: &str, names: &[Vec<u8>], t0: Instant) -> Result<Re
         return Err(fail_all(cmd, names, &format!("no scopes in {}", store_dir.display())));
     }
     trace::mark("scopes listed");
-    // A label goes into messages on the terminal, so the control bytes of a file name become
-    // `?` in it (as they do in fast.log): a file name cannot put an escape sequence there.
-    let label = |f: &OsString| String::from_utf8_lossy(&util::sanitize(store::scope_label(f).as_bytes())).into_owned();
+    // A label goes into messages on the terminal, so every byte of a file name outside
+    // printable ASCII becomes `?` in it (store::scope_label): a file name cannot put an
+    // escape sequence or a bidi override there.
     let scopes: Vec<Scope> = files
         .into_iter()
-        .map(|f| Scope { label: label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
+        .map(|f| Scope { label: store::scope_label(&f), bytes: std::fs::read(store_dir.join(&f)).ok(), file: f })
         .collect();
     // The scope-name rule (B8), before any key is used: a scope file whose name breaks it is
     // refused, as `_check_store` refuses it for the bash commands. A file the policy refuses
     // is named instead when there is one, as before the rule, and as bash names it first.
     if let Some(bad) = scopes.iter().find(|s| !s.file.as_bytes().strip_suffix(b".env.age").is_some_and(store::scope_name_ok)) {
+        // fast.log keeps its own rule: control bytes only.
+        let logged = |b: &[u8]| String::from_utf8_lossy(&util::sanitize(b)).into_owned();
         let why = match policy_refusal(&scopes) {
             Some((s, why)) => {
-                audit::fast(&cfg.state_dir, &format!("refused {}: {why}", s.label), 0.0, names);
+                let b = s.file.as_bytes();
+                audit::fast(&cfg.state_dir, &format!("refused {}: {why}", logged(b.strip_suffix(b".env.age").unwrap_or(b))), 0.0, names);
                 format!("scope {}: {why}", s.label)
             }
             None => {
-                let why = format!(
-                    "store/{}: {}",
-                    String::from_utf8_lossy(&util::sanitize(bad.file.as_bytes())),
-                    store::NOT_A_SCOPE_NAME
-                );
-                audit::fast(&cfg.state_dir, &format!("refused {why}"), 0.0, names);
-                why
+                audit::fast(&cfg.state_dir, &format!("refused store/{}: {}", logged(bad.file.as_bytes()), store::NOT_A_SCOPE_NAME), 0.0, names);
+                format!("store/{}: {}", util::printable_name(bad.file.as_bytes()), store::NOT_A_SCOPE_NAME)
             }
         };
         return Err(refuse(cmd, names, &why));

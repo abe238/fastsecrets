@@ -100,6 +100,33 @@ eq "list reads the store again" "$(S list 2>/dev/null | grep -c ALPHA)" "1"
 out="$(S verify 2>&1)"; r=$?
 eq "verify passes again ($(printf '%s\n' "$out" | grep -E '^(problem|warning)' | head -3 | tr '\n' ';'))" "$r" "0"
 
+# ---- a store file name outside printable ASCII ----------------------------------------
+# U+009B (a C1 control some terminals take as the start of an escape) and U+202E (a bidi
+# override) in the name of a store file that comes with a pull: list and verify name it,
+# and its list, with a ? for each byte outside printable ASCII. A file the policy refuses
+# too gets _check's line, cleaned the same way. The expected text is written out: this
+# script runs in a UTF-8 locale, where a bash range would match by character.
+stop="Nothing is read from a store that holds a file this tool refuses"
+rule="not a scope name (a-z, 0-9, _ and - only, not starting with -, and not a Windows device name)"
+bad1="$TESTS/../fixtures/bad/classic-x25519.age"
+for i in 1 2; do
+  case "$i" in
+    1) n="$(printf 'x\302\23331m')"; shown='x??31m' ;;
+    2) n="$(printf 'a\342\200\256b')"; shown='a???b' ;;
+  esac
+  for src in "$FASTSECRETS_DIR/store/mac.env.age" "$bad1"; do
+    cp "$src" "$FASTSECRETS_DIR/store/$n.env.age"
+    for c in list verify; do
+      out="$(S "$c" 2>&1 >/dev/null)"; r=$?
+      eq "$shown from ${src##*/}: $c stops" "$r" "1"
+      has "$shown from ${src##*/}: $c names it" "$out" "fastsecrets $c: not read: store/$shown.env.age: refused: $rule. $stop; rename it and recipients/$shown.txt to a scope name with git mv"
+      [ "$src" = "$bad1" ] && has "$shown from ${src##*/}: $c gives _check's line" "$out" "fastsecrets $c: not read: store/$shown.env.age: refused: entry type"
+      case "$out" in *"$n"*) fail "$shown from ${src##*/}: $c: the name as it is reached the terminal" ;; *) pass ;; esac
+    done
+    rm -f "$FASTSECRETS_DIR/store/$n.env.age"
+  done
+done
+
 # ---- a recipients list or recovery.pub the binary will not read (D2) ----------------
 # A scope only the server reads, so that load asks whether this machine is in its list.
 printf '# server\n%s\n' "$SERVER" >"$FASTSECRETS_DIR/recipients/srv.txt"

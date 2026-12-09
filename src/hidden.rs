@@ -280,7 +280,8 @@ fn decrypt(args: &[OsString]) -> i32 {
 
 /// `_check [FILE...]`: the policy pre-pass (W5), one process for all of a command's files,
 /// no key read. For each file the policy refuses, one line on standard output: the file as
-/// given (control bytes replaced), `: refused: ` and the reason `_decrypt` gives, from the
+/// given (control bytes replaced in its folder part, every byte outside printable ASCII in
+/// its name), `: refused: ` and the reason `_decrypt` gives, from the
 /// functions `pq::decrypt` calls. 4 when any was refused, else 0 (no file at all included).
 /// A file that cannot be read or holds no readable age header is not refused here:
 /// `_decrypt` gives it 5. A failed write is 1.
@@ -291,7 +292,12 @@ fn check(args: &[OsString]) -> i32 {
         let Ok(ct) = std::fs::read(f) else { continue };
         let Ok(h) = pq::inspect(&ct) else { continue };
         if let Err(why) = pq::check(&h) {
-            out.push_str(&String::from_utf8_lossy(&util::sanitize(f.as_bytes())));
+            // The folder part is the caller's (`store/` from bash; a person's own path keeps
+            // today's rule); the file name can come with a pull: `util::printable_name`.
+            let b = f.as_bytes();
+            let cut = b.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
+            out.push_str(&String::from_utf8_lossy(&util::sanitize(&b[..cut])));
+            out.push_str(&util::printable_name(&b[cut..]));
             out.push_str(": refused: ");
             out.push_str(&why);
             out.push('\n');
