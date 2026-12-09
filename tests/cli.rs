@@ -740,19 +740,45 @@ fn an_index_that_is_not_a_regular_file_is_ignored() {
 
 /// macOS: which libraries a software-key read loads. Built with `--features
 /// prelink-frameworks` it links Security.framework and CoreFoundation at launch (this is also
-/// the detector's positive control, run by CI's macOS test legs); the default build's
-/// software-key read loads neither.
+/// the detector's positive control, run by CI's macOS test legs); the default build links
+/// neither, and its software-key read loads neither.
+/// Two halves. The launch-time links, from the binary's load commands (`otool -L`), hold
+/// everywhere. The loader's own list (`DYLD_PRINT_LIBRARIES`) shows what a read loads at run
+/// time, but GitHub's macOS runners load CoreFoundation and Security into every process, a
+/// C program that links only libSystem included (seen on macos-15 and macos-26). Where
+/// `--version` already lists a framework, the run-time half cannot see this binary's own
+/// loads: it is skipped there on CI only (`CI` set), and fails anywhere else.
 #[cfg(target_os = "macos")]
 #[test]
 fn software_key_read_loads_the_frameworks_only_in_the_prelinked_build() {
+    let prelinked = cfg!(feature = "prelink-frameworks");
+    let bin = env!("CARGO_BIN_EXE_fastsecrets");
+    let otool = std::process::Command::new("/usr/bin/otool").args(["-L", bin]).output().unwrap();
+    assert!(otool.status.success(), "otool -L failed: {}", String::from_utf8_lossy(&otool.stderr));
+    let linked = String::from_utf8_lossy(&otool.stdout);
+    assert!(linked.contains("/usr/lib/libSystem.B.dylib"), "otool listed nothing: {linked}");
+
     let s = Sandbox::new("dyld");
     s.scope("a.env.age", b"FOO=1\n");
+    let base = s.cmd().arg("--version").env("DYLD_PRINT_LIBRARIES", "1").output().unwrap();
+    let base = String::from_utf8_lossy(&base.stderr);
     let o = s.cmd().args(["get", "FOO"]).env("DYLD_PRINT_LIBRARIES", "1").output().unwrap();
     assert_eq!((code(&o), o.stdout.as_slice()), (0, b"1".as_slice()));
     let libs = String::from_utf8_lossy(&o.stderr);
     assert!(libs.contains("/usr/lib/libSystem.B.dylib"), "the loader listed nothing: {libs}");
     for lib in ["CoreFoundation.framework", "Security.framework"] {
-        assert_eq!(libs.contains(lib), cfg!(feature = "prelink-frameworks"), "{lib}");
+        assert_eq!(linked.contains(lib), prelinked, "{lib} in the load commands");
+        if prelinked {
+            assert!(libs.contains(lib), "{lib} linked but not loaded");
+        } else if base.contains(lib) {
+            assert!(
+                std::env::var_os("CI").is_some(),
+                "this machine loads {lib} into every process (--version lists it): the run-time check cannot run here"
+            );
+            eprintln!("NOTE: {lib} is loaded into every process here (CI runner); run-time half skipped, load commands checked");
+        } else {
+            assert!(!libs.contains(lib), "{lib} loaded by a software-key read");
+        }
     }
 }
 
