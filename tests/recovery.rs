@@ -337,8 +337,8 @@ fn a_name_that_is_not_a_scope_name_stops_it_before_any_key() {
     std::fs::write(t.list("all"), format!("# me\n{}\n", t.me)).unwrap();
     t.publish();
     let file = t.s.root.join("rk.age");
-    let tail = "not a scope name (a-z, 0-9, _ and - only, and not a Windows device name)";
-    for (list, store_file) in [(Some("Prod"), None), (None, Some("CON.env.age")), (Some("con"), Some("Prod.logins.age"))] {
+    let tail = "not a scope name (a-z, 0-9, _ and - only, not starting with -, and not a Windows device name)";
+    for (list, store_file) in [(Some("Prod"), None), (None, Some("CON.env.age")), (Some("con"), Some("Prod.logins.age")), (Some("-x"), None)] {
         if let Some(l) = list {
             std::fs::write(t.list(l), format!("# me\n{}\n", t.me)).unwrap();
         }
