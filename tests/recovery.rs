@@ -85,6 +85,17 @@ struct T {
     me: String,
 }
 
+/// Every test that made a T: no decoy was started. Not while a test is already failing: a
+/// second panic would abort the run. Runs before the sandbox is removed.
+impl Drop for T {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let starts = self.decoy_starts();
+            assert!(starts.is_empty(), "stock age was run: {starts}");
+        }
+    }
+}
+
 impl T {
     fn new(tag: &str) -> T {
         let s = Sandbox::new(&format!("rec-{tag}"));
@@ -105,6 +116,17 @@ impl T {
         std::fs::create_dir_all(root.join("stubs")).unwrap();
         for c in ["security", "osascript", "launchctl", "crontab", "sudo", "pbcopy", "pbpaste"] {
             exec_file(&root.join("stubs").join(c), "#!/bin/sh\nexit 1\n");
+        }
+        // Decoys named age, age-keygen and age-plugin-se, first on PATH: each start writes a
+        // line to decoys/decoys.log and fails, and the drop of T fails the test if there is
+        // one. No helper runs stock age (W5), and the helpers add Homebrew's folders at the
+        // end of PATH, where an installed age may be.
+        std::fs::create_dir_all(root.join("decoys")).unwrap();
+        for c in ["age", "age-keygen", "age-plugin-se"] {
+            exec_file(
+                &root.join("decoys").join(c),
+                &format!("#!/bin/sh\nprintf '%s\\n' \"${{0##*/}} $*\" >>'{}'\nexit 1\n", root.join("decoys/decoys.log").display()),
+            );
         }
         // git, except that a pull first runs gate/on-pull when that is there, and waits
         // while gate/block exists, until gate/go appears (at most two minutes); each waiting
@@ -134,6 +156,11 @@ impl T {
         t
     }
 
+    /// The lines the decoys of `new` wrote, one per start.
+    fn decoy_starts(&self) -> String {
+        std::fs::read_to_string(self.s.root.join("decoys/decoys.log")).unwrap_or_default()
+    }
+
     /// FASTSECRETS_DIR: the store's top (recipients/, store/, recovery.pub).
     fn dir(&self) -> PathBuf {
         self.s.home().join(".fastsecrets/store")
@@ -160,7 +187,15 @@ impl T {
             .envs(old_names(root))
             .env("FASTSECRETS_BACKEND", "age")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("PATH", format!("{}:{}:/usr/bin:/bin", root.join("stubs").display(), root.join("gitwrap").display()))
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}:{}:/usr/bin:/bin",
+                    root.join("decoys").display(),
+                    root.join("stubs").display(),
+                    root.join("gitwrap").display()
+                ),
+            )
             .current_dir(root);
         c
     }
