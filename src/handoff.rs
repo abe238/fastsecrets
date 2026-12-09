@@ -1,6 +1,6 @@
 //! The front door's hand-off to the bash side, and `setup-libexec` (DESIGN section 9).
 //!
-//! `get`, `run`, `key`, `recovery` and `chip-helper` are answered natively. Every other
+//! `get`, `run`, `key`, `recovery`, `rekey` and `chip-helper` are answered natively. Every other
 //! command, `get --copy`, and a `run` with a website login spec are handed to
 //! `fastsecrets-<command>` in the folder of this binary's own version:
 //! `<dir of the canonicalized executable>/../libexec/fastsecrets/<CARGO_PKG_VERSION>` (plan
@@ -17,9 +17,9 @@ use std::sync::atomic::Ordering;
 
 use crate::{CF_ENCODING_AT_EXEC, CF_ENCODING_VAR, SIGPIPE_IGNORED_AT_EXEC};
 
-/// The commands the bash side answers (`help` is the full command list). `key`, `recovery`
-/// and `chip-helper` are not among them: the binary answers them (src/key.rs,
-/// src/recovery.rs, src/chiphelper.rs).
+/// The commands the bash side answers (`help` is the full command list). `key`, `recovery`,
+/// `rekey` and `chip-helper` are not among them: the binary answers them (src/key.rs,
+/// src/recovery.rs, src/rekey.rs, src/chiphelper.rs).
 pub const COMMANDS: &[&str] = &[
     "init", "set", "rm", "list", "edit", "purge", "login", "load", "sync", "verify", "export", "log",
     "update",

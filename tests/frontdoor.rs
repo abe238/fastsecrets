@@ -220,6 +220,27 @@ fn chip_helper_is_answered_by_the_binary() {
     assert!(!marker.exists(), "the chip-helper script ran");
 }
 
+/// `rekey` is answered by the binary (plan 5.8, D13): a `fastsecrets-rekey` script in the
+/// version folder never runs, for `rekey`, `rekey --help`, `help rekey` or a usage error.
+#[test]
+fn rekey_is_answered_by_the_binary() {
+    let p = Prefix::new("rekeynative");
+    let marker = p.root.join("ran");
+    p.stub("rekey", &format!("printf ran >'{}'", marker.display()));
+    p.stub("help", ECHO);
+    for args in [&["rekey", "--help"][..], &["help", "rekey"]] {
+        let o = p.run(args);
+        assert_eq!(o.status.code(), Some(0), "{args:?}");
+        assert!(s(&o.stdout).starts_with("usage: fastsecrets rekey"), "{args:?}: {}", s(&o.stdout));
+    }
+    let o = p.run(&["rekey", "extra"]);
+    assert_eq!(o.status.code(), Some(2), "{}", s(&o.stderr));
+    assert!(s(&o.stderr).contains("usage: fastsecrets rekey"), "{}", s(&o.stderr));
+    let o = p.run(&["rekey"]);
+    assert_eq!(o.status.code(), Some(1), "{}", s(&o.stderr));
+    assert!(!marker.exists(), "the rekey script ran");
+}
+
 #[test]
 fn a_missing_libexec_is_a_clear_error_and_path_is_never_searched() {
     let p = Prefix::new("missing");
@@ -1089,7 +1110,7 @@ fn marking_stubs(p: &Prefix, marker: &Path) {
 
 /// The checked commands (plan D9) with the arguments each is run with, and whether the
 /// binary answers it itself. Usage errors and agent refusals of the handed-off ones come
-/// after the check; those of the native `get`, `run` and `recovery` stay before it.
+/// after the check; those of the native `get`, `run`, `recovery` and `rekey` stay before it.
 const CHECKED: &[(&[&str], bool)] = &[
     (&["set", "NAME"], false),
     (&["set"], false),
@@ -1115,6 +1136,7 @@ const CHECKED: &[(&[&str], bool)] = &[
     (&["run", "NAME", "--", "true"], true),
     (&["recovery", "init"], true),
     (&["recovery", "test", "x"], true),
+    (&["rekey"], true),
 ];
 
 /// Plan D9, through the real binary: every checked command, native and handed off, with and
@@ -1234,6 +1256,9 @@ fn help_and_the_unchecked_commands_need_no_store() {
         (&["recovery", "--help"], 0),
         (&["recovery", "init", "--bogus"], 2),
         (&["recovery", "test", "x", "y"], 2),
+        (&["rekey", "--help"], 0),
+        (&["help", "rekey"], 0),
+        (&["rekey", "extra"], 2),
         (&["chip-helper", "--help"], 0),
         (&["key"], 1),
         (&["key", "--help"], 0),
@@ -1272,7 +1297,7 @@ fn the_0x_notice_follows_only_the_no_store_line() {
         }
         retry_busy(|| c.output())
     };
-    let words: [&[&str]; 4] = [&["list"], &["get", "NAME"], &["run", "NAME", "--", "true"], &["recovery", "test", "x"]];
+    let words: [&[&str]; 5] = [&["list"], &["get", "NAME"], &["run", "NAME", "--", "true"], &["recovery", "test", "x"], &["rekey"]];
     for args in words {
         assert_eq!(s(&run(args, Some(&home), Some(&missing)).stderr), line(&missing), "no 0.x folder: {args:?}");
     }

@@ -90,16 +90,16 @@ enum Done {
 }
 
 fn run() -> i32 {
-    // Step 1: re-encrypting is how a machine is cut off, a person's command.
-    if audit::agent_shell() {
-        errln!("{REKEY}: refused in an AI agent's shell; ask the person to run 'fastsecrets rekey' in their own terminal");
-        return 1;
-    }
     let cfg = Config::from_env();
     let store = &cfg.secrets_dir;
-    // Step 2: the store's format file (plan D9), before the key (plan 5.3 item 1). The
-    // hand-off's check does not cover a native command, or the `edit` it starts.
+    // Step 1: the store's format file (plan D9), before anything else, as every checked
+    // command; the hand-off's check does not cover a native command, or the `edit` it starts.
     if !crate::store::check(store) {
+        return 1;
+    }
+    // Step 2: re-encrypting is how a machine is cut off, a person's command.
+    if audit::agent_shell() {
+        errln!("{REKEY}: refused in an AI agent's shell; ask the person to run 'fastsecrets rekey' in their own terminal");
         return 1;
     }
     // Step 3: the key, as `recovery init` checks it.

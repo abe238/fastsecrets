@@ -117,7 +117,7 @@ chmod +x "$T/decoys"/*
 export PATH="$T/decoys:$PATH"
 case "$HOME" in "$T"/*) ;; *) echo "lib.sh: HOME is not inside the sandbox; refusing to run" >&2; exit 1 ;; esac
 
-# The built binary, for the commands it answers itself (`key`, `recovery`) and for helpers that call it
+# The built binary, for the commands it answers itself (`key`, `recovery`, `rekey`) and for helpers that call it
 # back. A copy in a prefix of its own whose version folder is empty, so no chip helper is
 # ever next to it: `key new` without --file finds none. The helpers get its path the way
 # the hand-off gives it (_FASTSECRETS_BIN); the stand-in below starts them directly, so it
@@ -138,7 +138,7 @@ c="\${1:-help}"; [ \$# -gt 0 ] && shift
 case "\$c" in
   help|-h|--help) exec "\$L/fastsecrets-help" "\$@" ;;
   version|-V|--version) echo "fastsecrets \$(cat "\$L/VERSION")"; exit 0 ;;
-  key|recovery) exec "\$_FASTSECRETS_BIN" "\$c" "\$@" ;;
+  key|recovery|rekey) exec "\$_FASTSECRETS_BIN" "\$c" "\$@" ;;
 esac
 case "\$c" in delete|remove) c=rm ;; esac  # as src/handoff.rs canonical()
 case "\$c" in *[!a-z]*|'') echo "fastsecrets: no such command: \$c" >&2; exit 2 ;; esac

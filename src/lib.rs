@@ -71,6 +71,7 @@ pub mod mask;
 pub mod p256tag;
 pub mod pq;
 mod recovery;
+mod rekey;
 pub mod runcmd;
 #[cfg(target_os = "macos")]
 pub mod se_macos;
@@ -646,6 +647,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         // Whole commands inside the binary (D13): no key or passphrase passes through a shell.
         Some(b"key") => return key::main(&args[2..]),
         Some(b"recovery") => return recovery::main(&args[2..]),
+        Some(b"rekey") => return rekey::main(&args[2..]),
         Some(b"chip-helper") => return chiphelper::main(&args[2..]),
         Some(b"help") => match args.get(2).map(|a| a.as_bytes()) {
             Some(b"get") => {
@@ -655,6 +657,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             Some(b"run") => return runcmd::main(&[OsString::from("--help")]),
             Some(b"key") => return key::main(&[OsString::from("--help")]),
             Some(b"recovery") => return recovery::main(&[OsString::from("--help")]),
+            Some(b"rekey") => return rekey::main(&[OsString::from("--help")]),
             Some(b"chip-helper") => return chiphelper::main(&[OsString::from("--help")]),
             None => return top_help(),
             _ => return handoff::exec(b"help", &args[2..]),
