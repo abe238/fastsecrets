@@ -1,8 +1,7 @@
 <h1 align="center">fastsecrets</h1>
 
 <p align="center">
-  <strong>Post-quantum secrets for AI agents, in 12 ms.</strong><br>
-  Nothing to leak now. Nothing to decrypt later.
+  <strong>Post-quantum secrets for AI agents, in 12 ms.</strong>
 </p>
 
 <p align="center">
