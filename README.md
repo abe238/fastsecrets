@@ -26,14 +26,12 @@
 </p>
 
 One store, many machines. Each secret lives in a file encrypted with
-[age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool,
-in a git repository you own. Every store file is encrypted with one of age's two
-post-quantum hybrids: ML-KEM-768 with X25519 for file keys, ML-KEM-768 with P-256 for Mac
-chip keys. fastsecrets 1.0.0 cannot write or read a store file of any other kind.
+[age](https://github.com/FiloSottile/age) in a git repository you own. Every file uses one of
+age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for
+Mac chip keys. 1.0.0 reads and writes nothing else.
 
-What 1.0.0 does not claim: that it is "quantum-proof", any audit, FIPS validation, CNSA 2.0
-(ML-KEM-768 and a 128-bit file key are below that suite), anything about the code inside
-Apple's chip, or any number that was not measured.
+Post-quantum adds 3.56 ms to a chip-key read: 11.92 ms against 0.6.0's 8.36 ms, helper on,
+back to back, on one M5 Pro. A key-file read takes 1.84 ms. Details in [Speed](#speed).
 
 Each machine holds its own key and decrypts only the scopes it was encrypted to. On a Mac
 that can hold one, the default key lives in the Secure Enclave and cannot be copied. Macs
@@ -635,6 +633,10 @@ measured on other processors; no attack was tried. The readings:
 
 ## Limits
 
+- No outside audit yet. The post-quantum code passes the NIST and Wycheproof known answers
+  and a cross-check against AWS-LC; see the [security model](#security-model).
+- ML-KEM-768 with a 128-bit file key is below CNSA 2.0, and none of it is FIPS validated.
+- The speed numbers come from one M5 Pro. Linux reads are not in them.
 - Single-line values only (base64 a PEM key first). Names: `A-Z a-z 0-9 _`, not starting with a
   digit.
 - A scope cannot be emptied by an edit: a scope with nothing in it is far more often a
