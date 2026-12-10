@@ -24,7 +24,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fastsecrets">
 <meta property="og:title" content="fastsecrets 1.0.0: post-quantum encrypted secrets for AI agents">
-<meta property="og:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. Post-quantum adds 3.56 ms to a chip-key read on an Apple M5 Pro (helper on, back to back), and a key-file read takes 1.84 ms.">
+<meta property="og:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. On an Apple M5 Pro a chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0 (helper on, back to back), and a key-file read takes 1.84 ms.">
 <meta property="og:url" content="https://fastsecrets.abediaz.ai/">
 <meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
 <meta property="og:image:width" content="1200">
@@ -32,7 +32,7 @@
 <meta property="og:image:alt" content="fastsecrets: Post-quantum encrypted secrets for people and AI agents. One name read on an Apple M5 Pro, median: a chip key takes 11.92 ms on 1.0.0 and 8.36 ms on 0.6.0 (helper on, back to back); a key file takes 1.84 ms on 1.0.0.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="fastsecrets 1.0.0: post-quantum encrypted secrets for AI agents">
-<meta name="twitter:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. Post-quantum adds 3.56 ms to a chip-key read on an Apple M5 Pro (helper on, back to back), and a key-file read takes 1.84 ms.">
+<meta name="twitter:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. On an Apple M5 Pro a chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0 (helper on, back to back), and a key-file read takes 1.84 ms.">
 <meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
 <script type="application/ld+json">{
  "@context": "https://schema.org",
@@ -234,7 +234,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
       <h1>Post-quantum encrypted secrets <em>for people and AI agents.</em></h1>
       <p class="kicker">One store, many machines. Each secret lives in a file encrypted with <a href="https://github.com/FiloSottile/age">age</a>, a small, widely used open-source file encryption tool, in a git repository you own. Your agent uses the secret and never sees it.</p>
       <p class="sub">Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.</p>
-      <p class="sub">Post-quantum adds 3.56 ms to a chip-key read: 11.92 ms against 0.6.0's 8.36 ms, helper on, back to back, on one M5 Pro. A key-file read takes 1.84 ms. <a href="#result">Details</a>.</p>
+      <p class="sub">A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read takes 1.84 ms. <a href="#result">Details</a>.</p>
       <p class="sub"><strong>Coming from 0.x?</strong> 1.0.0 starts a new store. Move your secrets with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>.</p>
       <!-- @install-hero -->
 <div class="install" data-tabs><div class="tabs" role="tablist" aria-label="Install with"><button class="tab" type="button" role="tab" id="hero-t-curl" aria-controls="hero-p-curl" aria-selected="true">curl</button><button class="tab" type="button" role="tab" id="hero-t-brew" aria-controls="hero-p-brew" aria-selected="false" tabindex="-1">brew</button><button class="tab" type="button" role="tab" id="hero-t-cargo" aria-controls="hero-p-cargo" aria-selected="false" tabindex="-1">cargo</button></div><div class="panel" role="tabpanel" id="hero-p-curl" aria-labelledby="hero-t-curl"><div class="panel-label">curl</div><div class="cmd" data-label="the curl install command"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/abe238/fastsecrets/main/install.sh | sh</code></pre></div><p>Prebuilt for macOS and Linux, arm64 and x86_64. Checks the sha256. Never uses sudo.</p></div><div class="panel" role="tabpanel" id="hero-p-brew" aria-labelledby="hero-t-brew"><div class="panel-label">brew</div><div class="cmd" data-label="the brew install command"><pre tabindex="0"><code>brew install abe238/tap/fastsecrets</code></pre></div><p>macOS and Linux.</p></div><div class="panel" role="tabpanel" id="hero-p-cargo" aria-labelledby="hero-t-cargo"><div class="panel-label">cargo</div><div class="cmd" data-label="the cargo install command"><pre tabindex="0"><code>cargo install fastsecrets &amp;&amp; fastsecrets setup-libexec</code></pre></div><p>From source. Run setup-libexec again after every upgrade.</p></div></div>
@@ -262,7 +262,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
         <p class="note">Medians of 306 reads, a new process per read, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Mac only. The method is in <a href="#result">"What a read costs."</a></p>
       </div>
       <div data-version="0.6.0">
-        <p class="vlabel">0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores (<a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>).</p>
+        <p class="vlabel">0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores (<a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>).</p>
         <div class="rulers">
           <figure class="ruler">
             <figcaption><b>Read one secret</b> with a key file. Apple M5 Pro, 0.x. A shorter bar is faster.</figcaption>
@@ -330,7 +330,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
   </div>
 
   <div data-version="0.6.0">
-    <p class="vlabel">0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores (<a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).</p>
+    <p class="vlabel">0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores (<a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).</p>
     <h3>0.x: fastest with a key file. Fastest with the Secure Enclave chip and no plaintext cache.</h3>
     <p class="prose">We built a public benchmark called secrets-index. We ran it on an Apple M5 Pro, a MacBook Air (M4) and a Linux server. Each tool is compared in its own key mode, operation by operation. We publish every timed run, so you can reproduce our math.</p>
 

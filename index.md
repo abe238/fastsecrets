@@ -6,7 +6,7 @@ One store, many machines. Each secret lives in a file encrypted with [age](https
 
 Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.
 
-Post-quantum adds 3.56 ms to a chip-key read: 11.92 ms against 0.6.0's 8.36 ms, helper on, back to back, on one M5 Pro. A key-file read takes 1.84 ms. Details.
+A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read takes 1.84 ms. Details.
 
 **Coming from 0.x?** 1.0.0 starts a new store. Move your secrets with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
 
@@ -39,7 +39,7 @@ From source. Run setup-libexec again after every upgrade.
 
 Medians of 306 reads, a new process per read, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Mac only. The method is in "What a read costs."
 
-0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)).
+0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)).
 
 **Read one secret** with a key file. Apple M5 Pro, 0.x. A shorter bar is faster.
 
@@ -97,7 +97,7 @@ With a chip key, a small helper stays running for your user while you use secret
 
 Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.0.0. Its results are under 0.6.0.
 
-0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
+0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
 
 ### 0.x: fastest with a key file. Fastest with the Secure Enclave chip and no plaintext cache.
 

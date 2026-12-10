@@ -14,7 +14,7 @@ One store, many machines. Each secret lives in a file encrypted with [age](https
 
 Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.
 
-Post-quantum adds 3.56 ms to a chip-key read: 11.92 ms against 0.6.0's 8.36 ms, helper on, back to back, on one M5 Pro. A key-file read takes 1.84 ms. Details.
+A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read takes 1.84 ms. Details.
 
 **Coming from 0.x?** 1.0.0 starts a new store. Move your secrets with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
 
@@ -47,7 +47,7 @@ From source. Run setup-libexec again after every upgrade.
 
 Medians of 306 reads, a new process per read, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Mac only. The method is in "What a read costs."
 
-0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)).
+0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)).
 
 **Read one secret** with a key file. Apple M5 Pro, 0.x. A shorter bar is faster.
 
@@ -105,7 +105,7 @@ With a chip key, a small helper stays running for your user while you use secret
 
 Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.0.0. Its results are under 0.6.0.
 
-0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
+0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
 
 ### 0.x: fastest with a key file. Fastest with the Secure Enclave chip and no plaintext cache.
 
@@ -1102,13 +1102,13 @@ Speed: the 1.0.0 release run, and secrets-index, our public benchmark
 
 # Don't trust us. Check it.
 
-On one Apple M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back). Post-quantum adds 3.56 ms to that chip-key read against 0.6.0. Every number, the method and the raw data are below.
+On one Apple M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back). That chip-key read is 3.56 ms slower than 0.6.0's. Every number, the method and the raw data are below.
 
 Our cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.0.0. Its tables are under 0.6.0.
 
   1.0.0 beside 0.6.0 · secrets-index method · Verify · Rerun    
 
-0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
+0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
 
 With a key file, fastsecrets 0.x beat every tool we tested on two Macs and a Linux server. With the key locked in the Secure Enclave chip, it beat every tool that asks the chip on each read. One honest catch: fnox's background helper is faster on the chip, because it keeps your secrets decrypted in memory the whole time it runs. Its row sits beside ours in every chip table below.
 
@@ -1118,7 +1118,7 @@ With a key file, fastsecrets 0.x beat every tool we tested on two Macs and a Lin
 
 ## 1.0.0 beside 0.6.0, one Apple M5 Pro
 
-Every number in this table comes from one run on the build that ships. The 0.6.0 column reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads post-quantum keys.
+Every number in this table comes from one run on the build that ships. The 0.6.0 column reads 0.6.0's classic chip key, which had no helper, and the same post-quantum key file as 1.0.0. The chip-key difference covers everything that changed between the two: the key type, the helper and the build.
 
 **Read, one name, median (p50)**
 
@@ -1137,7 +1137,7 @@ Every number in this table comes from one run on the build that ships. The 0.6.0
 
 Method and raw numbers: [docs/pqc/evidence/t16-rc/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/) in the fastsecrets repository.
 
-From here to the Keychain reference: secrets-index results for fastsecrets 0.x, classic encryption, not post-quantum.
+From here to the Keychain reference: secrets-index results for fastsecrets 0.x, classic encryption by default, not post-quantum.
 
 ## How to read the tables
 
