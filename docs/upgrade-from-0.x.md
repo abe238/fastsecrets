@@ -2,8 +2,9 @@
 
 1.0.0 is a fresh start: it does not read a 0.x store, and no further 0.x releases are planned.
 
-1.0.0 writes and reads only post-quantum store files. A 0.x store was encrypted to classic
-keys, so 1.0.0 cannot open it, and nothing converts it for you. You move your secrets once,
+1.0.0 writes and reads only post-quantum store files, and it does not read a 0.x store,
+whose files were encrypted to classic keys unless every key on a scope's list was a
+post-quantum key file. Nothing converts it for you. You move your secrets once,
 by hand: copy each scope's text out with 0.6.0, then paste it into a new 1.0.0 store. 1.0.0
 never reads, changes or deletes the 0.x store.
 
@@ -82,7 +83,8 @@ terminal: `old`, the 0.x name, and `new`, the 1.0.0 name. For example `old=all n
 
 A 0.x scope this machine cannot read is moved from a machine that can, once that machine is
 enrolled in the new store (step 6). Install the 0.6.0 side copy there too (step 2), and do
-this step on that machine.
+this step on that machine. The scope's new list must then name only the machines that read
+it in 0.x (below).
 
 Copy the old scope's secrets. Your editor opens with the scope's text. Copy all of it, then
 quit without saving: 0.6.0 says `no changes` and writes nothing.
@@ -93,7 +95,11 @@ quit without saving: 0.6.0 says `no changes` and writes nothing.
 ```
 
 Make the new scope's recipients file, unless it is there already (`init` makes only `all`).
-It starts as a copy of `all.txt`: this machine's new key.
+It starts as a copy of `all.txt`, which names every machine enrolled so far: on the first
+machine, before step 6, only this machine's new key. Before the paste, open
+`recipients/$new.txt`, new or already there, and keep only this machine and the machines that
+read this scope in 0.x. Every machine on the list when you paste can read the scope, and that
+first version stays in git history even after a machine is taken off the list.
 
 <!-- t10:recipients -->
 ```bash
@@ -164,8 +170,8 @@ saving.
 
 ## 6. Other machines
 
-Each machine needs a 1.0.0 key of its own: the 0.x keys are classic keys, and 1.0.0 refuses
-them. The old recipients lists are not copied for the same reason.
+Each machine needs a 1.0.0 key of its own: 0.x keys were classic keys by default, and 1.0.0
+refuses classic keys. The old recipients lists are not copied: they name the old keys.
 
 1. Give the new store a new private git repository as its remote. Its history has nothing in
    common with the 0.x store's.
@@ -193,13 +199,13 @@ and the passphrase in two different places. The README has the details under
 fastsecrets sync install
 ```
 
-This replaces the 0.6.0 hourly job. Until you run it, the old job depends on how 0.x was
+This replaces the 0.x hourly job (0.5.0 and 0.6.0 write the same one). Until you run it, the old job depends on how 0.x was
 installed:
 
-- **Install script or `cargo install`:** installing 1.0.0 leaves the 0.6.0 scripts in place.
-  The 0.6.0 job keeps running them against the 0.x store every hour, and never syncs the
+- **Install script or `cargo install`:** installing 1.0.0 leaves the 0.x scripts in place.
+  The 0.x job keeps running them against the 0.x store every hour, and never syncs the
   1.0.0 store.
-- **Homebrew:** the upgrade removes the 0.6.0 scripts. 1.0.0's formula puts a small stand-in
+- **Homebrew:** the upgrade removes the 0.x scripts. 1.0.0's formula puts a small stand-in
   at the path the job runs. It does nothing while there is no 1.0.0 store, and after that it
   runs 1.0.0's `fastsecrets sync run`.
 - `fastsecrets sync status` and `fastsecrets verify` name the 0.x job
@@ -208,7 +214,7 @@ installed:
 ## 9. What stays behind
 
 - **The 0.x store.** 1.0.0 never reads it. Its files, its git history and its remote still
-  hold your values under classic keys. Replace values that live long at their provider.
+  hold your values under the 0.x keys, classic ones by default. Replace values that live long at their provider.
   Delete the folder when you no longer need it.
 - **Keychain items.** If 0.x ran with `SECRETS_BACKEND=keychain`, its copies stay in the login
   keychain under the secrets' own names. 1.0.0 never removes them. Delete them in Keychain

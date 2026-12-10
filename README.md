@@ -31,7 +31,8 @@ age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 wit
 Mac chip keys. 1.0.0 reads and writes nothing else.
 
 A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back
-to back, one M5 Pro). A key-file read takes 1.84 ms. Details in [Speed](#speed).
+to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. Details in
+[Speed](#speed).
 
 Each machine holds its own key and decrypts only the scopes it was encrypted to. On a Mac
 that can hold one, the default key lives in the Secure Enclave and cannot be copied. Macs
@@ -401,7 +402,7 @@ found next to the binary itself and never on PATH.
 | `FASTSECRETS_KEY` | `~/.fastsecrets/key.txt` | this machine's key |
 | `FASTSECRETS_STATE_DIR` | `~/.fastsecrets/state` | access log, sync log, index; for fast chip reads, the marker `chip-helper.off` and the folder `run/` |
 | `FASTSECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
-| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt`, `rekey`, `set --no-run-only`, `chip-helper on` and `chip-helper off` refused; run-only secrets never printed) |
+| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt`, `rekey`, `set --no-run-only`, `chip-helper on`, `chip-helper off` and `log seal --restart` refused; run-only secrets never printed) |
 | `FASTSECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
 | `FASTSECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
 | `FASTSECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
@@ -602,8 +603,8 @@ Does NOT protect against:
   and public keys.
 - Whoever can push to your store's remote: they can change ciphertext and recipients for
   every machine that syncs. Keep it private and protect the account.
-- **Values that sat in a 0.x store.** Those files were encrypted to classic keys and stay in
-  that store's git history. Replace the values that live long.
+- **Values that sat in a 0.x store.** Those files were encrypted to the 0.x keys, classic ones
+  by default, and stay in that store's git history. Replace the values that live long.
 - **The download check.** `install.sh` (which `fastsecrets update` runs for a tarball
   install) checks the tarball against a SHA-256 list from the same host as the tarball: it
   catches a broken download, not a release replaced at its source.

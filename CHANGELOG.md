@@ -92,7 +92,8 @@
 - `recovery init`'s push check was tried only with remotes on the same disk. It can end with
   exit 1 after all its work is pushed (a second run finishes), and a `recovery.pub` that a
   `.gitignore` rule matches stops every run until the rule is removed.
-- Values that sat in a 0.x store stay in that store's git history under classic keys.
+- Values that sat in a 0.x store stay in that store's git history under the 0.x keys
+  (classic ones by default).
 
 ## 0.6.0
 

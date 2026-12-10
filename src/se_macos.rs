@@ -175,8 +175,9 @@ fn api() -> Result<&'static Api, String> {
     .ok_or_else(|| "cannot load Security.framework".to_string())
 }
 
-/// CoreFoundation starts 0.7 to 1.0 ms slower without `__CF_USER_TEXT_ENCODING` (measured
-/// on an Apple silicon Mac; the cause was not traced). It then sets the variable itself, to
+/// CoreFoundation starts 0.85 to 1.17 ms slower without `__CF_USER_TEXT_ENCODING` (medians in
+/// the 1.0.0 release timing run on an Apple M5 Pro, `docs/pqc/evidence/t16-rc/`; the cause was
+/// not traced). It then sets the variable itself, to
 /// `0x<uid>:0x0:0x0` when the user has no other setting. Setting that default first
 /// avoids the slow start. Nothing here depends on the text encoding: every
 /// string this tool makes is created as UTF-8. `run` never passes the variable on
