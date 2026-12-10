@@ -30,8 +30,8 @@ One store, many machines. Each secret lives in a file encrypted with
 age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for
 Mac chip keys. 1.0.0 reads and writes nothing else.
 
-Post-quantum adds 3.56 ms to a chip-key read: 11.92 ms against 0.6.0's 8.36 ms, helper on,
-back to back, on one M5 Pro. A key-file read takes 1.84 ms. Details in [Speed](#speed).
+A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back
+to back, one M5 Pro). A key-file read takes 1.84 ms. Details in [Speed](#speed).
 
 Each machine holds its own key and decrypts only the scopes it was encrypted to. On a Mac
 that can hold one, the default key lives in the Secure Enclave and cannot be copied. Macs
@@ -145,8 +145,9 @@ and enroll each machine (below).
 ## Speed
 
 Every number in this table comes from one run on the build that ships. The 0.6.0 column
-reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads
-post-quantum keys.
+reads 0.6.0's classic chip key, which had no helper, and the same post-quantum key file as
+1.0.0. The chip-key difference covers everything that changed between the two: the key type,
+the helper and the build.
 
 | Read, one name, p50 | 0.6.0 | 1.0.0 | 1.0.0 minus 0.6.0 |
 |---|---|---|---|
