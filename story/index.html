@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>From 32 ms to 3 ms: the fastsecrets story</title>
-<meta name="description" content="How a bash secrets tool became a Rust reader, built with AI agents: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<meta name="description" content="How a bash secrets tool became a Rust reader, built with AI agents, and then went post-quantum in 1.0.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
 <link rel="canonical" href="https://fastsecrets.abediaz.ai/story/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
@@ -18,21 +18,21 @@
 <link rel="describedby" href="../llms.txt">
 <link rel="preload" href="../assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../assets/site.css">
-<script>document.documentElement.classList.add("js")</script>
+<script>(function(d){d.classList.add("js");try{var v=new URLSearchParams(location.search).get("v");if(v!=="0.6.0"&&v!=="1.0.0")v=localStorage.getItem("fastsecrets-v");if(v==="0.6.0"||v==="1.0.0")d.setAttribute("data-v",v)}catch(e){}})(document.documentElement)</script>
 <script src="../assets/site.js" defer></script>
 <script src="../assets/ga.js" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fastsecrets">
 <meta property="og:title" content="From 32 ms to 3 ms: the fastsecrets story">
-<meta property="og:description" content="How a bash secrets tool became a Rust reader, built with AI agents: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<meta property="og:description" content="How a bash secrets tool became a Rust reader, built with AI agents, and then went post-quantum in 1.0.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
 <meta property="og:url" content="https://fastsecrets.abediaz.ai/story/">
 <meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="fastsecrets: The fastest local secrets tool for agents. 3.24 ms per secret with a key file on an M5 Mac.">
+<meta property="og:image:alt" content="fastsecrets: Post-quantum encrypted secrets for people and AI agents. One name read on an Apple M5 Pro, median: a chip key takes 11.92 ms on 1.0.0 and 8.36 ms on 0.6.0 (helper on, back to back); a key file takes 1.84 ms on 1.0.0.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="From 32 ms to 3 ms: the fastsecrets story">
-<meta name="twitter:description" content="How a bash secrets tool became a Rust reader, built with AI agents: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<meta name="twitter:description" content="How a bash secrets tool became a Rust reader, built with AI agents, and then went post-quantum in 1.0.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
 <meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
 <!-- /@head -->
 <!-- abe-net:css:start --><style id="abe-net-css">
@@ -96,7 +96,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 <div class="wrap page-head">
   <p class="eyebrow">The story, with the bad news left in</p>
   <h1>From 32 ms to 3 ms. Mostly by removing things.</h1>
-  <p class="lede">This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and now it takes 3 ms on an M5 Mac. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.</p>
+  <p class="lede">This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and in the public benchmark 0.x took 3 ms on an M5 Mac. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.</p>
 </div>
 
 <section id="timeline"><div class="wrap">
@@ -110,6 +110,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
         <li><time datetime="2026-12-01">December 1</time><a href="https://github.com/FiloSottile/age">age</a> 1.4.0 shipped that same day with a new chip-key format older readers could not read. We caught it on dummy data before any machine upgraded, pinned <a href="https://github.com/FiloSottile/age">age</a> and added native support for both formats.</li>
         <li><time datetime="2026-12-01">December 1</time>Round 2. A native Rust <code>run</code>: 6.3 ms software, 11.8 ms chip, against 46 to 61 ms for the bash <code>run</code>.</li>
         <li><time datetime="2026-12-02">December 2</time>The public benchmark: 3.24 ms software, 9.05 ms chip on the M5 (<a href="../benchmark/">all results</a>).</li>
+        <li><time datetime="2026-12-09">December 9</time>1.0.0, post-quantum only. Every store file uses one of age's ML-KEM-768 hybrids, and the binary now writes the store too. It starts a new store, so 0.x users move theirs with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>. On one M5 Pro, a chip-key read costs 3.56 ms more than on 0.6.0 (helper on, back to back), and a key-file read takes 1.84 ms.</li>
       </ol>
       <details class="research"><summary>Research footnote</summary><div><p>The December 2 numbers come from benchmark protocol v0.3.1, 5 sessions per kind per machine.</p></div></details>
     </div>
@@ -117,7 +118,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
       <h2>What changed, step by step</h2>
       <ol class="steps">
         <li><strong>Stop spawning <a href="https://github.com/FiloSottile/age"><code>age</code></a>.</strong> The reader decrypts the store itself, Secure Enclave keys included. No <a href="https://github.com/FiloSottile/age"><code>age</code></a> process, no plugin process, no shell. With this reader, round 1 went from 46 to 48 ms to 5.78 ms.</li>
-        <li><strong>One decrypt per scope.</strong> Five names cost what one name costs. On the M5 chip path, five secrets take 9.06 ms and one takes 9.05 ms.</li>
+        <li><strong>One decrypt per scope.</strong> Five names cost what one name costs. In the 0.x benchmark on the M5 chip path, five secrets took 9.06 ms and one took 9.05 ms.</li>
         <li><strong>A names-only index.</strong> It records which scope holds which name, so a warm read decrypts one scope instead of all of them. No values, no keys.</li>
         <li><strong>No PATH search.</strong> The reader never runs a binary it finds on PATH. That closed a security hole (see <a href="#lessons">the lessons</a>).</li>
         <li><strong>Native <code>run</code>.</strong> The reader puts values in the program's environment and, without <code>--mask</code>, becomes the program itself, so no parent holding the values stays alive. With <code>--mask</code> it stays as a filter on the program's output.</li>
@@ -128,7 +129,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 
 <section id="numbers"><div class="wrap">
   <h2>Where it started, where it ended</h2>
-  <p class="lede">Same machine, same protocol, bash tool versus Rust reader (M5, software key).</p>
+  <p class="lede">Same machine, same protocol, bash tool versus the 0.x Rust reader (M5, software key).</p>
   <div class="tscroll" tabindex="0" role="region" aria-label="bash tool versus Rust reader">
     <table>
       <thead><tr><th scope="col"></th><th scope="col" class="n">bash tool</th><th scope="col" class="n us">fastsecrets</th></tr></thead>
@@ -142,13 +143,13 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
   <p class="small muted prose">We did not measure each step's saving in isolation. The table shows where it started and where it ended.</p>
   <details class="research"><summary>Research footnote</summary><div><p>Round 1 timed the bash read at 46 to 48 ms; under the final protocol, its software-key read measured 32.07 ms. The 0.34 ms in the diagram's top note below is one sandbox trace on the M5, not a benchmark figure.</p></div></details>
   <figure class="diagram">
-    <a href="../assets/diagrams/read-path-light@2x.webp" aria-label="Open the read path diagram at full size">
+    <a href="../assets/diagrams/read-path-light@2x.webp" aria-label="Open the 0.x read path diagram at full size">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/read-path-dark-1200.webp 1200w, ../assets/diagrams/read-path-dark@2x.webp 2360w" sizes="(min-width: 1180px) 1100px, 100vw">
-        <img src="../assets/diagrams/read-path-light-1200.webp" srcset="../assets/diagrams/read-path-light-1200.webp 1200w, ../assets/diagrams/read-path-light@2x.webp 2360w" sizes="(min-width: 1180px) 1100px, 100vw" width="2360" height="1762" loading="lazy" decoding="async" alt="Two read paths side by side. fastsecrets get is one native process (run takes the same path): process start, read key and scopes, the names-only index, decrypt in-process with no age binary, value out plus an access log line; 3.24 ms get1 median on the M5 with a software key, 9.05 ms with the Secure Enclave. The old bash reader starts bash, lists scopes, spawns age -d per scope, lets age decrypt the whole scope and finds the line with awk; 32.07 ms. Bars below compare get1 medians: software key fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82, the old bash reader 32.07, pass 41.86; Secure Enclave fnox daemon with its cache 8.00, fastsecrets 9.05, fnox 17.90, sops 25.68.">
+        <img src="../assets/diagrams/read-path-light-1200.webp" srcset="../assets/diagrams/read-path-light-1200.webp 1200w, ../assets/diagrams/read-path-light@2x.webp 2360w" sizes="(min-width: 1180px) 1100px, 100vw" width="2360" height="1762" loading="lazy" decoding="async" alt="The 0.x read paths, drawn from the secrets-index benchmark. Two read paths side by side. fastsecrets get is one native process (run takes the same path): process start, read key and scopes, the names-only index, decrypt in-process with no age binary, value out plus an access log line; 3.24 ms get1 median on the M5 with a software key, 9.05 ms with the Secure Enclave. The old bash reader starts bash, lists scopes, spawns age -d per scope, lets age decrypt the whole scope and finds the line with awk; 32.07 ms. Bars below compare get1 medians: software key fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82, the old bash reader 32.07, pass 41.86; Secure Enclave fnox daemon with its cache 8.00, fastsecrets 9.05, fnox 17.90, sops 25.68.">
       </picture>
     </a>
-    <figcaption>Where the milliseconds go.</figcaption>
+    <figcaption>Where the milliseconds went in 0.x.</figcaption>
   </figure>
 </div></section>
 
@@ -156,9 +157,9 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
   <h2>What we learned</h2>
   <ol class="steps prose" style="margin-top:1.6rem">
     <li><strong>Compare mode to mode.</strong> Our first comparison set our chip mode against a rival's software mode, and it looked like a loss. Mode for mode we were ahead: 6.3 vs 9.8 ms in software, 11.8 vs 20.8 ms on the chip.</li>
-    <li><strong>The chip has a fixed price.</strong> About 4.5 ms of every chip read is the Secure Enclave itself. No code removes it. We budget for it.</li>
+    <li><strong>The chip has a fixed price.</strong> In 0.x, about 4.5 ms of every chip read was the Secure Enclave itself. No code removes it. We budget for it.</li>
     <li><strong>The language is not the speedup.</strong> Rivals are written in Rust too. The time came out of three removals: the <a href="https://github.com/FiloSottile/age"><code>age</code></a> spawn, the shell and the extra decrypts.</li>
-    <li><strong>We chased the outright chip win, and parked it.</strong> We built a helper that keeps a connection to the chip, measured it and had it reviewed. At best it tied. It also opened an offline leak path. We shelved it. The fast path we recommend is batching: one call per agent step.</li>
+    <li><strong>We chased the outright chip win, and parked it.</strong> We built a helper that keeps a connection to the chip, measured it and had it reviewed. At best it tied. It also opened an offline leak path. We shelved it. The fast path we recommend is batching: one call per agent step. In 1.0.0 the ML-KEM-768 step of a chip read runs through a small helper, and one that stays running is on by default, so a read does not start its own. It holds only the key's handle, never a value.</li>
     <li><strong>Our worst hole came from our own fallback.</strong> A fallback in the reader ran whatever <a href="https://github.com/FiloSottile/age"><code>age</code></a> was first on PATH. A planted program there could return a forged value with exit 0. Our own security detectors found it. Version 0.2.0 removed it.</li>
     <li><strong>Pin your upstream.</strong> <a href="https://github.com/FiloSottile/age">age</a> 1.4.0 changed the chip-key format on our release day. A pin and a dummy-data compatibility matrix turned a breaking change into a planned upgrade.</li>
     <li><strong>The benchmark needed adversaries too.</strong> An outside review found that our round-1 runner timed only successful samples, had no timeout and let entrants read the fixture. All three were fixed before the numbers above.</li>
@@ -183,7 +184,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 <section id="next"><div class="wrap">
   <h2>Where to go from here</h2>
   <div class="three">
-    <div><h3><a href="../benchmark/">The benchmark</a></h3><p>Every table, every non-win and the fnox daemon row.</p></div>
+    <div><h3><a href="../benchmark/">The benchmark</a></h3><p>The 1.0.0 release run, and every 0.x table, non-win and the fnox daemon row.</p></div>
     <div><h3><a href="../docs/">The guide</a></h3><p>Install, store, read, sync, recover and uninstall.</p></div>
     <div><h3><a href="../agents/">For agents</a></h3><p>The rules, a copy-paste SKILL.md and the voice-agent pattern.</p></div>
   </div>
@@ -234,7 +235,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 @media (prefers-reduced-motion:reduce){.abe-net__chev{transition:none}}</style><footer class="abe-foot"><div class="abe-foot__in"><a class="abe-foot__lead" href="https://abediaz.ai/">More from Abe Diaz</a><a href="https://decisiontune.com">DecisionTune</a><a href="https://impactsignals.ai">Impact Signals</a><a href="https://decisiontune.com/realstop/">RealStop</a><a href="https://fastsecrets.abediaz.ai" aria-current="page">fastsecrets</a><a href="https://secrets-index.abediaz.ai">secrets-index</a><a href="https://sparephone.abediaz.ai">sparephone</a><a href="https://marathon.abediaz.ai">Marathon</a><a href="https://onionskin.abediaz.ai">Onionskin</a><a href="https://hotin.ai">hotin</a><span class="abe-foot__own">Opinions are my own.</span></div></footer></template></abe-net-foot><!-- abe-net:foot:end -->
 <!-- @foot -->
 <footer class="foot"><div class="wrap">
-<p class="line">fastsecrets. The fastest local secrets tool for agents.</p>
+<p class="line">fastsecrets. Post-quantum encrypted secrets for people and AI agents.</p>
 <ul>
 <li><a href="https://github.com/abe238/fastsecrets">GitHub</a></li>
 <li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md">README</a></li>

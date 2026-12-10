@@ -316,5 +316,20 @@ td code{white-space:nowrap}
 .foot ul{list-style:none;padding:0;margin:0 0 1.2rem;display:flex;flex-wrap:wrap;gap:.4rem 1.2rem}
 .foot p{color:var(--muted);margin:.35rem 0;max-width:80ch}
 
+/* ---------- version toggle (1.0.0 / 0.6.0) ----------
+   With JS off the toggle is hidden, 1.0.0 shows, and each 0.6.0 block follows below under its own label.
+   With JS on, <html data-v> (set in the head before first paint) shows one version; no data-v means 1.0.0. */
+.vt{display:none}
+.js .vt{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin:0 0 1.2rem}
+.page-head .vt{margin-top:1.4rem}
+.vt-label{font-size:.88rem;color:var(--muted);font-weight:500}
+.vt-btns{display:inline-flex;flex-wrap:wrap;gap:.2rem;padding:.2rem;border:1px solid var(--rule-2);border-radius:10px;background:var(--paper-2)}
+.vt button{appearance:none;border:0;background:transparent;color:var(--ink-2);font:550 .9rem/1.2 var(--sans);padding:.5rem .8rem;min-height:2.4rem;border-radius:8px;cursor:pointer;white-space:nowrap}
+.vt button:hover{background:var(--paper)}
+.vt button[aria-pressed="true"]{background:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){.vt button[aria-pressed="true"]{color:oklch(16% 0.03 270)}}
+html[data-v="0.6.0"] [data-version="1.0.0"],.js:not([data-v="0.6.0"]) [data-version="0.6.0"]{display:none!important}
+.vlabel{display:inline-block;font-size:.85rem;color:var(--amber-ink);background:var(--amber-tint);border:1px solid color-mix(in oklch,var(--amber) 45%,transparent);border-radius:10px;padding:.35rem .75rem;margin:0 0 1rem;max-width:100%}
+
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-@media print{.top,.copy,.tabs,video{display:none}.js .panel[hidden]{display:block}}
+@media print{.top,.copy,.tabs,.vt,video{display:none}.js .panel[hidden]{display:block}}

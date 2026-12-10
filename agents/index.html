@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>fastsecrets for AI agents: rules, skill and voice pattern</title>
-<meta name="description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
+<meta name="description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript, and deletes, rekey and chip-helper on or off left to the person. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
 <link rel="canonical" href="https://fastsecrets.abediaz.ai/agents/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
@@ -18,21 +18,21 @@
 <link rel="describedby" href="../llms.txt">
 <link rel="preload" href="../assets/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../assets/site.css">
-<script>document.documentElement.classList.add("js")</script>
+<script>(function(d){d.classList.add("js");try{var v=new URLSearchParams(location.search).get("v");if(v!=="0.6.0"&&v!=="1.0.0")v=localStorage.getItem("fastsecrets-v");if(v==="0.6.0"||v==="1.0.0")d.setAttribute("data-v",v)}catch(e){}})(document.documentElement)</script>
 <script src="../assets/site.js" defer></script>
 <script src="../assets/ga.js" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fastsecrets">
 <meta property="og:title" content="fastsecrets for AI agents: rules, skill and voice pattern">
-<meta property="og:description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
+<meta property="og:description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript, and deletes, rekey and chip-helper on or off left to the person. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
 <meta property="og:url" content="https://fastsecrets.abediaz.ai/agents/">
 <meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="fastsecrets: The fastest local secrets tool for agents. 3.24 ms per secret with a key file on an M5 Mac.">
+<meta property="og:image:alt" content="fastsecrets: Post-quantum encrypted secrets for people and AI agents. One name read on an Apple M5 Pro, median: a chip key takes 11.92 ms on 1.0.0 and 8.36 ms on 0.6.0 (helper on, back to back); a key file takes 1.84 ms on 1.0.0.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="fastsecrets for AI agents: rules, skill and voice pattern">
-<meta name="twitter:description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
+<meta name="twitter:description" content="Rules an AI agent can follow today: read secrets only through fastsecrets run --mask, one call per step, never a value in a transcript, and deletes, rekey and chip-helper on or off left to the person. A copy-paste SKILL.md, an AGENTS.md snippet and the voice-agent pattern.">
 <meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
 <!-- /@head -->
 <!-- abe-net:css:start --><style id="abe-net-css">
@@ -97,6 +97,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
   <p class="eyebrow">For AI agents and the people who run them</p>
   <h1>You use credentials. You never see them.</h1>
   <p class="lede">An agent keeps everything it reads in a transcript, so the rule is that an agent never has a value printed at it. fastsecrets hands secrets to the program that needs them and prints nothing.</p>
+  <p class="small muted" style="margin-top:1rem">For fastsecrets 1.0.0. A machine that still has a 0.x store needs the user to move it with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>: 1.0.0 does not read it, and moving it is for the person (<code>edit</code> refuses in an agent's shell).</p>
 </div>
 
 <section id="rules"><div class="wrap">
@@ -109,6 +110,8 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 - Never run a bare fastsecrets get. Its output is the value, and it lands in your transcript.
 - One run per step, with every name the step needs.
 - Never put a value on a command line, in a file, a commit, a log, a memory or a message.
+- Never delete or re-encrypt (rm, purge, edit --reencrypt, rekey): pass the command to the user.
+- Never turn the chip helper on or off (chip-helper on|off): that is for the user too.
 - To store a value, tell the user to run: fastsecrets set NAME (in their own terminal).
 - If a value shows up in a transcript or log, say so. The user rotates it at the provider.</code></pre></div>
   </div>
@@ -127,9 +130,9 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
     </div>
     <div>
       <h3>Always pass <code>--mask</code></h3>
-      <p>It replaces any secret the command prints with <code>[secret:NAME]</code> before the output reaches the agent. It turns on by itself when the shell sets a known agent variable (<code>CLAUDECODE</code>, <code>CODEX_THREAD_ID</code>, <code>GEMINI_CLI</code>, <code>CURSOR_AGENT</code>, <code>OPENCODE</code>, <code>AI_AGENT</code>, ...) or <code>SECRETS_AGENT=1</code>, but do not rely on being recognized.</p>
+      <p>It replaces any secret the command prints with <code>[secret:NAME]</code> before the output reaches the agent. It turns on by itself when the shell sets a known agent variable (<code>CLAUDECODE</code>, <code>CODEX_THREAD_ID</code>, <code>GEMINI_CLI</code>, <code>CURSOR_AGENT</code>, <code>OPENCODE</code>, <code>AI_AGENT</code>, ...) or <code>FASTSECRETS_AGENT=1</code>, but do not rely on being recognized.</p>
       <p>The filter matches exact values only. Do not run a command whose purpose is to print, encode or transform the secret (<code>env</code>, <code>printenv</code>, <code>base64</code>, <code>curl -v</code>). If the marker shows up, the command echoed a secret: do not try to get around it.</p>
-      <p>A tool wrapper that starts fastsecrets with a clean environment must pass <code>--mask</code> or <code>SECRETS_AGENT=1</code>.</p>
+      <p>A tool wrapper that starts fastsecrets with a clean environment must pass <code>--mask</code> or <code>FASTSECRETS_AGENT=1</code>.</p>
     </div>
   </div>
 </div></section>
@@ -177,7 +180,7 @@ fastsecrets run --mask DATABASE_URL -- npm run migrate</code></pre></div>
   <div class="cmd"><pre tabindex="0"><code>fastsecrets run --mask ANTHROPIC_API_KEY OPENAI_API_KEY -- python voice_agent.py</code></pre></div>
   <div class="three">
     <div><h3>Batch every name</h3><p>One <code>run</code> with five names costs about what one costs. Five separate calls cost five process starts and, with a chip key, five chip operations that queue behind each other.</p></div>
-    <div><h3>Read at start</h3><p>In our simulated test, wrapping the start command cost about 3 ms at startup and 0 ms per turn, because the key was read once.</p></div>
+    <div><h3>Read at start</h3><p>In our simulated test on 0.x, wrapping the start command cost about 3 ms at startup and 0 ms per turn, because the key was read once.</p></div>
     <div><h3>Keep logins off the hot path</h3><p>A website login spec (<code>VAR=login:SITE</code>) moves the whole call to the slower helper scripts, which read each value separately.</p></div>
   </div>
   <p class="small muted" style="margin-top:1.4rem">No value appeared in argv, in files or in the replay output. The key was visible in the child's environment to <code>ps</code> run by the same user, which <code>run</code> does not prevent. <a href="../#voice">More on the home page</a>.</p>
@@ -197,13 +200,14 @@ fastsecrets run --mask DATABASE_URL -- npm run migrate</code></pre></div>
       <!-- @skill -->
 <div class="cmd long txt" data-label="SKILL.md"><pre tabindex="0"><code>---
 name: fastsecrets
-description: Use whenever a task needs an API key, token, password or website login, whenever a credential must be stored or read, or whenever you are about to tell the user how to save a key. Exact commands for the age-encrypted fastsecrets store and the rules that keep values out of chat, transcripts, command lines and logs.
+description: Use whenever a task needs an API key, token, password or website login, whenever a credential must be stored or read, or whenever you are about to tell the user how to save a key. Exact commands for the post-quantum encrypted fastsecrets store and the rules that keep values out of chat, transcripts, command lines and logs.
 ---
 
 # Using secrets with fastsecrets
 
-`fastsecrets` keeps secrets in a git store (default `~/.config/fastsecrets`) encrypted with
-[age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool.
+`fastsecrets` keeps secrets in a git store (default `~/.fastsecrets/store`) of post-quantum
+[age](https://github.com/FiloSottile/age) files (age is a small, widely used open-source file
+encryption format).
 `fastsecrets help` lists every command; `fastsecrets help run` explains one.
 
 You use credentials. You never see them.
@@ -235,7 +239,7 @@ You use credentials. You never see them.
   the slower helper scripts, so keep login specs out of a hot path.
 - Always pass `--mask`. It replaces any secret the command prints with `[secret:NAME]`
   before the output reaches you. (It turns on by itself when the shell sets a known agent
-  variable such as `CLAUDECODE` or `CODEX_THREAD_ID`, or `SECRETS_AGENT=1`, but do not rely
+  variable such as `CLAUDECODE` or `CODEX_THREAD_ID`, or `FASTSECRETS_AGENT=1`, but do not rely
   on being recognized: that is an environment check, a guardrail and never a security
   boundary.) If you see that marker, the command echoed a secret: do not try to
   get around it. Use `--no-mask` only when the command is meant to write the value
@@ -257,13 +261,20 @@ You use credentials. You never see them.
 
 - Never print, echo, log or write a value. Never pass one as an argument. Never put one
   in a commit, a memory file, a chat message, an issue, or any external service.
-- Never read `store/*.age` with `age` directly, the machine key (`~/.config/age/key.txt`),
+- Never read `store/*.age` with `age` directly, the machine key (`~/.fastsecrets/key.txt`),
   or the macOS keychain with `security`. Go through `fastsecrets run`.
 - Never run `fastsecrets export`, `fastsecrets recovery` or `fastsecrets edit` (it opens
   every value in an editor). They are for the user at their own terminal, and `export`,
   `recovery init` and `edit` refuse a recognized agent's shell anyway.
-- Never delete. `fastsecrets rm`, `fastsecrets login rm`, `fastsecrets purge` and
-  `fastsecrets edit --reencrypt` (which cuts a machine off) are for the user. In a recognized
+- Never run `fastsecrets chip-helper on` or `fastsecrets chip-helper off`. Fast chip reads
+  (a helper that stays running for the user, on by default with a chip key) are turned off
+  or back on by the user at their own terminal, and both refuse in a recognized agent
+  shell. `fastsecrets chip-helper status` is fine: it writes, removes and starts nothing.
+  A chip read by `get` or `run` starts that helper; it exits after 10 minutes without a
+  read.
+- Never delete or re-encrypt. `fastsecrets rm`, `fastsecrets login rm`, `fastsecrets purge`,
+  `fastsecrets edit --reencrypt` and `fastsecrets rekey` (re-encrypting is how a machine is cut
+  off) are for the user. In a recognized
   agent shell they refuse with exit 1 and one line, `refused in an AI agent's shell; ask the
   person to run '...' in their own terminal`, and change nothing: give the user that command.
   Do not get around it (unsetting variables, editing the store, overwriting with `set`). The
@@ -309,7 +320,7 @@ where it lands in the transcript and in shell history.
 | `expired at ...` | it was stored with a time limit | ask the user to set it again if still needed |
 | `is run-only` | the user marked it for `run` alone | use `fastsecrets run --mask NAME -- COMMAND`; never ask the user to remove the mark for you to read it |
 | `more than one readable scope` | the name exists twice | tell the user; they remove one with `fastsecrets rm NAME --scope S` |
-| `refused in an AI agent's shell` | a delete or re-encrypt is for the user | give the user the quoted command to run in their own terminal |
+| `refused in an AI agent's shell` | a delete, a re-encrypt or `chip-helper on`/`off` is for the user | give the user the quoted command to run in their own terminal |
 | `cannot push to the store's remote` | this machine has read-only access | make the change on a machine that can push |
 | `decrypts none of the scope(s)` | this machine's key is not a recipient | tell the user; see &quot;Enrolling a new machine&quot; in the README |
 | `helper scripts, which are not installed` | a `cargo install` without the bash side | the user runs `fastsecrets setup-libexec` |
@@ -324,7 +335,7 @@ Other commands: `fastsecrets load` (pull and refresh this machine),
 `fastsecrets sync status`, `fastsecrets log [NAME]` (who read what, names only),
 `fastsecrets log verify` (has the access log changed since it was sealed?). Never edit the
 access log or `audit-seals/`. For the user only: `fastsecrets rm NAME`,
-`fastsecrets login rm NAME`, `fastsecrets purge`, `fastsecrets log seal --restart`.</code></pre></div>
+`fastsecrets login rm NAME`, `fastsecrets purge`, `fastsecrets rekey`, `fastsecrets log seal --restart`.</code></pre></div>
 <!-- /@skill -->
       <p class="small muted">The whole file is in the box above; scroll inside it to read on, or copy it with the button.</p>
     </div>
@@ -346,7 +357,8 @@ access log or `audit-seals/`. For the user only: `fastsecrets rm NAME`,
 - Never run a bare `fastsecrets get` or `fastsecrets login get`: the value is the output, and the output lands in your transcript. In a script, assign it: `v=&quot;$(fastsecrets get NAME)&quot;`.
 - Ask for every name a step needs in one `run` call (one decrypt per scope file, however many names). For voice and other hot paths, one call per step. When a project commits an env file (`VAR=fastsecrets://NAME` lines, no values), prefer `run --mask --env-file FILE`.
 - Never put a value in a command line, a file, a commit, a log, a memory or a message. Never read `store/*.age`, the key file or the keychain directly. Never run `edit`, `export` or `recovery`: they are for the user at their own terminal.
-- Never delete: `rm`, `login rm`, `purge` and `edit --reencrypt` are for the user too. In a recognized agent shell they refuse with one line naming the command; pass it to the user. That check reads environment variables: a guardrail only, so do not work around it. `set` refuses the same way after a machine was removed from `recipients/`, until the user re-encrypts.
+- `fastsecrets chip-helper on` and `off` (fast chip reads, a helper that stays running, on by default for a chip key) are for the user at their own terminal too, and refuse in a recognized agent shell. `chip-helper status` is fine: it writes, removes and starts nothing. A chip read by `get` or `run` in an agent shell starts that helper like any other; it exits after 10 minutes without a read.
+- Never delete or re-encrypt: `rm`, `login rm`, `purge`, `edit --reencrypt` and `rekey` (re-encrypts every scope this machine reads; re-encrypting is how a machine is cut off) are for the user too. In a recognized agent shell they refuse with one line naming the command; pass it to the user. That check reads environment variables: a guardrail only, so do not work around it. `set` refuses the same way after a machine was removed from `recipients/`, until the user re-encrypts.
 - Run-only secrets (`fastsecrets set NAME --run-only`) are for `run --mask` alone: in a recognized agent shell `get`, `get --copy` and `load --render` refuse them and `run --no-mask` refuses them. You may set a new value or add the mark; removing it (`--no-run-only`) is for the user. Same environment check: a guardrail, never a security boundary.
 - Never edit the access log or `audit-seals/` in the store. `fastsecrets log verify` checks the log against the seals that writes, `load` and `log seal` push; `log seal --restart` is for the user and refuses in a recognized agent shell (same environment check: a guardrail, never a security boundary). A seal shows a change to lines sealed and pushed; it cannot stop a shell from editing lines not sealed yet, or the log and seals together before a push, and a seal line rewritten or added and pushed with git shows only in the history of `audit-seals/`.
 - To store a value, tell the user to run `fastsecrets set NAME` in their own terminal. Never ask them to paste a value into the chat.
@@ -412,7 +424,7 @@ access log or `audit-seals/`. For the user only: `fastsecrets rm NAME`,
 @media (prefers-reduced-motion:reduce){.abe-net__chev{transition:none}}</style><footer class="abe-foot"><div class="abe-foot__in"><a class="abe-foot__lead" href="https://abediaz.ai/">More from Abe Diaz</a><a href="https://decisiontune.com">DecisionTune</a><a href="https://impactsignals.ai">Impact Signals</a><a href="https://decisiontune.com/realstop/">RealStop</a><a href="https://fastsecrets.abediaz.ai" aria-current="page">fastsecrets</a><a href="https://secrets-index.abediaz.ai">secrets-index</a><a href="https://sparephone.abediaz.ai">sparephone</a><a href="https://marathon.abediaz.ai">Marathon</a><a href="https://onionskin.abediaz.ai">Onionskin</a><a href="https://hotin.ai">hotin</a><span class="abe-foot__own">Opinions are my own.</span></div></footer></template></abe-net-foot><!-- abe-net:foot:end -->
 <!-- @foot -->
 <footer class="foot"><div class="wrap">
-<p class="line">fastsecrets. The fastest local secrets tool for agents.</p>
+<p class="line">fastsecrets. Post-quantum encrypted secrets for people and AI agents.</p>
 <ul>
 <li><a href="https://github.com/abe238/fastsecrets">GitHub</a></li>
 <li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md">README</a></li>

@@ -1,4 +1,4 @@
-// fastsecrets site: copy buttons, install tabs, demo videos that play while in view, bar reveal.
+// fastsecrets site: copy buttons, install tabs, the version toggle, demo videos that play while in view, bar reveal.
 // Everything here is progressive: with JS off every command is visible and selectable,
 // every install path is listed, and each video shows its poster (its last frame) with native controls.
 (function () {
@@ -106,6 +106,45 @@
     });
     select(0, false);
   });
+
+  // Version toggle: "1.0.0 (post-quantum)" or "0.6.0". The head script already applied ?v= (which wins)
+  // or the stored choice to <html data-v>; no data-v means 1.0.0. Every toggle on the page shows the same state.
+  // A click keeps the clicked button where it was on screen, since the views above it change height.
+  var html = document.documentElement, VKEY = "fastsecrets-v";
+  var vbtns = Array.prototype.slice.call(document.querySelectorAll(".vt button[data-v]"));
+  function shownV() { return html.getAttribute("data-v") === "0.6.0" ? "0.6.0" : "1.0.0"; }
+  function paintV() { var v = shownV(); vbtns.forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === v ? "true" : "false"); }); }
+  vbtns.forEach(function (b) {
+    b.addEventListener("click", function () {
+      var v = b.getAttribute("data-v");
+      if (v !== "0.6.0" && v !== "1.0.0") return;
+      var before = b.getBoundingClientRect().top;
+      html.setAttribute("data-v", v);
+      try { localStorage.setItem(VKEY, v); } catch (e) {}
+      try {
+        var u = new URL(window.location.href);
+        if (u.searchParams.has("v")) { u.searchParams.set("v", v); history.replaceState(history.state, "", u.href); }
+      } catch (e) {}
+      paintV();
+      var moved = b.getBoundingClientRect().top - before;
+      if (moved) window.scrollBy({ top: moved, left: 0, behavior: "instant" });
+    });
+  });
+  paintV();
+  // A link to a part of the other view (benchmark/#keychain, say) shows that view, unless ?v= chose one.
+  // It is not stored: only a click on the toggle is.
+  function followHash() {
+    var id = (window.location.hash || "").slice(1), el = null;
+    try { el = id && document.getElementById(decodeURIComponent(id)); } catch (e) {}
+    var box = el && el.closest("[data-version]");
+    if (!box || box.getAttribute("data-version") === shownV()) return;
+    try { if (new URLSearchParams(window.location.search).get("v")) return; } catch (e) {}
+    html.setAttribute("data-v", box.getAttribute("data-version"));
+    paintV();
+    el.scrollIntoView();
+  }
+  followHash();
+  window.addEventListener("hashchange", followHash);
 
   // Demo videos: play muted while on screen, with a Pause / Play button in the frame's title bar.
   // Reduced motion: they stay on their poster (the last frame) until Play is pressed.

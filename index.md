@@ -1,10 +1,14 @@
-Encrypted secrets for people and AI agents
+fastsecrets 1.0.0, released December 9, 2026
 
-# The fastest local secrets tool *for agents.*
+# Post-quantum encrypted secrets *for people and AI agents.*
 
-fastsecrets hands a secret to your program in 3 to 9 milliseconds (a blink takes about 100), and nothing lands in the chat, the logs or the command line. Fast enough for a voice agent with a real person waiting on the line.
+One store, many machines. Each secret lives in a file encrypted with [age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool, in a git repository you own. Your agent uses the secret and never sees it.
 
-On Linux, it beat every tool we tested. On a Mac, it goes a step further: your key lives inside the Secure Enclave, the same chip that guards your Touch ID and Apple Pay. On Macs fastsecrets asks that chip on every read, keeps nothing unlocked in memory, and still beats every tool that works the same way.
+Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.
+
+Post-quantum adds 3.56 ms to a chip-key read: 11.92 ms against 0.6.0's 8.36 ms, helper on, back to back, on one M5 Pro. A key-file read takes 1.84 ms. Details.
+
+**Coming from 0.x?** 1.0.0 starts a new store. Move your secrets with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
 
 ```
 curl -fsSL https://raw.githubusercontent.com/abe238/fastsecrets/main/install.sh | sh
@@ -24,22 +28,33 @@ cargo install fastsecrets && fastsecrets setup-libexec
 
 From source. Run setup-libexec again after every upgrade.
 
-   Install See the numbers [Read the story](https://fastsecrets.abediaz.ai/story/)      
+   Install See the numbers [Read the story](https://fastsecrets.abediaz.ai/story/)        
 
-**Read one secret** with a key file. Apple M5 Pro. A shorter bar is faster.
+**Read one name**, 1.0.0 beside 0.6.0. Apple M5 Pro, back to back, median; 1.0.0's chip helper on (0.6.0 had none). A shorter bar is faster.
+
+- chip key, 1.0.0: 11.92 ms
+- chip key, 0.6.0: 8.36 ms
+- key file, 1.0.0: 1.84 ms
+- key file, 0.6.0: 2.68 ms
+
+Medians of 306 reads, a new process per read, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Mac only. The method is in "What a read costs."
+
+0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)).
+
+**Read one secret** with a key file. Apple M5 Pro, 0.x. A shorter bar is faster.
 
 - fastsecrets: 3.24 ms
 - fnox: 6.74 ms
 - fnox daemon: 7.93 ms
 - sops: 12.82 ms
 
-**Read five secrets** with the key in the Secure Enclave chip. Apple M5 Pro. A shorter bar is faster.
+**Read five secrets** with the key in the Secure Enclave chip. Apple M5 Pro, 0.x. A shorter bar is faster.
 
 - fnox daemon, plaintext cache: 8.00 ms
 - fastsecrets: 9.06 ms
 - fnox, same chip, no cache: 61.26 ms
 
-Medians from our public benchmark. The details are in "The result."
+Medians from our public benchmark, secrets-index, which measured a 0.x build (the Mac rows ran 0.3.1). The details are in "What a read costs" under 0.6.0.
 
 ## Agents remember everything. Including your API keys, secrets and personal information.
 
@@ -47,7 +62,7 @@ An agent saves everything it reads in a transcript. If it reads a key once, the 
 
 The usual leaks are boring. A value typed into chat. A key passed as an argument, where `ps` and shell history can see it. A debug line that echoes the environment. A commit that carries a `.env`.
 
-Then there is speed. Our first tool, a bash script, took about 32 ms to read one secret. That is a third of a blink, and for one read nobody notices. It adds up when an agent reads secrets on every step of a long task, or when a voice agent has a person waiting on every turn. fastsecrets does the same read in about 3 ms.
+Then there is speed. Our first tool, a bash script, took about 32 ms to read one secret. That is a third of a blink, and for one read nobody notices. It adds up when an agent reads secrets on every step of a long task, or when a voice agent has a person waiting on every turn. In the same benchmark, fastsecrets 0.x did that read in about 3 ms.
 
 ### Transcripts
 
@@ -61,13 +76,36 @@ Arguments show up in `ps`, shell history and logs. So a value never goes in one.
 
 Tens of milliseconds per read, on every step, adds up. So a read has to cost a few.
 
-## Fastest with a key file. Fastest with the Secure Enclave chip and no plaintext cache.
+## What a read costs.
+
+1.0.0 costs more time on the chip and less with a key file. Here is every number from the 1.0.0 release run, next to 0.6.0 on the same Mac.
+
+### A chip-key read costs 3.56 ms more. A key-file read got faster.
+
+**Read, one name, median (p50), Apple M5 Pro**
+
+| read | 0.6.0 | 1.0.0 | 1.0.0 minus 0.6.0 |
+| --- | --- | --- | --- |
+| Chip key, helper running (the default), back to back | 8.36 ms | 11.92 ms | +3.56 ms |
+| Chip key, helper running, after 2 s of rest | 16.17 ms | 19.80 ms | +3.63 ms |
+| Chip key, `chip-helper off`, back to back | 8.36 ms | 16.45 ms | +8.09 ms |
+| Key file, back to back | 2.68 ms | 1.84 ms | -0.84 ms |
+
+One run on the build that ships, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Each number is the median of 306 reads back to back, or of 156 reads each after 2 s of rest, a new process per read. The 0.6.0 column reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads post-quantum keys. The table is for a Mac: Linux reads and a read after a long idle are not in it. Method and raw numbers: [docs/pqc/evidence/t16-rc/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/).
+
+With a chip key, a small helper stays running for your user while you use secrets, so a chip read does not start a helper of its own. It is on by default, holds the key's handle and never a value, and exits after 10 minutes without a read. `fastsecrets chip-helper off` turns it off ([fast chip reads](https://fastsecrets.abediaz.ai/docs/#chip-helper)).
+
+Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.0.0. Its results are under 0.6.0.
+
+0.6.0 and earlier: classic encryption, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
+
+### 0.x: fastest with a key file. Fastest with the Secure Enclave chip and no plaintext cache.
 
 We built a public benchmark called secrets-index. We ran it on an Apple M5 Pro, a MacBook Air (M4) and a Linux server. Each tool is compared in its own key mode, operation by operation. We publish every timed run, so you can reproduce our math.
 
-### With a key file, it wins every paired comparison on all three machines. No ties. No losses.
+### With a key file, 0.x wins every paired comparison on all three machines. No ties. No losses.
 
-**Software mode, one secret, median**
+**Software mode, one secret, median, 0.x**
 
 | machine | fastsecrets | fnox | fnox daemon | sops | paired comparisons won |
 | --- | --- | --- | --- | --- | --- |
@@ -77,11 +115,11 @@ We built a public benchmark called secrets-index. We ran it on an Apple M5 Pro, 
 
 Each row is its own machine. The benchmark does not compare machines with each other.
 
-### With the Secure Enclave chip, it is the fastest of the tools that use the chip on every read and keep no plaintext in memory.
+### With the Secure Enclave chip, 0.x is the fastest of the tools that use the chip on every read and keep no plaintext in memory.
 
 A Secure Enclave key, no prompt. It wins 25 of 25 comparisons against that field: fnox and sops.
 
-**Chip mode, median**
+**Chip mode, median, 0.x**
 
 | machine and read | fastsecrets | fnox, chip, no cache | fnox daemon (plaintext cache) |
 | --- | --- | --- | --- |
@@ -90,7 +128,7 @@ A Secure Enclave key, no prompt. It wins 25 of 25 comparisons against that field
 | Air, one secret | 8.54 ms | 16.27 ms | 7.15 ms |
 | Air, five secrets | 8.55 ms | 55.99 ms | 7.17 ms |
 
-**The architecture decision we made.**
+**The architecture decision we made in 0.x.**
 
 fnox's daemon beats our chip reads by about 1 ms, by holding every decrypted secret in memory as plain text until it stops, and answering without touching the chip.
 
@@ -98,33 +136,35 @@ We chose not to do that. fastsecrets goes to the chip on every read and keeps no
 
 **Research footnote:** fnox's daemon beats our chip reads by about 1 ms on the M5 (+1.04 ms) and 1.5 ms on the Air (+1.48 ms). It beats our chip mode on 7 of 9 ops. With no cache time limit configured (fnox v1.50.0), the daemon holds every decrypted secret in memory as plain text until it stops, and answers without touching the chip. Per measured op; there is no dump row; counts are for the default build. "Software" means an unencrypted key file at rest plus a names-only index. Chip numbers are compared with the cache-free field (fnox, sops), with fnox's plaintext-cache daemon row shown beside them. Medians of session medians.
 
+These 0.x tables and the 1.0.0 release run use different methods and builds, so their numbers do not compare.
+
 [Every table, every non-win, every raw attempt](https://fastsecrets.abediaz.ai/benchmark/), or straight to [secrets-index](https://github.com/abe238/secrets-index).
 
-## From 32 ms to 3 ms. Mostly by removing things.
+## From 32 ms to 3 ms in 0.x. Mostly by removing things.
 
-This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and now it takes 3 ms on an M5 Mac. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.
+This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and in the public benchmark 0.x took 3 ms on an M5 Mac. 1.0.0 keeps that read path and changes the math under it. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.
 
-1. **Stop spawning [`age`](https://github.com/FiloSottile/age)**, the small, widely used open-source file encryption tool the bash script started for every read. The reader now decrypts the store itself, Secure Enclave keys included. No [`age`](https://github.com/FiloSottile/age) process, no plugin process, no shell.
-2. **One decrypt per scope.** Five names cost what one name costs. On the M5 chip path, five secrets take 9.06 ms and one takes 9.05 ms.
+1. **Stop spawning [`age`](https://github.com/FiloSottile/age)**, the tool the bash script started for every read. The binary decrypts the store itself, Secure Enclave keys included. In 1.0.0 it also encrypts every write: no [`age`](https://github.com/FiloSottile/age) process, no plugin process, no shell.
+2. **One decrypt per scope.** Five names cost what one name costs. In the 0.x benchmark on the M5 chip path, five secrets took 9.06 ms and one took 9.05 ms.
 3. **A names-only index.** It records which scope holds which name, so a warm read decrypts one scope instead of all of them. No values, no keys.
 4. **No PATH search.** The reader never runs a binary it finds on PATH. That closed a security hole (see [the story](https://fastsecrets.abediaz.ai/story/#lessons)).
 5. **Native `run`.** The reader puts values in the program's environment and, without `--mask`, becomes the program itself, so no parent holding the values stays alive. With `--mask` it stays as a filter on the program's output.
 
-**Same machine, same protocol (M5, software key)**
+**Same machine, same protocol (M5, software key, 0.x)**
 
-|  | bash tool | fastsecrets |
+|  | bash tool | fastsecrets 0.x |
 | --- | --- | --- |
 | read one secret | 32.07 ms | 3.24 ms |
 | start a program with one secret | 45.44 ms | 4.70 ms |
 | start a program with five secrets | 174.53 ms | 4.75 ms |
 
-We did not measure each step's saving in isolation. The table shows where it started and where it ended.
+secrets-index numbers for 0.x. We did not measure each step's saving in isolation. The table shows where it started and where it ended.
 
 **Research footnote:** Round 1 timed the bash read at 46 to 48 ms; under the final protocol, its software-key read measured 32.07 ms.
 
-    [![Two read paths side by side. fastsecrets get is one native process (run takes the same path): process start, read key and scopes, the names-only index, decrypt in-process with no age binary, value out plus an access log line; 3.24 ms get1 median on the M5 with a software key, 9.05 ms with the Secure Enclave. The old bash reader starts bash, lists scopes, spawns age -d per scope, lets age decrypt the whole scope and finds the line with awk; 32.07 ms. Bars below compare get1 medians: software key fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82, the old bash reader 32.07, pass 41.86; Secure Enclave fnox daemon with its cache 8.00, fastsecrets 9.05, fnox 17.90, sops 25.68.](https://fastsecrets.abediaz.ai/assets/diagrams/read-path-light-1200.webp)](https://fastsecrets.abediaz.ai/assets/diagrams/read-path-light@2x.webp)
+    [![The 0.x read paths, drawn from the secrets-index benchmark. Two read paths side by side. fastsecrets get is one native process (run takes the same path): process start, read key and scopes, the names-only index, decrypt in-process with no age binary, value out plus an access log line; 3.24 ms get1 median on the M5 with a software key, 9.05 ms with the Secure Enclave. The old bash reader starts bash, lists scopes, spawns age -d per scope, lets age decrypt the whole scope and finds the line with awk; 32.07 ms. Bars below compare get1 medians: software key fastsecrets 3.24, fnox 6.74, fnox daemon 7.93, sops 12.82, the old bash reader 32.07, pass 41.86; Secure Enclave fnox daemon with its cache 8.00, fastsecrets 9.05, fnox 17.90, sops 25.68.](https://fastsecrets.abediaz.ai/assets/diagrams/read-path-light-1200.webp)](https://fastsecrets.abediaz.ai/assets/diagrams/read-path-light@2x.webp)
 
-Where the milliseconds go.
+Where the milliseconds went in 0.x.
 
 **Research footnote:** The 0.34 ms in the diagram's top note is one sandbox trace on the M5, not a benchmark figure.
 
@@ -142,7 +182,7 @@ A voice agent has a person on the line, and every pause is one they hear. Three 
 fastsecrets run --mask ANTHROPIC_API_KEY OPENAI_API_KEY -- python voice_agent.py
 ```
 
-### The Sparephone test
+### The Sparephone test, on 0.x
 
 We wrapped a voice agent's start command in `run` and replayed 60 turns per condition.
 
@@ -154,69 +194,70 @@ We wrapped a voice agent's start command in `run` and replayed 60 turns per cond
 
 **Research footnote:** Process start cost +3.2 ms median, about +4 ms with masking on. We sampled the process list about 140 times during two of the replay pairs and scanned every output file. The replay was simulated, on one Mac (echo brain, fake speech output, real Whisper speech-to-text), with a software key and reader version 0.3.1. It shows startup cost and transcript hygiene. It does not show a live model turn.
 
-One call, three dummy keys. `agent-step.sh` is a three-line stand-in for an agent step: it counts the keys it received and prints none.
+One call, three dummy keys, recorded with 0.x. `agent-step.sh` is a three-line stand-in for an agent step: it counts the keys it received and prints none.
 
-**Slow reads, if you read on the chip every step:** on the M4 Air, some chip reads take much longer than the typical one. Reading once at start keeps that out of every turn.
+**Slow reads, if you read on the chip every step:** in the 0.x benchmark on the M4 Air, some chip reads took much longer than the typical one. Reading once at start keeps that out of every turn.
 
 **Research footnote:** On the M4 Air, 90% of chip reads finished within 14.25 ms against a median of 8.54 ms. fnox's chip read without its daemon shows the same jump, so it looks like the Air's Secure Enclave path; the cause was not investigated. On the M5 the jump is rare.
 
 ## What it stops. What it does not.
 
-Your secrets live in [age](https://github.com/FiloSottile/age)-encrypted files in a git repository you own, one file per scope. Think of a safe with drawers: each of your machines has its own key, and it opens only the drawers you gave it. On a Mac, that key never leaves the Secure Enclave chip.
+Your secrets live in [age](https://github.com/FiloSottile/age) files in a git repository you own, one file per scope, each encrypted with a post-quantum hybrid. Think of a safe with drawers: each of your machines has its own key, and it opens only the drawers you gave it. On a Mac that can hold one, that key never leaves the Secure Enclave chip.
 
 ### Protects against
 
 - **A copied key file, in chip mode.** The key file is a handle only this Mac's chip can use. A backup, a synced folder or a stolen disk image of it decrypts nothing anywhere else.
 - **A machine reading a scope it was not encrypted to,** even with the file in hand. The boundary is cryptography.
 - **Accidental leaks into transcripts, shell history, `ps` output, logs and commits.** No value on a command line. `run` never prints. `--mask` replaces an accidental echo with `[secret:NAME]`. The access log records names only.
-- **A planted [`age`](https://github.com/FiloSottile/age) or plugin on PATH, for `get` and `run`.** The native reader never searches PATH.
+- **A planted [`age`](https://github.com/FiloSottile/age) or plugin on PATH.** fastsecrets runs none. The bash side reads and writes store files through the binary.
+- **A store file of another kind.** A classic key's entry, an unknown entry type or a header over the limit is refused before any key is tried.
 - **Silent corruption.** Every write proves its ciphertext decrypts back before replacing the old one.
-- **An agent printing a run-only secret, or deleting by mistake.** Mark a secret with `set NAME --run-only` and a recognized agent shell can use it only through `run`, masked. `rm`, `purge` and `edit --reencrypt` refuse there and change nothing. Both are guardrails, never security boundaries.
+- **An agent printing a run-only secret, or deleting by mistake.** Mark a secret with `set NAME --run-only` and a recognized agent shell can use it only through `run`, masked. `rm`, `purge`, `edit --reencrypt` and `rekey` refuse there and change nothing. Both are guardrails, never security boundaries.
 - **A quiet edit of the access log after it was sealed and pushed.** Writes and the hourly sync push a seal of the log into the store, and `fastsecrets log verify` names any sealed line that changed. It cannot stop an edit to lines not sealed yet.
 
 ### Does not protect against
 
-- **The Mac keychain cache, if you opt in.** It is off by default. With `SECRETS_BACKEND=keychain` on a Mac, writes and every `load` or hourly sync copy values into the login keychain, for other programs that read it. Those copies are as safe as your login keychain, and the chip does not guard them. The native `get` and `run` never read it.
+- **The Mac keychain cache, if you opt in.** It is off by default. With `FASTSECRETS_BACKEND=keychain` on a Mac, writes and every `load` or hourly sync copy values into the login keychain, for other programs that read it. Those copies are as safe as your login keychain, and the chip does not guard them. The native `get` and `run` never read it.
 - **Same-user `ps` reading a child's environment.** `run` puts values in the program's environment. While that program runs, another process running as you can read that environment. We confirmed this on macOS.
 - **Anything running as you.** A process in your account can run fastsecrets and use this machine's key. The Secure Enclave stops the key being copied. It does not stop it being used.
 - **The program you hand a secret to.** It holds the value and can print or send it in any form. `--mask` matches exact values only; a base64 or URL-encoded copy gets through.
-- **A planted [`age`](https://github.com/FiloSottile/age) on PATH, on the bash side.** Writes, `load`, `get --copy` and a `run` with a website login run the [`age`](https://github.com/FiloSottile/age) they find on PATH.
 - **Software mode at rest.** The key file is the whole key. Disk encryption is your protection.
 - **Revocation and metadata.** Deleting does not un-read a value; rotate at the source. Names are not encrypted; values are.
 - **Whoever can push to your store's remote.** Keep it private.
+- **Values that sat in a 0.x store.** They stay in that store's git history under classic keys. Replace the values that live long.
+- **A release replaced at its source.** `install.sh` checks the download against a SHA-256 list from the same host, so it catches a broken download only.
 
-`--mask` catches an accidental echo of an exact value. An encoded copy, such as base64, gets through.
+`--mask` catches an accidental echo of an exact value. An encoded copy, such as base64, gets through. Recorded with 0.x.
 
-   [![Architecture of fastsecrets. A coding agent and a voice agent call fastsecrets run --mask, the native Rust reader, which has no daemon and no plaintext cache. It reads ciphertext from the scope files in a git repo, decrypts in-process with this machine's key (a software key file, mode 600, or a Secure Enclave key that stays in the chip) and hands values to your command in its environment, nothing printed. The bash tools for set, edit and init encrypt with age and commit. Dashed lines: git push and pull to a private git remote, and load with an hourly sync to other machines, each with its own key. Each scope is encrypted only to the keys in recipients/<scope>.txt.](https://fastsecrets.abediaz.ai/assets/diagrams/architecture-light-1200.webp)](https://fastsecrets.abediaz.ai/assets/diagrams/architecture-light@2x.webp)
+   [![The architecture of fastsecrets 0.x. A coding agent and a voice agent call fastsecrets run --mask, the native Rust reader, which has no daemon and no plaintext cache. It reads ciphertext from the scope files in a git repo, decrypts in-process with this machine's key (a software key file, mode 600, or a Secure Enclave key that stays in the chip) and hands values to your command in its environment, nothing printed. The bash tools for set, edit and init encrypt with age and commit. Dashed lines: git push and pull to a private git remote, and load with an hourly sync to other machines, each with its own key. Each scope is encrypted only to the keys in recipients/<scope>.txt.](https://fastsecrets.abediaz.ai/assets/diagrams/architecture-light-1200.webp)](https://fastsecrets.abediaz.ai/assets/diagrams/architecture-light@2x.webp)
 
-One store, many machines, one key per machine. Dashed lines are the write side and sync (bash tools, git). Not drawn: the Mac keychain cache, which is opt-in and off by default.
+One store, many machines, one key per machine, as drawn for 0.x. Two things changed in 1.0.0: the write side runs no `age` (the binary encrypts every store file), and with a chip key a small helper stays running. Not drawn: the Mac keychain cache, which is opt-in and off by default.
 
 ## Why not the Keychain?
 
-Every Mac has a Keychain. For an agent, it has two problems. It is about 2 times slower than fastsecrets with a key file. And it can stop and wait for a person to click "Allow".
+Every Mac has a Keychain. For an agent, it can stop and wait for a person to click "Allow". And it keeps the keychain unlocked in a daemon while you are logged in.
 
-### Speed
+### What runs
 
-Reading one secret from a keychain file with Apple's `security` tool took 6.64 ms on the M5. fastsecrets with a key file took 3.24 ms. With the Secure Enclave chip, fastsecrets is slower than the Keychain: 9.05 ms for one read. When 20 separate programs read at the same moment, chip mode takes 93.25 ms against the Keychain's 24.97 ms, while one call that reads several names still takes about 9 ms. securityd, the keychain daemon, keeps the keychain unlocked in memory, and we go to the chip on every read.
+`securityd` is a resident daemon that holds the keychain unlocked while you are logged in. fastsecrets decrypts from the store on every read: with a key file in the binary, with a chip key in the Secure Enclave. With a chip key, a process of fastsecrets stays running by default too: the chip helper, which holds only the key's handle, never a value.
 
-**Research footnote:** Each keychain read starts `security` and makes a call to securityd. The benchmark read a throwaway keychain file, not the login keychain, to keep dialogs out of the timings.
+secrets-index timed the Keychain against 0.x: [the keychain rows](https://fastsecrets.abediaz.ai/benchmark/#keychain), under 0.6.0.
 
 ### Prompts
 
-The login keychain can raise an "allow access" or password dialog, and an agent has no one to click it. With no screen (an agent, SSH, a sandbox) the call can fail or hang (one of our own keychain tests hung for 8 minutes in a sandbox). fastsecrets makes its chip key with no per-use prompt, so a read never stops to ask.
+The login keychain can raise an "allow access" or password dialog, and an agent has no one to click it. With no screen (an agent, SSH, a sandbox) the call can fail or hang (one of our own keychain tests hung for 8 minutes in a sandbox). fastsecrets makes its chip key with no Touch ID or passcode prompt, so a read never stops to ask.
 
 **The trade-off**
 
-|  | macOS Keychain | fastsecrets software | fastsecrets chip |
+|  | macOS Keychain | fastsecrets key file | fastsecrets chip key |
 | --- | --- | --- | --- |
-| One read (M5) | 6.64 ms | 3.24 ms | 9.05 ms |
 | Where the unlocking key lives | your login password; the keychain stays unlocked while you are logged in | a key file on disk | inside the Secure Enclave; it cannot be copied off |
 | Other processes running as you | can read values while it is unlocked, once allowed (items saved with `-A` need no allow step) | can read the key file | can use the key, cannot take it away |
-| Prompts or hangs | yes, with no screen | never | never (no per-use prompt on the key) |
+| Prompts or hangs | yes, with no screen | never | never (no Touch ID or passcode prompt on the key) |
 | Linux | no | yes | no (Mac only) |
 | Copies of each secret | a second copy to keep in sync | one encrypted store | one encrypted store |
 
-[The keychain rows for the M5 and the Air](https://fastsecrets.abediaz.ai/benchmark/#keychain). Want a keychain copy anyway, for other programs? It is an opt-in: [see the docs](https://fastsecrets.abediaz.ai/docs/#keychain).
+Want a keychain copy anyway, for other programs? It is an opt-in: [see the docs](https://fastsecrets.abediaz.ai/docs/#keychain).
 
 ## 60 seconds, four commands.
 
@@ -230,14 +271,15 @@ fastsecrets run OPENAI_API_KEY -- python app.py    # the program gets the key; f
 fastsecrets list                                   # names and scopes, never values
 ```
 
-- `init` makes the store at `~/.config/fastsecrets` (a git repository) and a key. On a Mac with [age-plugin-se](https://github.com/remko/age-plugin-se), the key lives in the Secure Enclave.
+- `init` makes the store at `~/.fastsecrets/store` (a git repository) and a post-quantum key at `~/.fastsecrets/key.txt`. On a Mac with a Secure Enclave, macOS 26 or newer and the chip helper (a `cargo install` has none), the key lives in the chip; elsewhere it is a key file, and `init` says why.
+- With a chip key, make the recovery key next: `fastsecrets recovery init`, in your own terminal.
 - `set` never takes the value as an argument. Run it in your own terminal, never in an agent's chat.
-- The write side needs [age](https://github.com/FiloSottile/age) 1.3 or newer and git (`brew install age age-plugin-se` on a Mac). `get` and `run` need neither.
+- fastsecrets needs git. It runs no [age](https://github.com/FiloSottile/age) program, so neither age nor a plugin has to be installed. macOS 15 is the oldest system 1.0.0 was tested on.
 - More machines: add a private git remote and enroll each machine with its own key. A private key is never copied between machines.
 
 [The full guide: scopes, machines, sync, recovery, troubleshooting](https://fastsecrets.abediaz.ai/docs/)
 
-Recorded in a throwaway home folder with a dummy value. `run` hands the value to the program; nothing prints it.
+Recorded with 0.x in a throwaway home folder with a dummy value. The commands are the same in 1.0.0, which prints its own paths (`~/.fastsecrets`) and an `age1pq1...` key. `run` hands the value to the program; nothing prints it.
 
 ## Rules your agent can follow today.
 
@@ -250,7 +292,8 @@ Paste these into your agent's instructions, or link the ready-made skill.
 - Never run a bare fastsecrets get. Its output is the value, and it lands in your transcript.
 - One run per step, with every name the step needs.
 - Never put a value on a command line, in a file, a commit, a log, a memory or a message.
-- Never delete (rm, purge, edit --reencrypt): pass the command to the user.
+- Never delete or re-encrypt (rm, purge, edit --reencrypt, rekey): pass the command to the user.
+- Never turn the chip helper on or off (chip-helper on|off): that is for the user too.
 - To store a value, tell the user to run: fastsecrets set NAME (in their own terminal).
 - If a value shows up in a transcript or log, say so. The user rotates it at the provider.
 ```
@@ -269,7 +312,7 @@ A short index for agents: install lines, the three commands, the rules, links.
 
 ## Don't trust us. Check it.
 
-secrets-index is a public, peer-checkable benchmark of local secrets tools. It ships every timed attempt, so anyone can recompute every table and verdict with Python 3 and one command.
+secrets-index is a public, peer-checkable benchmark of local secrets tools. It ships every timed attempt, so anyone can recompute every table and verdict with Python 3 and one command. It measured fastsecrets 0.x and has not been rerun on 1.0.0.
 
 ```
 python3 verify.py            # 4 to 7 minutes on an Apple M5 Pro
@@ -294,7 +337,7 @@ The quick mode only: it skips the slowest checks. The full run takes minutes.
 
 ### What we report against ourselves
 
-The fnox daemon row and its 7 wins over our chip mode.
+The fnox daemon row and its 7 wins over our 0.x chip mode.
 
 **Rerun it on your machine:** RERUN.md has the exact commands, timing estimates and hardware notes for macOS and Linux. Known gaps are listed in GAPS.md.
 
@@ -304,39 +347,50 @@ The fnox daemon row and its 7 wins over our chip mode.
 
 [All results, per machine and mode](https://fastsecrets.abediaz.ai/benchmark/)
 
+## Limits
+
+- **No outside audit yet.** The post-quantum code passes the NIST and Wycheproof known answers and a cross-check against AWS-LC; see the [security model](https://github.com/abe238/fastsecrets/blob/main/README.md#security-model).
+- **ML-KEM-768 with a 128-bit file key is below CNSA 2.0**, and none of it is FIPS validated.
+- **The speed numbers come from one M5 Pro.** Linux reads are not in them.
+- **The public cross-tool benchmark measured 0.x.** secrets-index has not been rerun on 1.0.0.
+
 ## Questions
 
-**Is it really the fastest?**
+**I use 0.x. What changes?**
 
-With a key file (software mode), yes: it wins every paired comparison on an M5 Mac, an M4 Air and a Linux VPS. With the Secure Enclave chip it is the fastest of the tools that use the chip on every read and keep no plaintext in memory. fnox's daemon is faster there only because it caches decrypted secrets in memory with no expiry.
+1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md). On 0.6.0, `fastsecrets update` installs 1.0.0 once it is the latest release, so read that page first.
 
-**Why not cache decrypted secrets like fnox's daemon?**
+**How does it compare with other tools?**
 
-On the chip, a cache wins by about 1 to 2 ms per call, and one call can read many secrets at once: five names cost the same 9 ms as one. The gap grows to about 73 ms only when 20 separate programs each ask for a secret at the same moment, because their chip requests wait in line. It also keeps every secret in plain text in a long-lived process. We decrypt on every call and keep nothing between calls.
+secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the [benchmark page](https://fastsecrets.abediaz.ai/benchmark/) under 0.6.0. It has not been rerun on 1.0.0. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back).
+
+**Why not cache decrypted secrets?**
+
+A cache keeps every secret in plain text in a long-lived process. fastsecrets decrypts from the store on every read and keeps no value between calls. With a chip key, the helper that stays running holds the key's handle, never a value or a file key.
 
 **What does "software mode" mean?**
 
-An unencrypted key file at rest, plus a names-only index. Anyone who can read the key file can read every secret it is a recipient of. It is the same key-at-rest class as the rivals it was compared with. On Linux, it is the only mode.
+A key file: the whole private key in a file, mode 600, plus a names-only index. Anyone who can read the key file can read every secret it is a recipient of. Linux uses one, and so do Macs without a Secure Enclave, Macs on macOS older than 26, installs without the chip helper, and `init --file`.
 
 **Does it need a daemon or a background process?**
 
-No. `get` and `run` keep nothing resident and write no decrypted value to disk. `sync install` runs an hourly `load` to keep machines current. That job runs on a schedule and serves no reads.
+With a chip key, a small one, on by default: the chip helper stays running for your user while you use secrets, holds only the key's handle, and exits after 10 minutes without a read. `fastsecrets chip-helper off` turns it off. With a key file, `get` and `run` keep nothing resident. `sync install` runs an hourly `load` to keep machines current; that job serves no reads.
 
 **Will it slow down my voice agent?**
 
-In our simulated test, wrapping the agent's start command cost about 3 ms at startup and 0 ms per turn, because the key was read once.
+Read every key once, when the engine starts. In our simulated test on 0.x, wrapping the agent's start command cost about 3 ms at startup and 0 ms per turn, because the key was read once.
 
 **Can another program see the secret?**
 
-The program you hand it to can. While it runs, another process running as you can read its environment with `ps`. No other plaintext copy is kept by default; a Mac login-keychain cache is opt-in with `SECRETS_BACKEND=keychain`.
+The program you hand it to can. While it runs, another process running as you can read its environment with `ps`. No other plaintext copy is kept by default; a Mac login-keychain cache is opt-in with `FASTSECRETS_BACKEND=keychain`.
 
 **Where do my secrets live?**
 
-In [age](https://github.com/FiloSottile/age)-encrypted files in a git repository you own, one file per scope. You can open them with plain [`age`](https://github.com/FiloSottile/age) and a recovery key, without fastsecrets.
+In [age](https://github.com/FiloSottile/age) files in a git repository you own, one file per scope, each encrypted with a post-quantum hybrid. They are standard age files: with the recovery key file and its passphrase, stock [`age`](https://github.com/FiloSottile/age) opens a scope without fastsecrets.
 
 **What happens if I lose my Mac?**
 
-A chip key does not survive a new logic board or a new Mac. That is what the recovery key is for: `fastsecrets recovery init` makes one extra key, locked with a passphrase, that you keep off your machines.
+A chip key does not survive a new logic board or a new Mac. That is what the recovery key is for: `fastsecrets recovery init` makes one extra post-quantum key, locked with a passphrase it makes for you. Keep the file and the passphrase in two different places.
 
 **Can I add my tool to the benchmark?**
 
