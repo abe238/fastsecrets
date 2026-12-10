@@ -1,0 +1,41 @@
+## Findings
+
+No critical or high-severity problems were found in `REVIEW-DIFF.patch`, the persistent chip helper (`src/chipserve.rs`, `src/chipserve_macos.rs`, `src/chiphelper.rs`, `chip-helper/main.swift`), or the release scripts (`scripts/package.sh`, `scripts/check-package.sh`, `scripts/render-formula.sh`, `install.sh`, `packaging/homebrew/fastsecrets.rb`). The three real issues found are medium/low:
+
+1. **A `pre-commit` hook can mutate staged files after the byte check and before `git commit` records them**
+   - Severity: medium
+   - Where: [fastsecrets-edit](file://libexec/fastsecrets/fastsecrets-edit#L596-L619) and [recovery.rs](file://src/recovery.rs#L834-L845)
+   - What goes wrong: Both write paths compare the staged index blob (`:$p`) against the working file *before* calling `git commit`, and never re-check `HEAD:$p` after `git commit` returns. If a local `.git/hooks/pre-commit` hook rewrites and re-stages `store/<scope>.<kind>.age`, `recipients/<scope>.txt`, or `recovery.pub` (or alters the index directly), `git commit` records the hook's bytes, the earlier check has already passed, and the mutated file is pushed with exit 0.
+   - Evidence: `fastsecrets-edit` checks `git cat-file blob ":$p"` at lines 596–600, then runs `git commit` at line 617 and pushes at line 648 without checking `HEAD:$p`. `src/recovery.rs` `publish()` checks `cat-file blob :{p}` at lines 834–841, then runs `git.loud(&commit)` at line 842 and pushes at line 856 without checking `HEAD:{p}`.
+   - Confidence: high
+   - Fix: Keep the pre-commit `:$p` check (so `.gitattributes` failures stop before any commit hook runs), and add a second check immediately after `git commit` comparing `HEAD:$p` against the checked source (`$tmp.new` / `$list` in `fastsecrets-edit`; the written bytes in `src/recovery.rs`), calling `_undo committed` / `undo(..., true, ...)` on mismatch.
+
+2. **Global `core.autocrlf=true` (or `input`) on a Mac with no `.gitattributes` causes writes to fail once a scope has 6+ post-quantum recipients**
+   - Severity: low
+   - Where: [fastsecrets-edit](file://libexec/fastsecrets/fastsecrets-edit#L580-L600) and [fastsecrets-init](file://libexec/fastsecrets/fastsecrets-init#L164-L176)
+   - What goes wrong: Each post-quantum age stanza (`mlkem768x25519` or `p256tag-mlkem`) is ~1,500 bytes of ASCII base64. With 6 or more recipients, the ASCII header exceeds git's 8,000-byte binary-detection window (`buffer_is_binary`), so git classifies `store/<scope>.<kind>.age` as text. On a machine with `core.autocrlf=true` or `input` and no `.gitattributes`, `git add` converts every `\r\n` in the binary payload to `\n`. The new byte check correctly prevents corrupt ciphertext from being committed, but refuses an otherwise ordinary write with the misleading message `(a .gitattributes rule?)` when the repo has no `.gitattributes`, and every retry fails until the user disables `core.autocrlf` or adds `*.age -text` to `.gitattributes`.
+   - Evidence: `fastsecrets-init` creates `.gitignore` (lines 164–176) and no `.gitattributes`; `fastsecrets-edit:580` runs `git -C "$FASTSECRETS_DIR" add` without overriding `core.autocrlf`, and line 598 attributes the failure to `(a .gitattributes rule?)`.
+   - Confidence: high
+   - Fix: Have `fastsecrets-init` write and commit `.gitattributes` with `*.age -text` (and/or mention `core.autocrlf` alongside `.gitattributes` in the error message at `fastsecrets-edit:598` and `src/recovery.rs:840`).
+
+3. **A `.gitattributes` with checkout-side mutation (`eol=crlf` or a smudge filter) arriving in the second pull corrupts the local working tree after the byte check**
+   - Severity: low
+   - Where: [fastsecrets-edit](file://libexec/fastsecrets/fastsecrets-edit#L623-L665)
+   - What goes wrong: If another machine pushes `.gitattributes` with `*.age text eol=crlf` (or a smudge filter) between the first pull (line 135) and the second pull (line 623), the local `git add` and byte check pass (no `.gitattributes` yet), `git commit` records the valid blob, and `git pull --rebase` replays the commit's blob intact (so the remote receives valid ciphertext), but git smudges `store/<scope>.<kind>.age` when updating the local working tree. `fastsecrets edit` reports `pushed.`, while `_refresh_local` (line 665) and subsequent local reads fail on the corrupted working-tree file. (The same occurs if `*.age text eol=crlf` is already present and a small ciphertext happens to contain no `\r\n`, so `git add` stores exact bytes and the byte check passes.)
+   - Evidence: `fastsecrets-edit:623-648` checks `_store_after_pull`, `_recovery_kept`, and `$rcpt` after the second pull, but does not re-check `$enc` on disk against `HEAD:store/$scope.$kind.age`.
+   - Confidence: high
+   - Fix: Acceptable as fail-safe (the remote blob is intact and local reads refuse corrupt ciphertext), or compare `$enc` against `$tmp.new` after the second pull if you want the error surfaced immediately instead of on the next read.
+
+## Ideas
+
+- **Bypass `core.autocrlf` on `git add` vs. committing `.gitattributes`:** Passing `git -c core.autocrlf=false add` in `fastsecrets-edit` and `src/recovery.rs` prevents a user's global `core.autocrlf=true` from breaking 6+-recipient scopes even in existing stores, at zero repo-file cost. Tradeoff: it does not override an explicit `.gitattributes` `text` rule (so the byte check is still needed), and it does not protect a manual `git checkout` on Windows/CRLF setups the way a committed `*.age -text` in `.gitattributes` does. Doing both covers existing and new stores.
+- **Check `HEAD:$p` once after commit instead of only `:$p` before commit:** Checking `HEAD:$p` after `git commit` catches both `.gitattributes` staging mutations and `pre-commit` hook mutations in one check. Tradeoff: if `.gitattributes` is the culprit, a `pre-commit` hook would have already run before the commit is undone; keeping both checks avoids running hooks on `.gitattributes` corruption while still catching hook mutations.
+
+## Could not verify
+
+- **`concurrency.queue: max` in [.github/workflows/release.yml](file://.github/workflows/release.yml#L298-L301):** The workflow sets `queue: max` under `release.concurrency` with the comment `(GitHub's documentation; not run here)` (and `RELEASE-CHECKLIST.md:177` also marks it `not run`). Historically GitHub Actions `concurrency:` only accepted `group` and `cancel-in-progress` and failed the entire workflow at parse time on unknown keys. Because shell commands and network/GitHub checks are disabled in this run, I could not verify whether GitHub Actions currently accepts `queue: max` on a live tag push. Settling this requires pushing a test tag (e.g., on a scratch repository) or validating the workflow against GitHub's live schema before tagging `v1.0.0-rc.1`.
+- **Homebrew preserving the chip helper's ad hoc signature:** As already noted in `RELEASE-CHECKLIST.md:280-286`, whether `brew install` / `brew upgrade` leaves `_fastsecrets-chip`'s Mach-O `LC_CODE_SIGNATURE` valid (without stripping or modifying Mach-O headers) cannot be verified by static inspection; running `codesign --verify` after a real `brew install` settles it.
+- **Checked and found sound (static inspection only):**
+  - `REVIEW-DIFF.patch` ordinary paths: `set`, new scope, `rm` (env refuses 0 secrets at line 375; logins keeps header), `edit`, `edit --reencrypt`, `rekey`, `recovery init`, unchanged recipients list (`diff --cached --quiet` skips adding it to `paths`), and `_undo` / second-pull FIFO symlink guards (`[ -f "$rcpt" ] && [ ! -L "$rcpt" ] && cmp -s`).
+  - Persistent chip helper (`src/chipserve.rs`, `src/chipserve_macos.rs`, `src/chiphelper.rs`, `chip-helper/main.swift`): `0700` `run` folder check via `lstat`, `umask(0o177)` on socket bind, mutual `getpeereid` uid equality checks (blocking other users and root), `may_start` rejecting `euid == 0`, double-fork detach with async-signal-safe calls only, `still_on()` race guard with `chip-helper off`, and `README.md` / `DESIGN.md` matching `chipserve::budget` for `--deadline-ms`.
+  - Release pipeline (`release.yml` job gating and `attempt` checks, tag-to-commit verification, `--latest` version comparison and read-back, `scripts/package.sh`, `scripts/check-package.sh`, `scripts/render-formula.sh`, `packaging/homebrew/fastsecrets.rb`, `install.sh`).

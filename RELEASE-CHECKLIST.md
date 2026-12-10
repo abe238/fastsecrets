@@ -52,10 +52,10 @@ checked only when it is done for the release at hand.
 
 ## Before 1.0.0 (once)
 
-- [ ] The version is bumped last, after the T16 rerun (next section): `1.0.0-rc.1` for the
+- [x] The version is bumped last, after the T16 rerun (next section): `1.0.0-rc.1` for the
       candidate, then `1.0.0`, in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit
       test checks that they agree).
-- [ ] With the bump to `1.0.0` (not the candidate), `CHANGELOG.md`'s heading
+- [x] With the bump to `1.0.0` (not the candidate), `CHANGELOG.md`'s heading
       `## 1.0.0 (unreleased)` gets the release date in place of "unreleased".
 - [ ] **Not run yet**, as far as this file records (update each item when it runs): `init`
       and `key new` with a Secure Enclave key outside CI (CI's `chip` job makes one, with
@@ -75,7 +75,7 @@ checked only when it is done for the release at hand.
 
 ## Chip-read timing against 0.6.0 (plan T16), before the post-quantum release candidate
 
-- [ ] On an Apple silicon Mac with macOS 26 or later, with the machine owner's say-so (the
+- [x] On an Apple silicon Mac with macOS 26 or later, with the machine owner's say-so (the
       run makes 2 Secure Enclave keys, held in memory only): download
       `fastsecrets-aarch64-apple-darwin.tar.gz` and `SHA256SUMS` from the v0.6.0 GitHub
       release, check the tarball's hash against `SHA256SUMS`, and unpack it. From the
@@ -98,8 +98,8 @@ checked only when it is done for the release at hand.
 
 ## Every release
 
-- [ ] Same version in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit test checks).
-- [ ] Full test run on a Mac and on Linux: `cargo test`, `tests/bash/run-all.sh`,
+- [x] Same version in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit test checks).
+- [x] Full test run on a Mac and on Linux: `cargo test`, `tests/bash/run-all.sh`,
       `tests/harness/differential.sh target/debug/fastsecrets`,
       `tests/install-local.sh target/release/fastsecrets`. With the machine owner's say-so,
       also `FASTSECRETS_TEST_SYSTEM=1 tests/bash/run-all.sh` on a Mac (real keychain search
@@ -109,7 +109,9 @@ checked only when it is done for the release at hand.
       `THIS TEST DID NOT RUN` and pass (in CI they fail). On a Mac, also set
       `FASTSECRETS_TEST_STOCK_BIN=<folder holding the other age version>`, so one run covers
       both 1.3.2 and 1.4.0 (CI's test job covers one version per leg).
-- [ ] The post-quantum chip key tests on a Mac on macOS 26 or later (CI's `chip` job runs
+      For 1.0.0 (`ffe91cc`): the full run on a Mac, and CI's `test` job on Linux and macOS
+      with stock age 1.3.2 and 1.4.0. `FASTSECRETS_TEST_SYSTEM=1` was not run.
+- [x] The post-quantum chip key tests on a Mac on macOS 26 or later (CI's `chip` job runs
       them too; the commands and the variables they need are in
       `tests/chip_testkeys.rs` and `tests/chip_real.rs`): build both helpers,
       `scripts/build-chip-helper.sh <dir>/chip/_fastsecrets-chip` and
@@ -143,12 +145,14 @@ checked only when it is done for the release at hand.
       one throwaway chip key there, its file in the job's temp folder, removed by the test.
       Its gate, `FASTSECRETS_TEST_CI_CHIP_KEYFILE=1`, is set only by that job: never set it
       on a Mac in use. The set C command above does not run it (it is not in `chip_real`).
-- [ ] `a_key_that_needs_a_prompt_fails_at_once` (a chip key that needs Touch ID or a
+      For 1.0.0 (`ffe91cc`): set B on a Mac; sets B and C in CI's `chip` job on `macos-26`.
+- [x] `a_key_that_needs_a_prompt_fails_at_once` (a chip key that needs Touch ID or a
       passcode fails at once, with no prompt): green in CI's `chip` job on `macos-26`, or run
       alone, with `--exact`, only with the machine's owner at the Mac:
       `FASTSECRETS_TEST_CHIP_HELPER=<dir>/chip/_fastsecrets-chip FASTSECRETS_TEST_PROMPT_KEYMAKER=<dir>/chip-prompt-key cargo test --locked --test chip_real -- --ignored --nocapture --exact a_key_that_needs_a_prompt_fails_at_once`
       (the tool: `tests/chip-prompt-key/main.swift`, test only, never packaged). A line
       starting `CANNOT PROVE HERE:` is a failure, never a pass.
+      For 1.0.0: green in CI's `chip` job on `macos-26` (`ffe91cc`).
 - [ ] The chip key's class, "after first unlock" (plan 3.5), by hand: on an Apple silicon
       Mac with macOS 26 or later, with the machine's owner at the Mac, a throwaway store
       and a chip key made by this release's build. Lock the screen, wait 30 seconds, then
@@ -159,20 +163,20 @@ checked only when it is done for the release at hand.
       over SSH and once over HTTPS (not run yet).
 - [ ] `recovery init --out` onto a removable FAT or exFAT volume (not run yet; also in the
       "Not run yet" box under "Before 1.0.0").
-- [ ] gitleaks on tree and history, as above.
-- [ ] **crates.io trusted publisher** in place for this repository and `release.yml` (it
+- [x] gitleaks on tree and history, as above.
+- [x] **crates.io trusted publisher** in place for this repository and `release.yml` (it
       published 0.6.0 on 2026-12-06, the run of tag `v0.6.0`). Since the `preflight` job
       was added (W1b), if it is missing or changed, a plain tag for a version not on
       crates.io yet makes no release: preflight fails (in the scratch repository: status
       400, "No Trusted Publishing config found") and the release job does not run.
-- [ ] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
+- [x] Tag `vX.Y.Z` on `main` and push the tag; `.github/workflows/release.yml` builds the
       four targets (the Mac ones with the chip helper), checks each tarball with
       `scripts/check-package.sh` (`_chip` must answer `yes` on `macos-26` and
       `no: no Secure Enclave` on `macos-26-intel`), writes `SHA256SUMS`, creates the GitHub Release and attaches `fastsecrets.rb`; then push the formula to the tap.
       With no tap token, push it by hand only when the `tap` job's warning says the owner
       pushes it; for a tag that is not the latest release the warning says not to.
-- [ ] **Never move or delete a pushed tag**: the `release` and `crates-io` jobs refuse a tag that no longer names the commit the run built.
-- [ ] **One plain tag at a time.** Push a plain tag, wait for its `tap` job to finish, then
+- [x] **Never move or delete a pushed tag**: the `release` and `crates-io` jobs refuse a tag that no longer names the commit the run built.
+- [x] **One plain tag at a time.** Push a plain tag, wait for its `tap` job to finish, then
       push the next. The `release` job is in a concurrency group (`release-latest`, with
       `queue: max`), so the release jobs of tags pushed together run one after the other
       and each one's release list holds the releases made before it: the latest mark comes
@@ -204,7 +208,7 @@ checked only when it is done for the release at hand.
       check would then have passed, so the tap would have gone back too. The fix, the
       read-back and the `tap` job's version compare have run only with stand-ins for `gh`
       so far (not run yet in a repository).
-- [ ] For a plain tag, two jobs run before the GitHub release is created. First `dry-run`:
+- [x] For a plain tag, two jobs run before the GitHub release is created. First `dry-run`:
       the crate must pass `cargo publish --dry-run --locked`, which packs and builds it,
       uploads nothing and asks for no token (not run yet: a dry run that passes, in the
       workflow). It is a job of its own, with no secret and no crates.io token permission
@@ -228,6 +232,9 @@ checked only when it is done for the release at hand.
       preflight passed and whose release was then made did run there (2026-12-08 UTC,
       before the `dry-run` job existed), for a version already on crates.io (no token
       asked for) and with no tap token.
+      Ran for real with `v1.0.0` (2026-12-09 PT, workflow run 48462746131): the dry run,
+      preflight (a crates.io token), the release, the `tap` job (with no tap token; the owner
+      session pushed the formula by hand) and the crates.io publish all passed.
 - [ ] After a failed run of a plain tag that made no GitHub release: "Re-run all jobs"
       (not run yet), or "Re-run failed jobs" after a failed build leg (run in the scratch
       repository before the `dry-run` job existed; not run yet with it) or a failed
@@ -262,7 +269,7 @@ checked only when it is done for the release at hand.
       version to crates.io by hand (`cargo publish --locked` from the tag), the one case
       of a hand publish (not run: the crate publishes through trusted publishing, and
       crates.io may refuse a hand publish).
-- [ ] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
+- [x] A release candidate is a tag with a `-` in it (`vX.Y.Z-rc.N`, the same string without
       the `v` in `Cargo.toml` and `libexec/fastsecrets/VERSION`). The workflow publishes it
       as a GitHub pre-release and skips the `dry-run` and `preflight` jobs, the Homebrew
       tap and crates.io, so a candidate exercises neither the tap nor crates.io: their
@@ -275,6 +282,7 @@ checked only when it is done for the release at hand.
       hand, and never tick "Set as the latest release" on one: the 0.6.0 updater compares
       versions without the `-rc.N` part, so the pre-release mark is the only thing that
       keeps a candidate away from machines in use.
+      For `v1.0.0-rc.1` (2026-12-09 PT): a pre-release, and `releases/latest` stayed `v0.6.0`.
 - [ ] After the release: `curl -fsSL .../install.sh | sh` on a clean Mac and a clean Linux
       machine, `brew install abe238/tap/fastsecrets`, `cargo install fastsecrets &&
       fastsecrets setup-libexec`; each followed by `fastsecrets init`, `set`, `run`.
@@ -290,7 +298,7 @@ checked only when it is done for the release at hand.
       one rpath, `/usr/lib/swift`; Homebrew's `fix_dynamic_linkage` changes neither, and its
       other signing steps (dylib ids, node addons, `deuniversalize_machos`) do not apply, so
       the install should leave the helper's bytes as they are.
-- [ ] crates.io: the release workflow's `crates-io` job publishes through trusted
+- [x] crates.io: the release workflow's `crates-io` job publishes through trusted
       publishing (no token) and skips a version that is already there (`dry-run` skips its
       dry run, and `preflight` its token check, for such a version too). Check that the
       version shows on https://crates.io/crates/fastsecrets; no hand `cargo publish`
