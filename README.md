@@ -26,14 +26,13 @@
 </p>
 
 One store, many machines. Each secret lives in a file encrypted with
-[age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool,
-in a git repository you own. Every store file is encrypted with one of age's two
-post-quantum hybrids: ML-KEM-768 with X25519 for file keys, ML-KEM-768 with P-256 for Mac
-chip keys. fastsecrets 1.0.0 cannot write or read a store file of any other kind.
+[age](https://github.com/FiloSottile/age) in a git repository you own. Every file uses one of
+age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for
+Mac chip keys. 1.0.0 reads and writes nothing else.
 
-What 1.0.0 does not claim: that it is "quantum-proof", any audit, FIPS validation, CNSA 2.0
-(ML-KEM-768 and a 128-bit file key are below that suite), anything about the code inside
-Apple's chip, or any number that was not measured.
+A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back
+to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. Details in
+[Speed](#speed).
 
 Each machine holds its own key and decrypts only the scopes it was encrypted to. On a Mac
 that can hold one, the default key lives in the Secure Enclave and cannot be copied. Macs
@@ -147,8 +146,9 @@ and enroll each machine (below).
 ## Speed
 
 Every number in this table comes from one run on the build that ships. The 0.6.0 column
-reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads
-post-quantum keys.
+reads 0.6.0's classic chip key, which had no helper, and the same post-quantum key file as
+1.0.0. The chip-key difference covers everything that changed between the two: the key type,
+the helper and the build.
 
 | Read, one name, p50 | 0.6.0 | 1.0.0 | 1.0.0 minus 0.6.0 |
 |---|---|---|---|
@@ -402,7 +402,7 @@ found next to the binary itself and never on PATH.
 | `FASTSECRETS_KEY` | `~/.fastsecrets/key.txt` | this machine's key |
 | `FASTSECRETS_STATE_DIR` | `~/.fastsecrets/state` | access log, sync log, index; for fast chip reads, the marker `chip-helper.off` and the folder `run/` |
 | `FASTSECRETS_BACKEND` | `age` | bash side: `age` reads the store; `keychain` (macOS opt-in) also keeps a login-keychain copy |
-| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt`, `rekey`, `set --no-run-only`, `chip-helper on` and `chip-helper off` refused; run-only secrets never printed) |
+| `FASTSECRETS_AGENT` | unset | `1`: treat this shell as an agent's (masking on; editors, `export`, `recovery init`, `rm`, `login rm`, `purge`, `edit --reencrypt`, `rekey`, `set --no-run-only`, `chip-helper on`, `chip-helper off` and `log seal --restart` refused; run-only secrets never printed) |
 | `FASTSECRETS_ALLOW_KEYCHAIN` | unset | `1`: let `load` fill the login keychain from a store outside the default path |
 | `FASTSECRETS_KEYCHAIN` | login keychain | a keychain file for the cache (tests) |
 | `FASTSECRETS_LOCK_WAIT` | `120` | seconds a write waits for another write to finish |
@@ -603,8 +603,8 @@ Does NOT protect against:
   and public keys.
 - Whoever can push to your store's remote: they can change ciphertext and recipients for
   every machine that syncs. Keep it private and protect the account.
-- **Values that sat in a 0.x store.** Those files were encrypted to classic keys and stay in
-  that store's git history. Replace the values that live long.
+- **Values that sat in a 0.x store.** Those files were encrypted to the 0.x keys, classic ones
+  by default, and stay in that store's git history. Replace the values that live long.
 - **The download check.** `install.sh` (which `fastsecrets update` runs for a tarball
   install) checks the tarball against a SHA-256 list from the same host as the tarball: it
   catches a broken download, not a release replaced at its source.
@@ -635,6 +635,10 @@ measured on other processors; no attack was tried. The readings:
 
 ## Limits
 
+- No outside audit yet. The post-quantum code passes the NIST and Wycheproof known answers
+  and a cross-check against AWS-LC; see the [security model](#security-model).
+- ML-KEM-768 with a 128-bit file key is below CNSA 2.0, and none of it is FIPS validated.
+- The speed numbers come from one M5 Pro. Linux reads are not in them.
 - Single-line values only (base64 a PEM key first). Names: `A-Z a-z 0-9 _`, not starting with a
   digit.
 - A scope cannot be emptied by an edit: a scope with nothing in it is far more often a

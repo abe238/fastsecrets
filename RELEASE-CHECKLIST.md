@@ -64,9 +64,10 @@ checked only when it is done for the release at hand.
       path (`set`, `load`, sync), Linux use beyond the automated tests, and an install of
       the formula from the tap with the chip helper (the Homebrew box under "Every
       release"). `rust-version = "1.88"` in `Cargo.toml` was never built with 1.88.
-- [ ] **A real `brew upgrade` from 0.6.0 with its hourly job** (not run yet; it cannot run
-      before 1.0.0's formula is in the tap): on a Mac with 0.6.0 installed from the tap and
-      the hourly job that 0.6.0's `fastsecrets sync install` made, run
+- [ ] **A real `brew upgrade` from 0.5.0 with its hourly job** (not run yet; the tap went
+      from 0.5.0 to 1.0.0, so no Mac has 0.6.0 from the tap): on a Mac with 0.5.0 installed
+      from the tap and the hourly job that 0.5.0's `fastsecrets sync install` made (the same
+      job line as 0.6.0's), run
       `brew upgrade abe238/tap/fastsecrets`. Then the job's next hourly run must work (the
       stand-in at the old script's path hands over to the binary; without it the job fails
       with exit 127 every hour), `fastsecrets sync status` names a 0.x job, and
@@ -291,7 +292,12 @@ checked only when it is done for the release at hand.
       `codesign --verify "$(brew --prefix)/opt/fastsecrets/libexec/fastsecrets/X.Y.Z/_fastsecrets-chip"`
       must exit 0 and print nothing, and `fastsecrets _chip` must answer (`yes` on Apple
       silicon with macOS 26 or later). Whether Homebrew leaves the helper's ad hoc signature
-      valid has never been checked.
+      valid has never been checked by an install.
+      Read, not run (2026-12-09 PT): the 1.0.0 Apple silicon tarball's helper passes
+      `codesign --verify --strict`, links only `/usr/lib` and `/System/Library` paths and has
+      one rpath, `/usr/lib/swift`; Homebrew's `fix_dynamic_linkage` changes neither, and its
+      other signing steps (dylib ids, node addons, `deuniversalize_machos`) do not apply, so
+      the install should leave the helper's bytes as they are.
 - [x] crates.io: the release workflow's `crates-io` job publishes through trusted
       publishing (no token) and skips a version that is already there (`dry-run` skips its
       dry run, and `preflight` its token check, for such a version too). Check that the

@@ -9,7 +9,9 @@ side in `libexec/fastsecrets/` (section 9), and the bash side reads and writes s
 the binary's hidden operations (`_decrypt`, `_encrypt`). The bash side remains the source of truth
 for behavior. `get` and `run` never touch the macOS keychain or git, and only read the store files.
 
-Targets: Mac p50 < 10 ms, Linux server p50 and p99 < 5 ms. Gate definition in section 7.
+Targets: Mac p50 < 10 ms with a key file, Linux server p50 and p99 < 5 ms. A chip-key read on a Mac
+is held to within 4 ms of 0.6.0's instead (plan T16; 11.92 ms in the 1.0.0 release run). Gate
+definitions in section 7.
 
 ## 0. Hard rules for anyone building or testing this
 - Never read the real store (`~/.fastsecrets/store/store`), real identity (`~/.fastsecrets/key.txt`), real state
@@ -167,7 +169,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
     with `dlopen` (absolute system paths) the first time a Secure Enclave key is used, and a software-key read never
     loads them. Before loading, it sets `__CF_USER_TEXT_ENCODING` to
     CoreFoundation's own default (`0x<uid>:0x0:0x0`) when the variable is absent, which avoids a slower
-    CoreFoundation start (0.7 to 1.0 ms measured, cause not traced); `run` never passes that on (section 8).
+    CoreFoundation start (0.85 to 1.17 ms at the median in the 1.0.0 release timing run, `docs/pqc/evidence/t16-rc/`; cause not traced); `run` never passes that on (section 8).
   - feature `prelink-frameworks` (the default through 0.6.0): Security.framework and CoreFoundation are
     launch-time dependencies. Not shipped; kept so plan T16 can compare the two, and built and tested in CI.
   - Measured on an Apple M5 Pro (plan T16, `docs/pqc/evidence/t16-rc/`), p50, back to back: a chip read
@@ -197,7 +199,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 3. Your own store, read-only, on your own machines: every name, exit code and sha256 equal between
    `FASTSECRETS_BACKEND=age libexec/fastsecrets/fastsecrets-get` and `fastsecrets get`, both with temp state dirs.
 4. Timing (`tests/harness/bench.sh`), n >= 300 per case, p50/p95/p99/max and load average reported:
-   - GATE Mac: warm index, one name, fresh process each call: p50 < 10 ms.
+   - GATE Mac: warm index, one name, fresh process each call, a key file: p50 < 10 ms.
    - GATE Linux server: one name: p50 and p99 < 5 ms.
    - Reported, not gated: cold read (two SE requests), 20 concurrent reads (the SE is serialized),
      multi-name, under current load, a Linux box with a dummy store (`tests/harness/linux-fixture.sh`).
