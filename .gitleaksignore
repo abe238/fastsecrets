@@ -1,0 +1,13 @@
+# gitleaks findings checked by hand and found to be test data, not secrets. Each line is a
+# finding's fingerprint: file:rule:line for the working tree (--no-git), commit:file:rule:line
+# for the history. A fingerprint names one line: a moved line is reported again.
+#
+# The age crate's public test recipient (a recipient, never a secret key), in the recipients
+# parser's test.
+crates/core/tests/core.rs:generic-api-key:350
+36d977db9cc7a83fed7eb1b1a9f73808e9ec2adc:crates/core/tests/core.rs:generic-api-key:349
+# The SHA-256 hash of a published test vector file (wycheproof mlkem_768_keygen_seed_test.json).
+crates/assurance/tests/known_answers.rs:generic-api-key:20
+6fe5cbe8ab1214ac37f7e36c9c8a332074041cbb:crates/assurance/tests/known_answers.rs:generic-api-key:20
+# A made-up string the --env-file test pastes on purpose (sk-pasted-by-mistake-...).
+124ea6ae32129074352d720668bc1ee56138a992:tests/run.rs:generic-api-key:697
