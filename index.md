@@ -1,6 +1,6 @@
 fastsecrets 1.0.0, released December 9, 2026
 
-# Nothing to leak now. *Nothing to decrypt later.*
+# Post-quantum encrypted secrets *for people and AI agents.*
 
 Your AI agent can use your passwords without ever seeing them. The key never shows up in its chat, its memory or its logs. And every secret is locked with post-quantum encryption, so a copy stolen today is built to stay locked when quantum computers arrive.
 
