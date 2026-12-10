@@ -6,7 +6,7 @@ One store, many machines. Each secret lives in a file encrypted with [age](https
 
 Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.
 
-A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read takes 1.84 ms. Details.
+A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. Details.
 
 **Coming from 0.x?** 1.0.0 starts a new store. Move your secrets with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
 
@@ -224,7 +224,7 @@ Your secrets live in [age](https://github.com/FiloSottile/age) files in a git re
 - **Software mode at rest.** The key file is the whole key. Disk encryption is your protection.
 - **Revocation and metadata.** Deleting does not un-read a value; rotate at the source. Names are not encrypted; values are.
 - **Whoever can push to your store's remote.** Keep it private.
-- **Values that sat in a 0.x store.** They stay in that store's git history under classic keys. Replace the values that live long.
+- **Values that sat in a 0.x store.** They stay in that store's git history under the 0.x keys, classic ones by default. Replace the values that live long.
 - **A release replaced at its source.** `install.sh` checks the download against a SHA-256 list from the same host, so it catches a broken download only.
 
 `--mask` catches an accidental echo of an exact value. An encoded copy, such as base64, gets through. Recorded with 0.x.
