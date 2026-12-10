@@ -8,11 +8,11 @@ Page: https://fastsecrets.abediaz.ai/
 
 fastsecrets 1.0.0, released December 9, 2026
 
-# Post-quantum encrypted secrets *for people and AI agents.*
+# Nothing to leak now. *Nothing to decrypt later.*
 
-One store, many machines. Each secret lives in a file encrypted with [age](https://github.com/FiloSottile/age), a small, widely used open-source file encryption tool, in a git repository you own. Your agent uses the secret and never sees it.
+Your AI agent can use your passwords without ever seeing them. The key never shows up in its chat, its memory or its logs. And every secret is locked with post-quantum encryption, so a copy stolen today is built to stay locked when quantum computers arrive.
 
-Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.
+One store, many machines, in a git repository you own. Each secret is a file encrypted with [age](https://github.com/FiloSottile/age)'s post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.
 
 A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. Details.
 

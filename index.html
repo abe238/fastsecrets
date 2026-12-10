@@ -4,8 +4,8 @@
 <!-- @head -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>fastsecrets: post-quantum encrypted secrets for AI agents</title>
-<meta name="description" content="Post-quantum encrypted secrets for people and AI agents. Your agent uses the key and never sees it. Every store file uses an ML-KEM-768 hybrid, and a key-file read takes 1.84 ms on an Apple M5 Pro.">
+<title>fastsecrets: post-quantum secrets for AI agents, in 12 ms</title>
+<meta name="description" content="Post-quantum secrets for AI agents, in 12 ms. Your agent uses the key and never sees it, and every store file is encrypted with an ML-KEM-768 hybrid. On an Apple M5 Pro a chip-key read takes 11.92 ms and a key-file read takes 1.84 ms.">
 <link rel="canonical" href="https://fastsecrets.abediaz.ai/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
@@ -23,16 +23,16 @@
 <script src="assets/ga.js" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fastsecrets">
-<meta property="og:title" content="fastsecrets 1.0.0: post-quantum encrypted secrets for AI agents">
-<meta property="og:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. On an Apple M5 Pro a chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0 (helper on, back to back), and a key-file read takes 1.84 ms.">
+<meta property="og:title" content="fastsecrets: post-quantum secrets for AI agents, in 12 ms">
+<meta property="og:description" content="Nothing to leak now. Nothing to decrypt later. Your agent uses the key and never sees it, and every store file is encrypted with one of age's post-quantum hybrids. On an Apple M5 Pro a chip-key read takes 11.92 ms and a key-file read takes 1.84 ms.">
 <meta property="og:url" content="https://fastsecrets.abediaz.ai/">
 <meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="fastsecrets: Post-quantum encrypted secrets for people and AI agents. One name read on an Apple M5 Pro, median: a chip key takes 11.92 ms on 1.0.0 and 8.36 ms on 0.6.0 (helper on, back to back); a key file takes 1.84 ms on 1.0.0.">
+<meta property="og:image:alt" content="fastsecrets: Post-quantum secrets for AI agents, in 12 ms. One name read on an Apple M5 Pro, median: a chip key takes 11.92 ms on 1.0.0 and 8.36 ms on 0.6.0 (helper on, back to back); a key file takes 1.84 ms on 1.0.0.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="fastsecrets 1.0.0: post-quantum encrypted secrets for AI agents">
-<meta name="twitter:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. On an Apple M5 Pro a chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0 (helper on, back to back), and a key-file read takes 1.84 ms.">
+<meta name="twitter:title" content="fastsecrets: post-quantum secrets for AI agents, in 12 ms">
+<meta name="twitter:description" content="Nothing to leak now. Nothing to decrypt later. Your agent uses the key and never sees it, and every store file is encrypted with one of age's post-quantum hybrids. On an Apple M5 Pro a chip-key read takes 11.92 ms and a key-file read takes 1.84 ms.">
 <meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
 <script type="application/ld+json">{
  "@context": "https://schema.org",
@@ -42,7 +42,7 @@
    "@id": "https://fastsecrets.abediaz.ai/#site",
    "url": "https://fastsecrets.abediaz.ai/",
    "name": "fastsecrets",
-   "description": "Post-quantum encrypted secrets for people and AI agents. Your agent uses the key and never sees it. Every store file uses an ML-KEM-768 hybrid, and a key-file read takes 1.84 ms on an Apple M5 Pro.",
+   "description": "Post-quantum secrets for AI agents, in 12 ms. Your agent uses the key and never sees it, and every store file is encrypted with an ML-KEM-768 hybrid. On an Apple M5 Pro a chip-key read takes 11.92 ms and a key-file read takes 1.84 ms.",
    "author": {
     "@id": "https://fastsecrets.abediaz.ai/#author"
    }
@@ -231,9 +231,9 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 
 <!-- /@status -->
       <p class="eyebrow">fastsecrets 1.0.0, released December 9, 2026</p>
-      <h1>Post-quantum encrypted secrets <em>for people and AI agents.</em></h1>
-      <p class="kicker">One store, many machines. Each secret lives in a file encrypted with <a href="https://github.com/FiloSottile/age">age</a>, a small, widely used open-source file encryption tool, in a git repository you own. Your agent uses the secret and never sees it.</p>
-      <p class="sub">Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.</p>
+      <h1>Nothing to leak now. <em>Nothing to decrypt later.</em></h1>
+      <p class="kicker">Your AI agent can use your passwords without ever seeing them. The key never shows up in its chat, its memory or its logs. And every secret is locked with post-quantum encryption, so a copy stolen today is built to stay locked when quantum computers arrive.</p>
+      <p class="sub">One store, many machines, in a git repository you own. Each secret is a file encrypted with <a href="https://github.com/FiloSottile/age">age</a>'s post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.</p>
       <p class="sub">A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. <a href="#result">Details</a>.</p>
       <p class="sub"><strong>Coming from 0.x?</strong> 1.0.0 starts a new store. Move your secrets with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>.</p>
       <!-- @install-hero -->
@@ -720,7 +720,7 @@ python3 verify.py --quick    <span class="c"># about 10 s</span></code></pre></d
 @media (prefers-reduced-motion:reduce){.abe-net__chev{transition:none}}</style><footer class="abe-foot"><div class="abe-foot__in"><a class="abe-foot__lead" href="https://abediaz.ai/">More from Abe Diaz</a><a href="https://decisiontune.com">DecisionTune</a><a href="https://impactsignals.ai">Impact Signals</a><a href="https://decisiontune.com/realstop/">RealStop</a><a href="https://fastsecrets.abediaz.ai" aria-current="page">fastsecrets</a><a href="https://secrets-index.abediaz.ai">secrets-index</a><a href="https://sparephone.abediaz.ai">sparephone</a><a href="https://marathon.abediaz.ai">Marathon</a><a href="https://onionskin.abediaz.ai">Onionskin</a><a href="https://hotin.ai">hotin</a><span class="abe-foot__own">Opinions are my own.</span></div></footer></template></abe-net-foot><!-- abe-net:foot:end -->
 <!-- @foot -->
 <footer class="foot"><div class="wrap">
-<p class="line">fastsecrets. Post-quantum encrypted secrets for people and AI agents.</p>
+<p class="line">fastsecrets. Post-quantum secrets for AI agents, in 12 ms.</p>
 <ul>
 <li><a href="https://github.com/abe238/fastsecrets">GitHub</a></li>
 <li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md">README</a></li>
