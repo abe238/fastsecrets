@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 (2026-12-11)
 
 ### Fixed
 
@@ -15,6 +15,11 @@
   `perl`. A save there used to print a Perl error and leave the seal out.
 - `fastsecrets log` exits 0 after it prints the log. It used to exit 1 until the log had
   rotated once.
+
+### Changed
+
+- The `p521` dependency is 0.14.1 (RUSTSEC-2026-0662). 1.0.0 is not affected: the advisory is
+  about P-521 signing, which fastsecrets does not use.
 
 ## 1.0.0 (2026-12-09)
 
