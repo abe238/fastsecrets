@@ -4,8 +4,15 @@
 
 ### Fixed
 
-- `list`, `log` and `login list` work on Linux systems without `column` (Debian slim,
-  Alpine and other minimal images); they line up their output with awk there.
+- `list`, `log` and `login list` work on Linux systems without `column`, such as Debian
+  slim; they line up their output with awk there.
+- Saving a secret or a login, and `get --copy`, work on systems that have `sha256sum` and no
+  `shasum`. With neither, they stop with one line that says so.
+- On a system without `perl` or `cmp`, a save says which one to install. Without `perl` it
+  used to say that another edit held the store; without `cmp`, that the file did not decrypt
+  back.
+- `fastsecrets log` exits 0 after it prints the log. It used to exit 1 until the log had
+  rotated once.
 
 ## 1.0.0 (2026-12-09)
 

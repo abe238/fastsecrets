@@ -64,8 +64,9 @@ cargo install fastsecrets && fastsecrets setup-libexec
 ```
 
 `install.sh` installs into `~/.local` (`--prefix DIR` to change it, `--version vX.Y.Z` to pin
-one). macOS 15 is the oldest system 1.0.0 was tested on. fastsecrets needs git. It runs no
-`age` program: the binary reads and writes the store itself, so neither `age` nor
+one). macOS 15 is the oldest system 1.0.0 was tested on. fastsecrets needs git. On Linux it
+needs `bash`, `git`, `perl` and `cmp` (the diffutils package), which most systems have. It
+runs no `age` program: the binary reads and writes the store itself, so neither `age` nor
 `age-plugin-se` has to be installed.
 
 The Homebrew formula is pushed to the tap by hand after each release, so `brew install` may
