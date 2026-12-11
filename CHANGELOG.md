@@ -11,6 +11,8 @@
 - On a system without `perl` or `cmp`, a save says which one to install. Without `perl` it
   used to say that another edit held the store; without `cmp`, that the file did not decrypt
   back.
+- Access-log seals work without Perl's Digest::SHA module, which Fedora packages apart from
+  `perl`. A save there used to print a Perl error and leave the seal out.
 - `fastsecrets log` exits 0 after it prints the log. It used to exit 1 until the log had
   rotated once.
 

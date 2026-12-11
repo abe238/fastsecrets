@@ -1,6 +1,6 @@
 #!/bin/bash
-# Systems without some of the small tools. column, shasum, perl and cmp are each left out
-# in turn: list, log and login list still line up their rows, a save works with sha256sum
+# Systems without some of the small tools. column, shasum, perl, its Digest::SHA and cmp are
+# each left out in turn: list, log and login list still line up their rows, a save works with sha256sum
 # alone, and a save that cannot be made safely stops with one plain line and changes
 # nothing. And 'fastsecrets log' exits 0 once it has printed.
 . "$(dirname "$0")/lib.sh"
@@ -133,6 +133,32 @@ no "the PATH for this case has no cmp" env PATH="$P" /bin/sh -c 'command -v cmp'
 stops "a save with no cmp" "fastsecrets edit: needs cmp; install it and try again"
 only shasum perl cmp
 saves "a save with all three back" "value-c"
+
+# ---- a perl without Digest::SHA, as Fedora's own ----
+rc "the seals check out so far" 0 S log verify
+only sha256sum perl cmp
+mkdir -p "$T/no-sha/Digest"; printf 'die "left out";\n' >"$T/no-sha/Digest/SHA.pm"
+at="$(command -v perl)"; rm "$T/some/perl"
+printf '#!/bin/sh\nexec "%s" "-I%s" "$@"\n' "$at" "$T/no-sha" >"$T/some/perl"; chmod +x "$T/some/perl"
+no "the perl for this case has no Digest::SHA" env PATH="$P" perl -MDigest::SHA -e 1
+yes "but it runs" env PATH="$P" perl -e 1
+saves "a save with no Digest::SHA" "value-d"
+hasnt "and no perl error" "$(printf 'value-e' | R set ALPHA 2>&1)" "Digest"
+eq "the save sealed the log" "$(git -C "$FASTSECRETS_DIR" log -1 --name-only --format= | grep -c '^audit-seals/')" "1"
+has "log verify with no Digest::SHA agrees" "$(R log verify 2>&1)" "OK: "
+rc "with success" 0 R log verify
+rc "and so does one with it: the digests are the same" 0 S log verify
+S get BETA >/dev/null
+has "log seal with no Digest::SHA" "$(R log seal 2>&1)" "fastsecrets log seal: sealed, pushed"
+rc "still checks out" 0 S log verify
+cp "$L" "$T/log.kept"; sed '1s/T/t/' "$T/log.kept" >"$L"
+has "a changed line shows, with no Digest::SHA" "$(R log verify 2>&1)" "changed after this seal"
+rc "as a failure" 1 R log verify
+cp "$T/log.kept" "$L"
+rm "$T/some/sha256sum"; was="$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)"; S get BETA >/dev/null
+has "with no sha256sum either, log seal names what is missing" "$(R log seal 2>&1)" "needs sha256sum, or the Digest::SHA module for perl"
+no "as a failure" R log seal
+eq "and seals nothing" "$(git -C "$FASTSECRETS_DIR" rev-parse HEAD)$(git -C "$FASTSECRETS_DIR" status --porcelain)" "$was"
 
 # ---- what 'fastsecrets log' exits with ----
 names() { S log "$@" 2>&1 | sed 1d | awk '{ printf "%s ", $3 }'; }
