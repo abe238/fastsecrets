@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `list`, `log` and `login list` work on Linux systems without `column` (Debian slim,
+  Alpine and other minimal images); they line up their output with awk there.
+
 ## 1.0.0 (2026-12-09)
 
 ### Breaking

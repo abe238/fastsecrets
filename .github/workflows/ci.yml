@@ -365,3 +365,56 @@ jobs:
         run: |
           sw_vers
           scripts/check-package.sh "dist/fastsecrets-${{ matrix.target }}.tar.gz" "${{ matrix.target }}" "no: macOS older than 26"
+
+  # The published release, installed the way a Linux user installs it: install.sh on a
+  # minimal Debian image (no `column`, no extras), x86 and ARM, then a round trip with a
+  # throwaway file key. The checkout's own shell scripts then replace the released ones,
+  # so a fix to them is tried on the same bare system.
+  linux-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    container: debian:stable-slim
+    steps:
+      - name: tools a bare system needs for install.sh and git
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends curl ca-certificates git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: install the latest release with install.sh, then a throwaway round trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          git config --global user.name ci; git config --global user.email ci@example.invalid
+          ! command -v column || { echo "this image has column; the test needs a system without it"; exit 1; }
+          sh install.sh
+          export PATH="$HOME/.local/bin:$PATH"
+          fastsecrets --version
+          fastsecrets init --file </dev/null
+          printf 'not-a-real-secret\n' | fastsecrets set CI_FAKE
+          fastsecrets run CI_FAKE -- sh -c 'test "$CI_FAKE" = not-a-real-secret'
+          fastsecrets verify
+          v="$(fastsecrets --version | awk '{print $2}')"
+          cp libexec/fastsecrets/* "$HOME/.local/libexec/fastsecrets/$v/"
+          fastsecrets list | tee "$RUNNER_TEMP/list.txt"
+          grep -q '^CI_FAKE  *all$' "$RUNNER_TEMP/list.txt"
+
+  # Homebrew on Linux: the tap's formula has Linux builds; the GitHub Ubuntu image has brew.
+  linux-brew:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: brew install from the tap, then a throwaway round trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew install abe238/tap/fastsecrets
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          git config --global user.name ci; git config --global user.email ci@example.invalid
+          fastsecrets --version
+          fastsecrets init --file </dev/null
+          printf 'not-a-real-secret\n' | fastsecrets set CI_FAKE
+          fastsecrets run CI_FAKE -- sh -c 'test "$CI_FAKE" = not-a-real-secret'
+          fastsecrets list
+          fastsecrets verify
