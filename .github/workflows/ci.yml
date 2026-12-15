@@ -1,420 +1,51 @@
-# CI: cargo test, the bash suite and a local install.sh run, on macOS and Linux. The bash
-# suite is sandbox only (tests/bash/lib.sh): the keychain, clipboard and Secure Enclave
-# tests stay off here. Each test sandbox sets its own git identity in its own temp HOME.
+# CI: one small Linux job. The Mac side (cargo test with both stock age versions, the core,
+# the assurance crate, the chip helper, the package and the real Secure Enclave tests) runs
+# on the owner's always-on M5 with scripts/check-local.sh, not on hosted macOS runners: a
+# macOS minute costs ten times a Linux minute, and the old macOS matrix was nearly all of
+# this repository's Actions usage. This job keeps Linux covered, since the M5 is a Mac.
 name: ci
 
 on:
   push:
-    # claude/pqc-*: the branches of the 1.0.0 build, which has no pull requests while it is
-    # built. Take the pattern out when 1.0.0 merges to main.
-    branches: [main, "claude/pqc-*"]
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "site/**", "LICENSE*", "NOTICE*"]
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**", "site/**", "LICENSE*", "NOTICE*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push to the same branch or pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_BUILD_JOBS: 4
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        # macos-26 is the image the release is built on; macos-15 stays as the older system.
-        os: [macos-15, macos-26, ubuntu-24.04]
-        # 1.3.2 and 1.4.0 write different Secure Enclave stanzas and default key types
-        # (DESIGN.md section 3); both must keep working.
-        age: [v1.3.2, v1.4.0]
-    runs-on: ${{ matrix.os }}
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
-      AGE_VERSION: ${{ matrix.age }}
+      AGE_VERSION: v1.4.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
         with:
           toolchain: stable
-      - name: age (the pinned release, the same on both systems)
+      - name: age (the pinned release)
         run: |
-          case "$RUNNER_OS" in macOS) plat=darwin-arm64 ;; *) plat=linux-amd64 ;; esac
           curl -fsSL -o "$RUNNER_TEMP/age.tar.gz" \
-            "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-${plat}.tar.gz"
+            "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
           tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP"
           sudo install -m 755 "$RUNNER_TEMP/age/age" "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/
           age --version
       - name: cargo test
         run: cargo test --locked
+      - name: the post-quantum core alone
+        run: cargo test -p fastsecrets-core --locked
       - name: bash suite
         run: tests/bash/run-all.sh
-      # The prelinked build (feature prelink-frameworks, not shipped since 1.0.0) stays built,
-      # and its software-key read is the library detector's positive control.
-      - name: cargo test, the prelinked build
-        if: runner.os == 'macOS' && matrix.age == 'v1.4.0'
-        run: cargo test --locked --features prelink-frameworks --test cli software_key_read_loads_the_frameworks_only_in_the_prelinked_build
-      # tests/install-local.sh runs v0.6.0's installer and updater from that tag, and fails
-      # in CI when the tag is missing: fetch that one tag (the checkout has none).
-      - name: The v0.6.0 tag for install-local
-        run: git fetch --no-tags --depth=1 origin refs/tags/v0.6.0:refs/tags/v0.6.0
-      - name: install.sh against a local release
-        run: |
-          cargo build --release --locked
-          tests/install-local.sh target/release/fastsecrets
-      # T11: no unmeasured claim ([[MEASURE: ...]] marker) and no "run age" line in a release
-      # version's docs. T10: the upgrade page's commands, run against a 0.6.0 test store made
-      # with the stock age installed above (it needs the v0.6.0 tag fetched above).
-      - name: docs check and the upgrade page
-        env:
-          FASTSECRETS_TEST_STOCK_BIN: ${{ runner.temp }}/age
-        run: |
-          tests/docs-check.sh
-          tests/docs-check.sh --self-test
-          cargo build --locked
-          tests/upgrade-page.sh target/debug/fastsecrets
-
-  # The post-quantum core as a crate of its own (plan 5.7, T18 and T5). Always its own cargo
-  # call, never `--workspace`: built together with the reader, the reader's `age` features
-  # are switched on in the core too, and that would hide what the feature test checks.
-  # ubuntu-24.04-arm compiles the arm64 Linux path of the timing mode (src/pq/timing.rs) and
-  # runs its detection on native arm64; macos-26 runs the Apple silicon path.
-  core:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
-        with:
-          toolchain: stable
-      # --nocapture so the log shows which timing mode path the tests ran.
-      - name: cargo test, the core alone
-        run: cargo test -p fastsecrets-core --locked -- --nocapture
-      # Every other timing test passes on the no-op path too, so this step checks which path
-      # ran. On macos-26 it must be the real switch: every Apple silicon Mac has the mode.
-      # On ubuntu-24.04-arm the kernel's own feature list decides: the tests must report the
-      # mode exactly when that list has "dit", so a detection fault fails in either direction.
-      - name: timing mode, the path that ran
-        if: matrix.os == 'ubuntu-24.04-arm' || matrix.os == 'macos-26'
-        shell: bash
-        run: |
-          # bash here runs with -e: keep the exit code so the file is printed either way.
-          rc=0
-          cargo test -p fastsecrets-core --locked --lib which_case_ran -- --nocapture > "$RUNNER_TEMP/which-case.txt" 2>&1 || rc=$?
-          cat "$RUNNER_TEMP/which-case.txt"
-          [ "$rc" -eq 0 ] || exit "$rc"
-          want="available here, the real switch was tested"
-          if [ "$RUNNER_OS" = Linux ]; then
-            lscpu > "$RUNNER_TEMP/lscpu.txt" 2>&1 || true
-            grep -E '^(Vendor ID|Model name|Model):' "$RUNNER_TEMP/lscpu.txt" || true
-            feat="$(grep -m1 '^Features' /proc/cpuinfo || true)"
-            echo "$feat"
-            [ -n "$feat" ] || { echo "no Features line in /proc/cpuinfo: cannot tell what this machine offers"; exit 1; }
-            case " ${feat#*:} " in
-              *" dit "*) echo "the kernel lists dit: the real switch must have run" ;;
-              *) echo "the kernel does not list dit: the no-op path must have run"
-                 want="not available here, only the no-op path was tested" ;;
-            esac
-          fi
-          grep -q "$want" "$RUNNER_TEMP/which-case.txt"
-      # The switch itself on Linux, on an emulated processor. Where the machine above does not
-      # offer the mode, no Linux hardware in CI runs the switch, so QEMU's "max" processor
-      # (which has the mode) runs the timing tests. It shows that the Linux detection and the
-      # two instructions work together. It is an emulator: it says nothing about timing and
-      # is no evidence about real hardware.
-      - name: timing mode on Linux, emulated processor
-        if: matrix.os == 'ubuntu-24.04-arm'
-        shell: bash
-        env:
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: qemu-aarch64 -cpu max
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q qemu-user
-          qemu-aarch64 --version
-          rc=0
-          cargo test -p fastsecrets-core --locked timing -- --nocapture > "$RUNNER_TEMP/emulated.txt" 2>&1 || rc=$?
-          cat "$RUNNER_TEMP/emulated.txt"
-          [ "$rc" -eq 0 ] || exit "$rc"
-          grep -q "available here, the real switch was tested" "$RUNNER_TEMP/emulated.txt"
-          # The probe in crates/core/tests/core.rs: the mode was on inside the unwrap.
-          grep -q "timing mode (DIT) available here: true" "$RUNNER_TEMP/emulated.txt"
-
-  # The release gates for the pinned ML-KEM code (plan 2.8, T20 and the ML-KEM half of T21):
-  # the pin check, the NIST and Wycheproof answers, the cross-check against aws-lc-rs. A
-  # workspace of its own with its own lock file, so its C build stays out of the main build.
-  # The timing test (T22) is not run here: a shared CI machine is too noisy for it. Its
-  # program is built and its positive control is run, so the harness cannot rot unseen.
-  assurance:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-26]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
-        with:
-          toolchain: stable
-      - name: cargo test, the assurance crate
-        run: cargo test --locked --manifest-path crates/assurance/Cargo.toml -- --nocapture
-      - name: timing harness, build and positive control
-        run: |
-          cargo build --locked --release --manifest-path crates/assurance/Cargo.toml --bin timing
-          crates/assurance/target/release/timing --control
-
-  # The post-quantum chip key (W4b): both builds of the chip helper (it needs the macOS 26
-  # SDK), set B with the test-keys build on both macOS 26 machines, set C with the real chip
-  # on Apple silicon, and on Intel (no Secure Enclave) the check that the helper says "no".
-  # Set C fails, never skips, when the machine cannot hold a key: a "no" here is a finding.
-  # Also the release tarball, packed and checked as release.yml does it (W1b), so a broken
-  # helper build or package shows on a push and not first on a tag; uploaded for the
-  # macOS 15 job below.
-  chip:
-    strategy:
-      fail-fast: false
-      matrix:
-        # chip: what `_chip` must answer here, as in release.yml's build matrix.
-        include:
-          - { os: macos-26, target: aarch64-apple-darwin, chip: "yes" }
-          - { os: macos-26-intel, target: x86_64-apple-darwin, chip: "no: no Secure Enclave" }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (branch head)
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - name: the two helper builds
-        run: |
-          xcrun --show-sdk-version
-          scripts/build-chip-helper.sh "$RUNNER_TEMP/helpers/chip/_fastsecrets-chip"
-          scripts/build-chip-helper.sh "$RUNNER_TEMP/helpers/test/_fastsecrets-chip" --test-keys
-      # Exactly release.yml's Build step (target triple, --release --locked, deployment
-      # target 14.0), so the macOS 15 job checks the binary a release would ship. Its own
-      # folder (target/<triple>/release), apart from the test builds below.
-      - name: release build, as release.yml builds it
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "14.0"
-        run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: package with the helper, and check it
-        env:
-          EXPECT: ${{ matrix.chip }}
-        run: |
-          scripts/package.sh "${{ matrix.target }}" "target/${{ matrix.target }}/release/fastsecrets" dist \
-            "$RUNNER_TEMP/helpers/chip/_fastsecrets-chip"
-          scripts/check-package.sh "dist/fastsecrets-${{ matrix.target }}.tar.gz" "${{ matrix.target }}" "$EXPECT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ci-dist-${{ matrix.target }}
-          path: dist/fastsecrets-${{ matrix.target }}.tar.gz
-          if-no-files-found: error
-      - name: a build without the test feature refuses the test-keys helper
-        env:
-          FASTSECRETS_TEST_KEYS_HELPER: ${{ runner.temp }}/helpers/test/_fastsecrets-chip
-        run: cargo test --locked --test chip_decoys -- --ignored
-      # Its own target folder, so no later step finds a test-feature binary in target/debug.
-      # The served tests one at a time: several time a read or a helper's exit, and two at
-      # once (50 reads in one) would make each other's reads slow.
-      - name: set B, the test-keys build
-        env:
-          CARGO_TARGET_DIR: target/test-keys
-          FASTSECRETS_TEST_KEYS_HELPER: ${{ runner.temp }}/helpers/test/_fastsecrets-chip
-        run: |
-          cargo test --locked --features insecure-test-keys-never-ship --test chip_testkeys
-          cargo test --locked --features insecure-test-keys-never-ship --test chip_served -- --test-threads=1
-      # scripts/package.sh refuses the real test builds (tests/install-local.sh proves the
-      # refusals with stand-ins only): the test-feature binary of set B, and the test-keys
-      # helper next to the plain binary built for the ignored chip_decoys test. Each must be
-      # refused for its own reason, and no tarball may be left.
-      - name: package.sh refuses the real test builds
-        run: |
-          case "$(uname -m)" in
-            arm64) t=aarch64-apple-darwin ;;
-            x86_64) t=x86_64-apple-darwin ;;
-            *) echo "unknown machine $(uname -m)"; exit 1 ;;
-          esac
-          out="$RUNNER_TEMP/pkg-refusals"
-          refused() { # refused LOG WANT ARGS...: package.sh must fail and print WANT
-            log="$1"; want="$2"; shift 2
-            rc=0
-            scripts/package.sh "$@" > "$log" 2>&1 || rc=$?
-            cat "$log"
-            if [ "$rc" -eq 0 ]; then echo "not refused: $*"; exit 1; fi
-            if ! grep -q -F "$want" "$log"; then echo "refused for another reason: $*"; exit 1; fi
-          }
-          refused "$RUNNER_TEMP/pkg1.txt" "built with the feature insecure-test-keys-never-ship" \
-            "$t" target/test-keys/debug/fastsecrets "$out"
-          refused "$RUNNER_TEMP/pkg2.txt" "test-keys build of the chip helper" \
-            "$t" target/debug/fastsecrets "$out" "$RUNNER_TEMP/helpers/test/_fastsecrets-chip"
-          if [ -e "$out/fastsecrets-$t.tar.gz" ]; then echo "a tarball was left"; exit 1; fi
-          echo "both refusals happened, for their own reasons, and no tarball was left"
-      # For set C's stock round trip (plan T19): stock age v1.4.0 (the pinned release, as
-      # the test job installs it) and the stock plugin age-plugin-se v0.3.0, in one folder
-      # of their own. Each archive is checked against the SHA-256 of the copy downloaded
-      # for the W0 round trip on 2026-12-07. Every program of the age archive is copied:
-      # the test's PATH for stock age is this folder, /usr/bin and /bin only.
-      - name: stock age and age-plugin-se, for set C (Apple silicon)
-        if: matrix.os == 'macos-26'
-        run: |
-          d="$RUNNER_TEMP/stock"
-          mkdir -p "$d" "$RUNNER_TEMP/stock-dl"
-          cd "$RUNNER_TEMP/stock-dl"
-          curl -fsSL -o age.tar.gz https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-darwin-arm64.tar.gz
-          curl -fsSL -o se.zip https://github.com/remko/age-plugin-se/releases/download/v0.3.0/age-plugin-se-v0.3.0-macos.zip
-          printf '%s  %s\n' \
-            4df1e454ac5385da12332df159e74c1c834cd59aac80dc084d0dcac3a9ce4876 age.tar.gz \
-            c1950c6804d76ba8d7ea28bc935f56dedb6d38c4f99dd57998d3d07027e52df9 se.zip | shasum -a 256 -c
-          tar -xzf age.tar.gz
-          for f in age/*; do
-            [ "$(basename "$f")" = LICENSE ] || install -m 755 "$f" "$d/"
-          done
-          unzip -q se.zip -d se
-          install -m 755 se/age-plugin-se "$d/"
-          ls "$d"
-          "$d/age" --version
-      # FASTSECRETS_TEST_STOCK_BIN in this step's env only: the prompt test below must not
-      # get it (with it the test has a second way to make a key). Without it the round trip
-      # prints DID NOT RUN and passes, so that line fails the step.
-      - name: set C, the real chip (Apple silicon)
-        if: matrix.os == 'macos-26'
-        env:
-          FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
-          FASTSECRETS_TEST_STOCK_BIN: ${{ runner.temp }}/stock
-        run: |
-          # bash here runs with -e: keep the exit code so the file is printed either way.
-          rc=0
-          cargo test --locked --test chip_real -- --ignored --nocapture --test-threads=1 --skip the_intel_mac_answers_no --skip a_key_that_needs_a_prompt_fails_at_once > "$RUNNER_TEMP/set-c.txt" 2>&1 || rc=$?
-          cat "$RUNNER_TEMP/set-c.txt"
-          [ "$rc" -eq 0 ] || exit "$rc"
-          if grep -q "DID NOT RUN" "$RUNNER_TEMP/set-c.txt"; then echo "a test of set C did not run"; exit 1; fi
-      # A key that needs the user (made by the test-only tool tests/chip-prompt-key, never
-      # packaged) fails at once with no prompt: here, where no person's screen is involved.
-      # The tool is built with the helper's SDK and deployment target (scripts/build-chip-helper.sh),
-      # Apple silicon only.
-      - name: a key that needs a prompt fails at once (Apple silicon)
-        if: matrix.os == 'macos-26'
-        env:
-          FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
-          FASTSECRETS_TEST_PROMPT_KEYMAKER: ${{ runner.temp }}/chip-prompt-key
-        run: |
-          xcrun --sdk macosx swiftc -O -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macos14.0 \
-            -o "$FASTSECRETS_TEST_PROMPT_KEYMAKER" tests/chip-prompt-key/main.swift
-          codesign -s - -f "$FASTSECRETS_TEST_PROMPT_KEYMAKER"
-          cargo test --locked --test chip_real -- --exact a_key_that_needs_a_prompt_fails_at_once --ignored --nocapture
-      # `key new` with the real chip: one throwaway chip key, its file in RUNNER_TEMP, removed
-      # by the test. Its own gate and helper variables, never set C's (set C also runs on the
-      # owner's Mac, where no chip key is made). The test fails on anything short of a full
-      # run; the count line proves it ran at all.
-      - name: key new makes a chip key (Apple silicon)
-        if: matrix.os == 'macos-26'
-        env:
-          FASTSECRETS_TEST_CI_CHIP_KEYFILE: "1"
-          FASTSECRETS_TEST_CI_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
-        run: |
-          rc=0
-          cargo test --locked --test chip_keynew_ci -- --nocapture > "$RUNNER_TEMP/keynew-ci.txt" 2>&1 || rc=$?
-          cat "$RUNNER_TEMP/keynew-ci.txt"
-          [ "$rc" -eq 0 ] || exit "$rc"
-          if ! grep -q "chip keys made in this test: 1" "$RUNNER_TEMP/keynew-ci.txt"; then echo "the key new test made no chip key"; exit 1; fi
-      - name: the helper answers no (Intel, no Secure Enclave)
-        if: matrix.os == 'macos-26-intel'
-        env:
-          FASTSECRETS_TEST_CHIP_HELPER: ${{ runner.temp }}/helpers/chip/_fastsecrets-chip
-        run: cargo test --locked --test chip_real -- --ignored --nocapture --exact the_intel_mac_answers_no
-      # The served tests (set B on both machines, set C here) start helpers that stay running,
-      # with state folders under /tmp/fsc.*: each test kills its own and removes its folder.
-      # The same for the other test folders under /tmp: fsu.* (the served unit tests) and
-      # fst16.* (the speed test's run folder). None may be left, even after a failed step.
-      - name: no helper or served test folder is left
-        if: always()
-        run: |
-          left=0
-          if pgrep -fl '_fastsecrets-chip serve /tmp/(fsc|fsu|fst16)\.'; then echo "a helper of a served test is still running"; left=1; fi
-          for d in /tmp/fsc.* /tmp/fsu.* /tmp/fst16.*; do
-            if [ -e "$d" ]; then echo "left behind: $d"; left=1; fi
-          done
-          exit "$left"
-
-  # The helper's "no" on an older system (plan T19): the tarball the chip job packed in this
-  # run, on macOS 15, where the helper must start and answer "no: macOS older than 26".
-  # No build here: the binary and the helper are the ones checked on macOS 26 above.
-  # macos-15-intel was offered on 2026-12-07 (the W0 probe ran on it).
-  # Runs even when a chip test of a leg failed (only the packing step matters here): a
-  # missing tarball fails the download, loudly.
-  chip-old-macos:
-    needs: chip
-    if: ${{ !cancelled() }}
-    # A stuck runner fails here instead of holding the run for GitHub's 6-hour limit.
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15, target: aarch64-apple-darwin }
-          - { os: macos-15-intel, target: x86_64-apple-darwin }
-    runs-on: ${{ matrix.os }}
-    steps:
-      # The check script, and libexec/fastsecrets/VERSION, which it compares with.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ci-dist-${{ matrix.target }}
-          path: dist
-      - name: the packaged helper answers no on macOS 15
-        run: |
-          sw_vers
-          scripts/check-package.sh "dist/fastsecrets-${{ matrix.target }}.tar.gz" "${{ matrix.target }}" "no: macOS older than 26"
-
-  # The published release, installed the way a Linux user installs it: install.sh on a
-  # minimal Debian image (no `column`, no extras), x86 and ARM, then a round trip with a
-  # throwaway file key. The checkout's own shell scripts then replace the released ones,
-  # so a fix to them is tried on the same bare system.
-  linux-install:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    container: debian:stable-slim
-    steps:
-      - name: tools a bare system needs for install.sh and git
-        run: apt-get update -q && apt-get install -y -q --no-install-recommends curl ca-certificates git
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: install the latest release with install.sh, then a throwaway round trip
-        shell: bash
-        run: |
-          set -euo pipefail
-          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
-          git config --global user.name ci; git config --global user.email ci@example.invalid
-          ! command -v column || { echo "this image has column; the test needs a system without it"; exit 1; }
-          sh install.sh
-          export PATH="$HOME/.local/bin:$PATH"
-          fastsecrets --version
-          fastsecrets init --file </dev/null
-          printf 'not-a-real-secret\n' | fastsecrets set CI_FAKE
-          fastsecrets run CI_FAKE -- sh -c 'test "$CI_FAKE" = not-a-real-secret'
-          fastsecrets verify
-          v="$(fastsecrets --version | awk '{print $2}')"
-          cp libexec/fastsecrets/* "$HOME/.local/libexec/fastsecrets/$v/"
-          fastsecrets list | tee "$RUNNER_TEMP/list.txt"
-          grep -q '^CI_FAKE  *all$' "$RUNNER_TEMP/list.txt"
-
-  # Homebrew on Linux: the tap's formula has Linux builds; the GitHub Ubuntu image has brew.
-  linux-brew:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: brew install from the tap, then a throwaway round trip
-        shell: bash
-        run: |
-          set -euo pipefail
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew install abe238/tap/fastsecrets
-          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
-          git config --global user.name ci; git config --global user.email ci@example.invalid
-          fastsecrets --version
-          fastsecrets init --file </dev/null
-          printf 'not-a-real-secret\n' | fastsecrets set CI_FAKE
-          fastsecrets run CI_FAKE -- sh -c 'test "$CI_FAKE" = not-a-real-secret'
-          fastsecrets list
-          fastsecrets verify

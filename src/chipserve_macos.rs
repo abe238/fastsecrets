@@ -651,12 +651,28 @@ mod tests {
 
     /// The fallback file: one line with a fixed word; a FIFO in its place is skipped at
     /// once, never waited on.
+    ///
+    /// Other tests in this process start child processes. A child forked while a descriptor
+    /// of the file is open shares its lock until the child's exec closes it, so a write right
+    /// after a lock is let go can still find it held for a moment and skip, by design.
+    /// `write_until` tries again for up to two seconds before it counts a skip as a fault.
     #[test]
     fn the_fallback_file() {
+        fn write_until(p: &Path, why: Reason) {
+            let want = format!("{} ", why.word());
+            for _ in 0..100 {
+                write_last_fallback(p, why);
+                if std::fs::read_to_string(p).is_ok_and(|t| t.starts_with(&want)) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            panic!("the fallback file never took {want:?}");
+        }
         let d = TempDir::new("served-fallback");
         let p = d.path().join(chipserve::LAST_FALLBACK);
-        write_last_fallback(&p, Reason::Slow);
-        write_last_fallback(&p, Reason::PathTooLong);
+        write_until(&p, Reason::Slow);
+        write_until(&p, Reason::PathTooLong);
         let text = std::fs::read_to_string(&p).unwrap();
         let (word, secs) = text.trim_end().rsplit_once(' ').unwrap();
         assert_eq!(word, "path too long");
@@ -668,8 +684,7 @@ mod tests {
         write_last_fallback(&p, Reason::Slow);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), text, "written while another read held it");
         drop(held);
-        write_last_fallback(&p, Reason::Slow);
-        assert!(std::fs::read_to_string(&p).unwrap().starts_with("slow "));
+        write_until(&p, Reason::Slow);
         let fifo = d.path().join("fifo");
         let c = CString::new(fifo.as_os_str().as_bytes()).unwrap();
         // SAFETY: a valid C string.

@@ -99,6 +99,10 @@ checked only when it is done for the release at hand.
 ## Every release
 
 - [x] Same version in `Cargo.toml` and `libexec/fastsecrets/VERSION` (a unit test checks).
+- [ ] `scripts/check-local.sh --chip-keys` passes on the M5 for the commit to be tagged. It
+      runs what the hosted macOS CI matrix used to run (both stock age versions, the core,
+      the assurance crate, the chip helper, the package, sets B and C). GitHub CI now runs
+      one Linux job; Mac compute stays on the M5.
 - [x] Full test run on a Mac and on Linux: `cargo test`, `tests/bash/run-all.sh`,
       `tests/harness/differential.sh target/debug/fastsecrets`,
       `tests/install-local.sh target/release/fastsecrets`. With the machine owner's say-so,
