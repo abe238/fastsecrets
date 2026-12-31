@@ -2,7 +2,7 @@
 name = "fastsecrets-assurance"
 version = "0.1.0"
 edition = "2021"
-description = "Release gates for the post-quantum code of fastsecrets: known answers, a cross-check and a timing test of the pinned ml-kem"
+description = "Release gates for the post-quantum code of fastsecrets: known answers, a cross-check and a timing test of the reader's own ML-KEM and the pinned ml-kem"
 license = "Apache-2.0"
 publish = false
 
@@ -17,6 +17,10 @@ publish = false
 # tests/pin.rs fails if this lock and the root lock disagree on ml-kem or its math crates.
 ml-kem = { version = "=0.3.4", features = ["hazmat", "zeroize"] }
 getrandom = "0.4"
+# What src/pq/mlkem.rs, compiled in here by path, is built on: as in the root Cargo.toml.
+sha3 = { version = "0.12", default-features = false, features = ["zeroize"] }
+shake = { version = "0.1", default-features = false, features = ["zeroize"] }
+zeroize = "1"
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -28,6 +32,11 @@ aws-lc-rs = "1"
 [[bin]]
 name = "timing"
 path = "src/bin/timing.rs"
+
+# The secret-flow check; needs valgrind, see secret-flow.sh.
+[[bin]]
+name = "secret-flow"
+path = "src/bin/secret_flow.rs"
 
 # The same settings as the reader's own release profile (the root Cargo.toml), so the timing
 # test measures ml-kem compiled the way it ships. Keep the two in step by hand.

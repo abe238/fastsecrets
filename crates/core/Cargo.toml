@@ -15,7 +15,12 @@ age = { version = "=0.13.0", default-features = false, features = ["armor"] }
 zeroize = "1"
 # Go-rules armor decoding (src/pq/armor.rs).
 base64 = "0.23"
-
-[dev-dependencies]
-# The Stanza type, for a test identity that records what age parsed.
+# The reading side of a post-quantum file key (src/pq/hybrid.rs, src/pq/mlkem.rs). All of
+# them are already in the tree through age.
 age-core = { version = "=0.13.0", default-features = false }
+chacha20poly1305 = { version = "0.11", default-features = false }
+hkdf = "0.13"
+sha2 = "0.11"
+sha3 = { version = "0.12", default-features = false, features = ["zeroize"] }
+shake = { version = "0.1", default-features = false, features = ["zeroize"] }
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }

@@ -18,7 +18,7 @@ include = ["src/**/*.rs", "libexec/fastsecrets/*", "Cargo.toml", "Cargo.lock", "
 # Default features off (D2): no classic key code is compiled in, in test builds too.
 # `armor` because `age -d` reads armored files too.
 age = { version = "=0.13.0", default-features = false, features = ["armor"] }
-# The filler generator the core's unit test samples (same version age uses).
+# The entry and key types the age crate hands an identity, and its reader of key lines.
 age-core = { version = "=0.13.0", default-features = false }
 hkdf = "0.13"
 sha2 = "0.11"
@@ -33,6 +33,10 @@ p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
 # age-plugin-se 0.3.0 and the age crate's hpke do it). Already in Cargo.lock through age;
 # `zeroize` so the hash state that held the secrets is wiped on drop.
 sha3 = { version = "0.12", default-features = false, features = ["zeroize"] }
+# The other half of ML-KEM's hashing (src/pq/mlkem.rs) and the X25519 half of a file key
+# (src/pq/hybrid.rs). Both already in Cargo.lock through age.
+shake = { version = "0.1", default-features = false, features = ["zeroize"] }
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
 
 [workspace]
 # The post-quantum core. `crates/assurance` is a workspace of its own (C build for a

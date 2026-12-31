@@ -1,4 +1,6 @@
-//! T22: a dudect-style timing test of the pinned ml-kem decapsulation, with one fixed key.
+//! T22: a dudect-style timing test of the ML-KEM-768 decapsulation the reader uses
+//! (`src/pq/mlkem.rs`, the same file, compiled in here), with one fixed key. `--crate`
+//! measures the pinned ml-kem crate instead, which the reader used up to 1.0.1.
 //!
 //! Two comparisons, each a Welch's t-test between two classes of input measured in random
 //! interleaved order:
@@ -22,7 +24,7 @@
 //!
 //! `--diag repro|arms` is a diagnosis of comparison (a), not a T22 reading: see `run_diag`.
 //!
-//! Usage: timing [--control | --diag repro|arms | --no-timing-mode] [--measurements N] [--deadline-secs S]
+//! Usage: timing [--crate] [--control | --diag repro|arms | --no-timing-mode] [--measurements N] [--deadline-secs S]
 //! Exit: 0 below the threshold, 1 at or above it, 2 bad usage, 3 deadline passed (no verdict),
 //! 4 timing mode not as required. A `--diag` run that completes exits 0.
 
@@ -46,6 +48,43 @@ const DEFAULT_DEADLINE_SECS: u64 = 3600;
 // every system the core sets it on.
 #[path = "../../../../src/pq/timing.rs"]
 mod timing;
+
+#[path = "../../../../src/pq/mlkem.rs"]
+mod own;
+
+/// The fixed key, in the code under test: the reader's own, or the crate (`--crate`).
+enum Key {
+    Own(Box<own::DecapKey>),
+    Crate(DecapsulationKey),
+}
+
+impl Key {
+    /// The key pair of a random seed, never printed or saved. The crate makes the
+    /// ciphertexts either way.
+    fn new(use_crate: bool) -> (Key, EncapsulationKey) {
+        let seed = random::<64>();
+        let (dk, ek) = MlKem768::from_seed(&Seed::from(seed));
+        (if use_crate { Key::Crate(dk) } else { Key::Own(own::DecapKey::from_seed(&seed)) }, ek)
+    }
+
+    fn decap(&self, ct: &Ciphertext) {
+        match self {
+            Key::Own(k) => {
+                black_box(k.decaps(black_box(&ct.0)));
+            }
+            Key::Crate(k) => {
+                black_box(k.decapsulate(black_box(ct)));
+            }
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Key::Own(_) => "fastsecrets src/pq/mlkem.rs",
+            Key::Crate(_) => "ml-kem 0.3.4",
+        }
+    }
+}
 
 fn random_bytes(buf: &mut [u8]) {
     getrandom::fill(buf).expect("system random");
@@ -204,7 +243,7 @@ fn leaky_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: timing [--control | --diag repro|arms | --no-timing-mode] [--measurements N] [--deadline-secs S]");
+    eprintln!("usage: timing [--crate] [--control | --diag repro|arms | --no-timing-mode] [--measurements N] [--deadline-secs S]");
     exit(2)
 }
 
@@ -214,11 +253,13 @@ fn main() {
     let mut deadline_secs = DEFAULT_DEADLINE_SECS;
     let mut diag: Option<String> = None;
     let mut no_mode = false;
+    let mut use_crate = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--control" => control = true,
             "--no-timing-mode" => no_mode = true,
+            "--crate" => use_crate = true,
             "--diag" => diag = Some(args.next().filter(|v| v == "repro" || v == "arms").unwrap_or_else(|| usage())),
             "--measurements" => kept = Some(args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| usage())),
             "--deadline-secs" => deadline_secs = args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| usage()),
@@ -237,7 +278,7 @@ fn main() {
     let started = Instant::now();
     let deadline = started + Duration::from_secs(deadline_secs);
     if let Some(name) = diag {
-        run_diag(&name, kept, started, deadline);
+        run_diag(&name, use_crate, kept, started, deadline);
     }
 
     println!("build profile: {}", if cfg!(debug_assertions) { "debug (results not meaningful)" } else { "release" });
@@ -259,9 +300,8 @@ fn main() {
         }
     );
 
-    // One fixed key for the whole run. It is random and never printed or saved.
-    let seed = Seed::from(random::<64>());
-    let (dk, ek): (DecapsulationKey, EncapsulationKey) = MlKem768::from_seed(&seed);
+    // One fixed key for the whole run.
+    let (dk, ek) = Key::new(use_crate);
     let fresh = || ek.encapsulate_deterministic(&B32::from(random::<32>())).0;
     let fixed: Ciphertext = fresh();
 
@@ -273,10 +313,8 @@ fn main() {
         });
         results.push(("control: fixed vs random, leaky compare", r.map(|s| analyze(&s))));
     } else {
-        println!("mode: ml-kem 0.3.4 ML-KEM-768 decapsulation");
-        let decap = |ct: &Ciphertext| {
-            black_box(dk.decapsulate(black_box(ct)));
-        };
+        println!("mode: ML-KEM-768 decapsulation, {}", dk.name());
+        let decap = |ct: &Ciphertext| dk.decap(ct);
         let r = collect(kept, deadline, mode_on, |c| if c == 0 { fixed } else { fresh() }, decap);
         results.push(("(a) fixed valid vs random valid", r.map(|s| analyze(&s))));
         let r = collect(
@@ -709,7 +747,7 @@ fn report_diag(arm: &Arm, d: &ArmData) {
 /// `--diag repro` measures arm FR alone, the recorded comparison (a) under the diagnosis
 /// collector. `--diag arms` adds FF (two fixed ciphertexts, so both classes repeat equally),
 /// RR (a null control) and, where the machine has it, FR with the timing mode on.
-fn run_diag(name: &str, kept: usize, started: Instant, deadline: Instant) -> ! {
+fn run_diag(name: &str, use_crate: bool, kept: usize, started: Instant, deadline: Instant) -> ! {
     println!("DIAGNOSTIC RUN, not a T22 reading");
     println!("diagnosis: {name}");
     println!("build profile: {}", if cfg!(debug_assertions) { "debug (results not meaningful)" } else { "release" });
@@ -752,8 +790,7 @@ fn run_diag(name: &str, kept: usize, started: Instant, deadline: Instant) -> ! {
 
     // One fixed key for the whole run, and fixed ciphertexts A (and B for `arms`). All
     // random, never printed or saved.
-    let seed = Seed::from(random::<64>());
-    let (dk, ek): (DecapsulationKey, EncapsulationKey) = MlKem768::from_seed(&seed);
+    let (dk, ek) = Key::new(use_crate);
     let fresh = || ek.encapsulate_deterministic(&B32::from(random::<32>())).0;
     let a: Ciphertext = fresh();
     let b: Option<Ciphertext> = if name == "arms" { Some(fresh()) } else { None };
@@ -764,9 +801,8 @@ fn run_diag(name: &str, kept: usize, started: Instant, deadline: Instant) -> ! {
         (Inputs::FixedVsFixed, _) => b.expect("B is drawn for the arms diagnosis"),
         (Inputs::RandomVsRandom, _) => fresh(),
     };
-    let decap = |ct: &Ciphertext| {
-        black_box(dk.decapsulate(black_box(ct)));
-    };
+    println!("code under test: {}", dk.name());
+    let decap = |ct: &Ciphertext| dk.decap(ct);
     match collect_diag(&arms, kept, deadline, dit_available, sb, make, decap) {
         Err(done) => {
             println!("DEADLINE PASSED after {done} measurements (all arms together), no diagnosis");

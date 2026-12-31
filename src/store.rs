@@ -68,8 +68,27 @@ pub fn strip_nul(buf: &mut Vec<u8>) {
     }
 }
 
+/// The first `b` in `hay`: the C library's search, which looks at many bytes at a time.
+fn find_byte(b: u8, hay: &[u8]) -> Option<usize> {
+    // SAFETY: reads at most `hay.len()` bytes from the start of `hay`. The answer is null or
+    // points into `hay`.
+    let p = unsafe { libc::memchr(hay.as_ptr().cast(), b.into(), hay.len()) };
+    (!p.is_null()).then(|| p as usize - hay.as_ptr() as usize)
+}
+
+/// `plain` split at every newline, the same pieces as `split` gives.
 fn lines(plain: &[u8]) -> impl Iterator<Item = &[u8]> {
-    plain.split(|&b| b == b'\n')
+    let mut rest = Some(plain);
+    std::iter::from_fn(move || {
+        let r = rest?;
+        match find_byte(b'\n', r) {
+            Some(n) => {
+                rest = Some(&r[n + 1..]);
+                Some(&r[..n])
+            }
+            None => rest.take(),
+        }
+    })
 }
 
 /// Value of the FIRST line that starts with `NAME=`: the rest of that line (`\r` kept).
@@ -107,6 +126,10 @@ pub fn find_meta(plain: &[u8], name: &[u8]) -> Meta {
     let mut m = Meta::default();
     let mut expiry_seen = false;
     for l in lines(plain) {
+        // Both tags start with `#`, after spaces or tabs at most.
+        if !matches!(l.first(), Some(b'#' | b' ' | b'\t')) {
+            continue;
+        }
         let mut f = fields(l);
         let tag = f.next();
         if tag != Some(b"#@expires".as_slice()) && tag != Some(b"#@runonly".as_slice()) {
@@ -372,6 +395,24 @@ mod tests {
     use super::*;
 
     /// Every row of plan D9's table, through the one function that decides it.
+    /// `lines` gives the pieces `split` gives, the empty ones included.
+    #[test]
+    fn lines_splits_at_every_newline() {
+        for text in ["", "\n", "\n\n", "a", "a\n", "\na", "a\nbc\n\nd", "a\r\nb\0c\n"] {
+            let want: Vec<&[u8]> = text.as_bytes().split(|&b| b == b'\n').collect();
+            assert_eq!(lines(text.as_bytes()).collect::<Vec<_>>(), want, "{text:?}");
+        }
+    }
+
+    /// The first-byte test in `find_meta` keeps the tags awk would see behind blanks, and
+    /// no others.
+    #[test]
+    fn a_tag_may_follow_blanks_only() {
+        let run_only = |text: &str| find_meta(text.as_bytes(), b"A").run_only;
+        assert!(run_only("A=1\n#@runonly A\n") && run_only("A=1\n \t #@runonly\tA") && run_only("#@runonly A x"));
+        assert!(!run_only("A=1\nx #@runonly A\n") && !run_only("\r#@runonly A") && !run_only("#@runonly B"));
+    }
+
     #[test]
     fn format_states() {
         use std::os::unix::fs::PermissionsExt;

@@ -2,13 +2,18 @@
 //! through `crates/core`, as a crate of its own for the Windows and feature tests.
 
 mod armor;
+mod hybrid;
+mod mlkem;
 pub mod timing;
+
+pub use hybrid::Identity;
 
 use std::borrow::Cow;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
 use age::secrecy::ExposeSecret;
 use zeroize::Zeroizing;
@@ -373,24 +378,33 @@ pub fn decrypt(file: &[u8], identities: &[&dyn age::Identity]) -> Opened {
 
 /// A post-quantum file key read from a key file. `Debug` shows the recipient only.
 pub struct FileKey {
-    identity: age::pq::Identity,
-    recipient: String,
+    identity: Identity,
+    /// The key line as it was read.
+    line: Zeroizing<String>,
+    recipient: OnceLock<String>,
 }
 
 impl FileKey {
-    pub fn identity(&self) -> &age::pq::Identity {
+    pub fn identity(&self) -> &Identity {
         &self.identity
     }
 
-    /// The recipient line ("public key").
+    /// The recipient line ("public key"). Worked out by the age crate the first time it is
+    /// asked for: a read never needs it, and what gets encrypted to is then never a product
+    /// of this program's own arithmetic.
+    #[deny(let_underscore_drop)]
     pub fn recipient(&self) -> &str {
-        &self.recipient
+        self.recipient.get_or_init(|| {
+            let _timing = timing::Guard::enter();
+            let id: age::pq::Identity = self.line.parse().expect("the key line was read before");
+            id.to_public().to_string()
+        })
     }
 }
 
 impl fmt::Debug for FileKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FileKey").field("recipient", &self.recipient).finish_non_exhaustive()
+        f.debug_struct("FileKey").field("recipient", &self.recipient()).finish_non_exhaustive()
     }
 }
 
@@ -454,12 +468,32 @@ pub fn parse_key_file(text: &[u8]) -> Result<FileKey, String> {
             .ok()
             .filter(|l| l.starts_with("AGE-SECRET-KEY-PQ-1") && l.bytes().all(|b| b.is_ascii_graphic()))
             .ok_or_else(|| format!("line {n}: not a post-quantum file key"))?;
-        let id: age::pq::Identity = key.parse().map_err(|_| format!("line {n}: a damaged post-quantum file key"))?;
-        found = Some(id);
+        let seed = key_seed(key).ok_or_else(|| format!("line {n}: a damaged post-quantum file key"))?;
+        found = Some((seed, Zeroizing::new(key.to_owned())));
     }
-    let identity = found.ok_or("no key in the key file")?;
-    let recipient = identity.to_public().to_string();
-    Ok(FileKey { identity, recipient })
+    let (seed, line) = found.ok_or("no key in the key file")?;
+    Ok(FileKey { identity: Identity::from_seed(&seed), line, recipient: OnceLock::new() })
+}
+
+/// The 32 secret bytes of a key line, decoded and checked as the age crate does it
+/// (`age::pq::Identity`'s parser): upper case only, and the checksum has to match.
+fn key_seed(line: &str) -> Option<Zeroizing<[u8; 32]>> {
+    age_core::primitives::bech32_decode(
+        line,
+        |_| (),
+        |hrp| (hrp.as_str() == "AGE-SECRET-KEY-PQ-").then_some(()).ok_or(()),
+        |_, bytes| {
+            let mut seed = Zeroizing::new([0u8; 32]);
+            if bytes.len() != seed.len() {
+                return Err(());
+            }
+            for (to, from) in seed.iter_mut().zip(bytes) {
+                *to = from;
+            }
+            Ok(seed)
+        },
+    )
+    .ok()
 }
 
 /// The scrypt work factor of a recovery file (D15), fixed: what stock age writes by

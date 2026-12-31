@@ -1,4 +1,6 @@
-//! T20: the NIST ACVP and Wycheproof ML-KEM-768 vectors against the pinned ml-kem.
+//! T20: the NIST ACVP and Wycheproof ML-KEM-768 vectors against the pinned ml-kem, and
+//! against the reader's own decapsulation (`src/pq/mlkem.rs`) for every case that starts
+//! from a seed, the only form of a key it takes.
 //!
 //! Every case in a file is either run (and its expected outcome asserted, rejections
 //! included) or skipped with a stated reason. The only skip reason is a parameter set
@@ -12,6 +14,19 @@ use ml_kem::{Decapsulate, ExpandedKeyEncoding, FromSeed, KeyExport, MlKem768, Se
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
+
+#[path = "../../../src/pq/mlkem.rs"]
+mod own;
+
+/// The reader's own code on one case: the public key of a seed and, with a ciphertext, the
+/// shared secret.
+fn own_agrees(seed: &[u8], ek: &[u8], ct_and_k: Option<(&[u8], &[u8])>, id: u64) {
+    let key = own::DecapKey::from_seed(seed.try_into().expect("seed is 64 bytes"));
+    assert!(key.public().as_slice() == ek, "tcId {id}: ek, own code");
+    if let Some((ct, k)) = ct_and_k {
+        assert!(key.decaps(ct.try_into().expect("1088 bytes")).as_slice() == k, "tcId {id}: K, own code");
+    }
+}
 
 /// Path, SHA-256 (same values as vectors/SOURCES.md), and the ML-KEM-768 cases it must run.
 const FILES: &[(&str, &str, usize)] = &[
@@ -92,6 +107,7 @@ fn acvp_keygen(file: &Value, t: &mut Tally) {
             let (dk, ek) = MlKem768::from_seed(&seed);
             assert_eq!(ek.to_bytes().as_slice(), bytes(case, "ek").as_slice(), "tcId {}: ek", tc(case));
             assert!(dk.to_expanded_bytes().as_slice() == bytes(case, "dk").as_slice(), "tcId {}: dk", tc(case));
+            own_agrees(seed.as_slice(), &bytes(case, "ek"), None, tc(case));
             t.ran += 1;
         }
     }
@@ -172,6 +188,7 @@ fn wp_keygen(file: &Value, t: &mut Tally) {
         let (dk, ek) = MlKem768::from_seed(&seed);
         assert_eq!(ek.to_bytes().as_slice(), bytes(case, "ek").as_slice(), "tcId {}: ek", tc(case));
         assert!(dk.to_expanded_bytes().as_slice() == bytes(case, "dk").as_slice(), "tcId {}: dk", tc(case));
+        own_agrees(seed.as_slice(), &bytes(case, "ek"), None, tc(case));
         t.ran += 1;
     }
 }
@@ -185,6 +202,7 @@ fn wp_decaps_from_seed(file: &Value, t: &mut Tally) {
             assert_eq!(ek.to_bytes().as_slice(), bytes(case, "ek").as_slice(), "tcId {id}: ek");
             let c: Ciphertext = fixed(case, "c").expect("c is 1088 bytes");
             assert!(dk.decapsulate(&c).as_slice() == bytes(case, "K").as_slice(), "tcId {id}: K");
+            own_agrees(seed.as_slice(), &bytes(case, "ek"), Some((c.as_slice(), &bytes(case, "K"))), id);
         } else {
             // Each invalid case is a wrong length; the typed API must refuse exactly that field.
             match comment(case) {
