@@ -74,12 +74,17 @@ Every counted run passed, and every control was caught. Max |t|, with the uncrop
 | M5 Pro, timing mode on | 10,000,000, over the load limit, not counted | 5.96, 10.61 | 1.283 (-0.068) | 2.728 (1.556) |
 | M5 Pro, timing mode on | 10,000,000, the repeat | 8.03, 5.42 | 1.421 (-0.621) | 1.249 (-0.871) |
 | M5 Pro, timing mode on | 10,000,000 | 5.42, 3.96 | 1.327 (-0.412) | 1.287 (1.280) |
-| Linux VM above, no such mode | 1,000,000 | 0.59, 0.75 | 2.759 (1.262) | 3.474 (1.483) |
-| Linux VM above, no such mode | 1,000,000 | 0.75, 0.85 | 1.860 (-0.565) | 2.677 (-0.114) |
-| Linux VM above, no such mode | 1,000,000 | 0.85, 0.92 | 1.657 (-0.584) | 3.043 (0.436) |
-| Linux VM above, no such mode | 1,000,000 | 0.92, 0.95 | 1.274 (-0.043) | 2.327 (0.501) |
-| Linux VM above, no such mode | 1,000,000 | 0.95, 0.97 | 1.302 (0.405) | 3.305 (1.760) |
-| Linux VM above, no such mode | 10,000,000 | 0.97, 1.02 | 2.023 (-0.329) | 0.924 (0.025) |
+| Linux VM above, no such mode | 1,000,000 | 0.74, 0.85 | 1.623 (0.200) | 3.000 (0.045) |
+| Linux VM above, no such mode | 1,000,000 | 0.85, 0.91 | 2.302 (1.448) | 2.678 (1.594) |
+| Linux VM above, no such mode | 1,000,000 | 0.91, 0.95 | 1.079 (-0.061) | 2.749 (1.089) |
+| Linux VM above, no such mode | 1,000,000 | 0.95, 0.97 | 1.921 (-0.131) | 1.661 (0.902) |
+| Linux VM above, no such mode | 1,000,000 | 0.97, 0.98 | 3.541 (-1.091) | 2.398 (0.760) |
+| Linux VM above, no such mode | 10,000,000 | 0.98, 1.00 | 1.446 (-0.462) | 2.666 (-0.098) |
+| Linux VM above, no such mode | 10,000,000 | 1.00, 1.00 | 1.512 (0.004) | 1.225 (-0.606) |
+
+An earlier series the same day (seven counted runs on the M5, six on Linux) passed too; it is
+replaced because its hash crates were built without the `zeroize` feature the shipped program
+turns on. The raw outputs of the runs in the table are next to this file.
 
 A pass means that no leak was detected with this many measurements on these two machines.
 
