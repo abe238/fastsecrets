@@ -314,6 +314,32 @@ impl DecapKey {
         &self.public
     }
 
+    /// A key from the 2400-byte expanded form (s, public key, its hash, z), unchecked. Only
+    /// for the test vectors in `crates/assurance` that come with no seed.
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub fn from_expanded(dk: &[u8; 2400]) -> Box<DecapKey> {
+        let decode = |bytes: &[u8], r: &mut Poly| {
+            for (r, b) in r.chunks_exact_mut(2).zip(bytes.chunks_exact(3)) {
+                r[0] = b[0] as i16 | ((b[1] as i16 & 15) << 8);
+                r[1] = (b[1] >> 4) as i16 | ((b[2] as i16) << 4);
+            }
+            reduce(r);
+        };
+        let mut k = DecapKey::from_seed(&[0; SEED]);
+        k.public.copy_from_slice(&dk[1152..2336]);
+        k.public_hash.copy_from_slice(&dk[2336..2368]);
+        k.z.copy_from_slice(&dk[2368..]);
+        for i in 0..3 {
+            decode(&dk[384 * i..384 * (i + 1)], &mut k.s[i]);
+            decode(&dk[1152 + 384 * i..1152 + 384 * (i + 1)], &mut k.t[i]);
+            for j in 0..3 {
+                sample_matrix(&dk[2304..2336], j as u8, i as u8, &mut k.matrix[i][j]);
+            }
+        }
+        k
+    }
+
     /// The shared secret of a ciphertext (algorithm 18). A ciphertext this key did not get
     /// gives a pseudorandom secret instead (implicit rejection), in the same time.
     pub fn decaps(&self, ct: &[u8; CIPHERTEXT]) -> Zeroizing<[u8; SHARED]> {
@@ -336,9 +362,10 @@ impl DecapKey {
         h.finalize_xof().read(&mut out[..]);
 
         let differ = again.iter().zip(ct).fold(0u8, |d, (a, b)| d | (a ^ b));
-        // All ones when the two ciphertexts are equal, else zero. Behind `black_box` the
-        // compiler does not know there are only two values, so the choice below stays a mask.
-        let same = black_box(((differ as u16).wrapping_sub(1) >> 8) as u8);
+        // All ones when the two ciphertexts are equal, else zero. Both steps are behind
+        // `black_box`: the compiler sees neither where `differ` comes from nor that `same`
+        // has only two values, so the choice below stays a mask.
+        let same = black_box(((black_box(differ) as u16).wrapping_sub(1) >> 8) as u8);
         for (out, shared) in out.iter_mut().zip(shared) {
             *out = (*out & !same) | (shared & same);
         }

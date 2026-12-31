@@ -37,24 +37,35 @@ new program's two is shown, with the old one's from the same run.
 
 ## Timing (T22)
 
-`crates/assurance/src/bin/timing.rs` on `src/pq/mlkem.rs`. Limit: max |t| below 4.5. (a) is one
-fixed valid ciphertext against random valid ones, (b) valid against damaged ones. The control,
-a compare that leaks on purpose, was caught before every run (max |t| above 2,400).
+`crates/assurance/src/bin/timing.rs` on `src/pq/mlkem.rs`: (a) one fixed valid ciphertext
+against random valid ones, (b) valid against damaged ones. The control, a compare that leaks
+on purpose, runs first each time.
 
-| Machine | Measurements per comparison | (a) max \|t\| | (b) max \|t\| | Verdict |
-|---|---|---|---|---|
-| M5 Pro, timing mode on | 1,000,000 | 1.580 | 3.315 (raw t = -3.315) | pass |
-| M5 Pro, timing mode on | 1,000,000 | 2.057 | 1.696 (raw t = -0.548) | pass |
-| M5 Pro, timing mode on | 10,000,000 | 1.931 | 2.709 (raw t = 2.709) | pass |
-| Linux VM above, no such mode | 1,000,000 | 2.880 | 2.542 (raw t = 1.709) | pass |
+First runs, on 2316321. Every control was caught (max |t| above 2,400):
+
+| Machine | Measurements per comparison | (a) max \|t\| | (b) max \|t\| |
+|---|---|---|---|
+| M5 Pro, timing mode on | 1,000,000 | 1.580 | 3.315 (raw t = -3.315) |
+| M5 Pro, timing mode on | 1,000,000 | 2.057 | 1.696 (raw t = -0.548) |
+| M5 Pro, timing mode on | 10,000,000 | 1.931 | 2.709 (raw t = 2.709) |
+| Linux VM above, no such mode | 1,000,000 | 2.880 | 2.542 (raw t = 1.709) |
+
+After the review one more `black_box` went into the last step of the decapsulation, so the
+series is run on the final code. The rule, written before those runs and the one the `ml-kem`
+crate was held to on the M5: five runs at 1,000,000 and two at 10,000,000 measurements per
+comparison, with the mode on. It passes when every run is below 4.5 in both comparisons, began
+and ended with a 1-minute load of at most 9, and caught its control. A run over the load limit
+is kept and repeated. Any run at or above 4.5 is a failure and stops the release.
+
+Results of the series: to be added when it has run.
 
 ## Right answers and secret flow
 
 - `scripts/check-local.sh` on the M5: 14 of 14 steps, with stock age 1.4.0 and 1.3.2.
 - Linux: `cargo test`, 22 bash test files (not the clipboard and keychain ones),
   `differential.sh` 178 of 178, `install-local.sh` 95 of 95.
-- `crates/assurance`: the NIST ACVP and Wycheproof cases that start from a seed, and 1,000
-  random keys against `ml-kem` and `aws-lc-rs`.
+- `crates/assurance`: the NIST ACVP and Wycheproof cases for key generation from a seed (125)
+  and decapsulation (174), and 1,000 random keys against `ml-kem` and `aws-lc-rs`.
 - `crates/core/tests/hybrid.rs`: the same answer as `age::pq::Identity` on good, damaged and
   malformed entries and on key lines.
 - `crates/assurance/secret-flow.sh`: four x86-64 builds, only the public matrix sampling is

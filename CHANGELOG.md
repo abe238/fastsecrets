@@ -8,6 +8,8 @@
   once for every scope tried; that work is now done by fastsecrets' own ML-KEM-768
   decapsulation (`src/pq/mlkem.rs`, `src/pq/hybrid.rs`). New keys and store files are still
   made by the `age` crate, and nothing changes in the store, the key file or any command.
+- For Rust code that uses the crate as a library: `pq::FileKey::identity()` returns the new
+  `pq::Identity`, which implements `age::Identity`, in place of `age::pq::Identity`.
 - Finding a name in a large scope is faster.
 - On Linux, a read no longer builds the list of names for the index, which only a Mac keeps.
 

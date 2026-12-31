@@ -59,7 +59,7 @@ fn many_keys_and_entries_open_alike() {
     for i in 0..40u8 {
         let k = key();
         for j in 0..5u8 {
-            let want = [i ^ (j << 6); 16];
+            let want: [u8; 16] = std::array::from_fn(|n| (i * 5 + j) ^ (n as u8 * 17));
             let s = entry(&k.1, want);
             assert_eq!(both(&k, &s, "its own entry"), Got::Key(want));
             assert_eq!(both(&other, &s, "another key's entry"), Got::NotOurs);

@@ -623,11 +623,15 @@ Reads with a key file (Linux, and Macs without a chip key) and with the recovery
 project's own decapsulation (`src/pq/mlkem.rs` and `src/pq/hybrid.rs`, since 1.1.0), which
 prepares the key once per run. With a chip key, a read's private-key steps happen in the
 Secure Enclave instead; joining their two results and opening the entry is Rust code of this
-project. What both pieces pass: the NIST ACVP and Wycheproof answers for ML-KEM-768, a
-cross-check against AWS-LC on random keys, and round trips with stock age
-(`crates/assurance/`, and CI). The reading code also gives the age crate's answer on every
-damaged entry tried, and a valgrind check finds no branch or memory address in it that
-depends on a secret (x86-64 builds, `crates/assurance/secret-flow.sh`). Tests show right
+project. The `ml-kem` crate
+passes the NIST ACVP and Wycheproof cases for ML-KEM-768, and a cross-check against AWS-LC on
+random keys. The reading code passes the ones for what it does: key expansion from a seed (125
+cases) and decapsulation (174 cases), the same cross-check, and a comparison with the age
+crate on good, damaged and malformed entries, where both give the same answer. For its
+ML-KEM part, `src/pq/mlkem.rs`, a valgrind check of one key and one ciphertext in four x86-64
+builds finds no branch or memory address that depends on the key, apart from the sampling of
+the public matrix (`crates/assurance/secret-flow.sh`). Files go back and forth with stock age
+in the tests. Tests show right
 answers. They do not show that nothing leaks.
 
 **Timing.** The binary switches on the processor's data-independent-timing mode around its
@@ -637,16 +641,18 @@ encrypts or decrypts a store file, makes a key file, reads a key file, locks or 
 recovery file, does the P-256 step of a chip read and then joins and opens its entry, and
 hashes the key file for the names-only index. Nothing is claimed about the helper's ML-KEM
 step or the Secure Enclave. Intel and AMD processors have no such switch a program can set.
-On Linux the switch has run only on an emulated arm64 processor. T22 passed, by rules committed before the runs, on one M5
-with the data-independent-timing mode on and on one AMD EPYC 9354P in a hosted virtual
-machine, which has no such mode; on the M5 the recorded comparison of one fixed ciphertext
-against random ones failed without the mode, and the cause is not pinned; nothing was
-measured on other processors; no attack was tried. The readings:
-[docs/pqc/evidence/t22/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t22/).
-Those readings are of the `ml-kem` crate. The reading code that 1.1.0 brought passed the same
-test on an M5 Pro with the mode on (up to 10,000,000 measurements per comparison) and on one
-Intel Xeon virtual machine:
-[docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
+On Linux the switch has run only on an emulated arm64 processor.
+
+The timing test (T22) looks for a decapsulation time that depends on the ciphertext. No attack
+was tried, and other processors were not measured.
+- The `ml-kem` crate, which key-file reads used up to 1.0.1, passed on one M5 with the mode on
+  and on one AMD EPYC 9354P in a hosted virtual machine, which has no such mode, by rules
+  committed before the runs. On the M5 the comparison of one fixed ciphertext against random
+  ones failed without the mode, and the cause is not pinned. Readings:
+  [docs/pqc/evidence/t22/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t22/).
+- The reading code of 1.1.0 (`src/pq/mlkem.rs`) has its own runs, on an M5 Pro with the mode on
+  and on one Intel Xeon virtual machine. Readings and the rule they were read by:
+  [docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
 
 ## Limits
 
