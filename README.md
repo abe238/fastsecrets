@@ -167,8 +167,8 @@ The table is for a Mac. A read after a long idle is not in it.
 
 1.1.0 makes reads with a key file faster still. Against 1.0.1, back to back: on Linux (an
 x86-64 cloud machine) one scope went from 0.98 to 0.72 ms and five scopes from 2.34 to
-1.25 ms; on the M5 Pro one scope went from 2.48 to 2.40 ms and five names from five scopes
-from 2.93 to 2.63 ms. Method and all cases:
+1.25 ms; on the M5 Pro one scope went from 3.04 to 2.96 ms and five names from five scopes
+from 3.35 to 3.04 ms. Method and all cases:
 [docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
 
 ## Why not the macOS Keychain?

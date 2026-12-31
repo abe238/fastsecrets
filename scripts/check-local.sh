@@ -33,7 +33,7 @@ cd "$here"
 [ "$(uname -s)" = Darwin ] || { echo "check-local: run this on a Mac (Linux is covered by ci.yml)"; exit 2; }
 export CARGO_TERM_COLOR=never
 cache="$HOME/.cache/fastsecrets-ci"
-OUT="$(mktemp -d "${TMPDIR:-/tmp}/fastsecrets-check.XXXXXX")"
+OUT="$(mktemp -d "${TMPDIR:-/tmp}/check-fastsecrets.XXXXXX")"
 mkdir -p "$cache"
 
 failed="" passed=0

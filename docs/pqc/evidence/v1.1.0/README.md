@@ -21,7 +21,18 @@ new program's two is shown, with the old one's from the same run.
 | Five scopes | 2.342 ms | 1.246 ms | -47% |
 | One 1.2 MB scope | 15.85 ms | 3.97 ms | -75% |
 
-**Apple M5 Pro:** to be added.
+**Apple M5 Pro, macOS 27.3.** 1,500 rounds per case, all programs once per round in random
+order, load 4.0 to 5.3. An empty program takes 1.65 ms. Old against a copy of itself: within
+0.014 ms. The difference is the paired one, with its 95% range.
+
+| Case | Old | New | Difference | Instructions |
+|---|---|---|---|---|
+| One scope | 3.039 ms | 2.962 ms | -0.074 ms (-0.089 to -0.055) | -8.3% |
+| One scope, no index yet | 3.045 ms | 2.959 ms | -0.082 ms (-0.097 to -0.068) | -7.8% |
+| Five scopes, one name | 3.038 ms | 2.959 ms | -0.081 ms (-0.095 to -0.061) | -7.8% |
+| Five scopes, one name, no index yet | 3.636 ms | 3.310 ms | -0.317 ms (-0.337 to -0.301) | -22.1% |
+| Five names, one from each scope | 3.353 ms | 3.042 ms | -0.324 ms (-0.342 to -0.309) | -23.3% |
+| One 1.2 MB scope | 8.678 ms | 7.668 ms | -0.994 ms (-1.020 to -0.977) | -21.6% |
 
 ### The choice of ML-KEM code
 
@@ -35,8 +46,9 @@ AWS-LC (`aws-lc-sys` 0.47.0). The arithmetic alone, median microseconds:
 | Written for this project | 26.3 | 25.7 | 11.4 | 6.8 |
 | AWS-LC | 13.3 | 17.9 | 5.3 | 7.4 |
 
-A whole read on the M5 took the same time with the first two, within 0.03 ms, and 0.08 to
-0.10 ms more with AWS-LC, which also doubled the size of the program.
+A whole read on the M5, in the runs of the table above, took 0.00 to 0.03 ms less with `ml-kem`
+than with the code written for this project. With AWS-LC it took 0.08 to 0.10 ms more than with
+`ml-kem`, in an earlier run on a busy M5, and the program was twice as large.
 
 ## Timing (T22)
 
@@ -50,14 +62,35 @@ machine has it. It passes when every run is below 4.5 in both comparisons, began
 a 1-minute load of at most 9, and caught its control. A run over the load limit is kept and
 repeated. Any run at or above 4.5 is a failure and stops the release.
 
-Results: to be added.
+Every counted run passed, and every control was caught. Max |t|, with the uncropped t in brackets:
+
+| Machine | Measurements per comparison | Load at start, end | (a) | (b) |
+|---|---|---|---|---|
+| M5 Pro, timing mode on | 1,000,000 | 7.17, 7.04 | 1.907 (-0.519) | 1.351 (0.203) |
+| M5 Pro, timing mode on | 1,000,000 | 7.04, 6.85 | 1.349 (-1.349) | 1.869 (-1.869) |
+| M5 Pro, timing mode on | 1,000,000 | 6.85, 6.38 | 1.119 (-1.116) | 1.914 (-0.046) |
+| M5 Pro, timing mode on | 1,000,000 | 6.38, 6.14 | 2.388 (-0.451) | 1.900 (-0.152) |
+| M5 Pro, timing mode on | 1,000,000 | 6.14, 5.96 | 2.313 (1.438) | 2.386 (-1.283) |
+| M5 Pro, timing mode on | 10,000,000, over the load limit, not counted | 5.96, 10.61 | 1.283 (-0.068) | 2.728 (1.556) |
+| M5 Pro, timing mode on | 10,000,000, the repeat | 8.03, 5.42 | 1.421 (-0.621) | 1.249 (-0.871) |
+| M5 Pro, timing mode on | 10,000,000 | 5.42, 3.96 | 1.327 (-0.412) | 1.287 (1.280) |
+| Linux VM above, no such mode | 1,000,000 | 0.59, 0.75 | 2.759 (1.262) | 3.474 (1.483) |
+| Linux VM above, no such mode | 1,000,000 | 0.75, 0.85 | 1.860 (-0.565) | 2.677 (-0.114) |
+| Linux VM above, no such mode | 1,000,000 | 0.85, 0.92 | 1.657 (-0.584) | 3.043 (0.436) |
+| Linux VM above, no such mode | 1,000,000 | 0.92, 0.95 | 1.274 (-0.043) | 2.327 (0.501) |
+| Linux VM above, no such mode | 1,000,000 | 0.95, 0.97 | 1.302 (0.405) | 3.305 (1.760) |
+| Linux VM above, no such mode | 10,000,000 | 0.97, 1.02 | 2.023 (-0.329) | 0.924 (0.025) |
+
+A pass means that no leak was detected with this many measurements on these two machines.
 
 ## Right answers and secret flow
 
-- Linux: `cargo test`, and `cargo check` with Rust 1.89.
+- Linux: `cargo test`, `cargo check` with Rust 1.89, 22 bash test files (not the clipboard and
+  keychain ones), `differential.sh` 178 of 178, `install-local.sh` 95 of 95.
 - `crates/assurance`: the NIST ACVP and Wycheproof cases for ML-KEM-768, and 1,000 random keys
   each way against `aws-lc-rs`.
 - `crates/core/tests/hybrid.rs`: the same answer as `age::pq::Identity` on good, damaged and
   malformed entries and on key lines.
 - `crates/assurance/secret-flow.sh`: four x86-64 builds, only the public matrix sampling is
-  reported, every control is caught.
+  reported, every control is caught. Valgrind has no AVX-512, so this covers the crate's AVX2
+  code; the timing runs on Linux used what the processor offers.

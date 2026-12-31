@@ -21,9 +21,9 @@ Median time of one `get` with a key file, program start included, back to back w
 | Linux x86-64 cloud VM, one scope | 0.98 ms | 0.72 ms |
 | Linux x86-64 cloud VM, five scopes | 2.34 ms | 1.25 ms |
 | Linux x86-64 cloud VM, one 1.2 MB scope | 15.5 ms | 3.8 ms |
-| Mac (M5 Pro), one scope | 2.48 ms | 2.40 ms |
-| Mac (M5 Pro), five names from five scopes | 2.93 ms | 2.63 ms |
-| Mac (M5 Pro), one 1.2 MB scope | 7.98 ms | 7.05 ms |
+| Mac (M5 Pro), one scope | 3.04 ms | 2.96 ms |
+| Mac (M5 Pro), five names from five scopes | 3.35 ms | 3.04 ms |
+| Mac (M5 Pro), one 1.2 MB scope | 8.68 ms | 7.67 ms |
 
 Reads with a Mac chip key do not go through the new code. How it was measured:
 [docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
