@@ -34,6 +34,8 @@ order, load 4.0 to 5.3. An empty program takes 1.65 ms. Old against a copy of it
 | Five names, one from each scope | 3.353 ms | 3.042 ms | -0.324 ms (-0.342 to -0.309) | -23.3% |
 | One 1.2 MB scope | 8.678 ms | 7.668 ms | -0.994 ms (-1.020 to -0.977) | -21.6% |
 
+Every round of the Mac runs: `race-m5-2026-12-31.csv`.
+
 ### The choice of ML-KEM code
 
 Three programs, the same except for the ML-KEM-768 code behind `src/pq/hybrid.rs`: the `ml-kem`
@@ -66,14 +68,14 @@ Every counted run passed, and every control was caught. Max |t|, with the uncrop
 
 | Machine | Measurements per comparison | Load at start, end | (a) | (b) |
 |---|---|---|---|---|
-| M5 Pro, timing mode on | 1,000,000 | 7.17, 7.04 | 1.907 (-0.519) | 1.351 (0.203) |
-| M5 Pro, timing mode on | 1,000,000 | 7.04, 6.85 | 1.349 (-1.349) | 1.869 (-1.869) |
-| M5 Pro, timing mode on | 1,000,000 | 6.85, 6.38 | 1.119 (-1.116) | 1.914 (-0.046) |
-| M5 Pro, timing mode on | 1,000,000 | 6.38, 6.14 | 2.388 (-0.451) | 1.900 (-0.152) |
-| M5 Pro, timing mode on | 1,000,000 | 6.14, 5.96 | 2.313 (1.438) | 2.386 (-1.283) |
-| M5 Pro, timing mode on | 10,000,000, over the load limit, not counted | 5.96, 10.61 | 1.283 (-0.068) | 2.728 (1.556) |
-| M5 Pro, timing mode on | 10,000,000, the repeat | 8.03, 5.42 | 1.421 (-0.621) | 1.249 (-0.871) |
-| M5 Pro, timing mode on | 10,000,000 | 5.42, 3.96 | 1.327 (-0.412) | 1.287 (1.280) |
+| M5 Pro, timing mode on | 1,000,000, over the load limit, not counted | 8.91, 10.70 | 2.655 (1.605) | 2.117 (-1.947) |
+| M5 Pro, timing mode on | 1,000,000, the repeat | 8.73, 7.75 | 2.348 (0.188) | 1.810 (1.566) |
+| M5 Pro, timing mode on | 1,000,000 | 7.75, 7.37 | 2.527 (0.098) | 1.755 (-1.534) |
+| M5 Pro, timing mode on | 1,000,000 | 7.37, 6.79 | 2.364 (-0.552) | 1.589 (0.211) |
+| M5 Pro, timing mode on | 1,000,000 | 6.79, 6.15 | 2.385 (-1.270) | 2.450 (0.935) |
+| M5 Pro, timing mode on | 1,000,000 | 6.15, 5.75 | 2.669 (1.563) | 2.135 (-2.135) |
+| M5 Pro, timing mode on | 10,000,000 | 5.75, 4.29 | 2.140 (1.277) | 1.503 (-0.947) |
+| M5 Pro, timing mode on | 10,000,000 | 4.29, 3.60 | 2.572 (-0.093) | 1.520 (-0.393) |
 | Linux VM above, no such mode | 1,000,000 | 0.74, 0.85 | 1.623 (0.200) | 3.000 (0.045) |
 | Linux VM above, no such mode | 1,000,000 | 0.85, 0.91 | 2.302 (1.448) | 2.678 (1.594) |
 | Linux VM above, no such mode | 1,000,000 | 0.91, 0.95 | 1.079 (-0.061) | 2.749 (1.089) |
@@ -90,6 +92,8 @@ A pass means that no leak was detected with this many measurements on these two 
 
 ## Right answers and secret flow
 
+- M5 Pro: `scripts/check-local.sh --chip-keys`, 16 of 16 steps, with stock age 1.4.0 and 1.3.2 and
+  the real chip (throwaway keys).
 - Linux: `cargo test`, `cargo check` with Rust 1.89, 22 bash test files (not the clipboard and
   keychain ones), `differential.sh` 178 of 178, `install-local.sh` 95 of 95.
 - `crates/assurance`: the NIST ACVP and Wycheproof cases for ML-KEM-768, and 1,000 random keys
