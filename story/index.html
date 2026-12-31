@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>From 32 ms to 3 ms: the fastsecrets story</title>
-<meta name="description" content="How a bash secrets tool became a Rust reader, built with AI agents, and then went post-quantum in 1.0.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<meta name="description" content="How a bash secrets tool became a Rust reader, built with AI agents, then went post-quantum in 1.0.0 and got faster in 1.1.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
 <link rel="canonical" href="https://fastsecrets.abediaz.ai/story/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
@@ -24,7 +24,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fastsecrets">
 <meta property="og:title" content="From 32 ms to 3 ms: the fastsecrets story">
-<meta property="og:description" content="How a bash secrets tool became a Rust reader, built with AI agents, and then went post-quantum in 1.0.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<meta property="og:description" content="How a bash secrets tool became a Rust reader, built with AI agents, then went post-quantum in 1.0.0 and got faster in 1.1.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
 <meta property="og:url" content="https://fastsecrets.abediaz.ai/story/">
 <meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
 <meta property="og:image:width" content="1200">
@@ -32,7 +32,7 @@
 <meta property="og:image:alt" content="fastsecrets: Post-quantum secrets for AI agents, in 12 ms. One name read on an Apple M5 Pro, median: a chip key takes 11.92 ms on 1.0.0 and 8.36 ms on 0.6.0 (helper on, back to back); a key file takes 1.84 ms on 1.0.0.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="From 32 ms to 3 ms: the fastsecrets story">
-<meta name="twitter:description" content="How a bash secrets tool became a Rust reader, built with AI agents, and then went post-quantum in 1.0.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
+<meta name="twitter:description" content="How a bash secrets tool became a Rust reader, built with AI agents, then went post-quantum in 1.0.0 and got faster in 1.1.0: the timeline, what each change removed, what we learned, and the agents' mistakes.">
 <meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
 <!-- /@head -->
 <!-- abe-net:css:start --><style id="abe-net-css">
@@ -111,6 +111,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
         <li><time datetime="2026-12-01">December 1</time>Round 2. A native Rust <code>run</code>: 6.3 ms software, 11.8 ms chip, against 46 to 61 ms for the bash <code>run</code>.</li>
         <li><time datetime="2026-12-02">December 2</time>The public benchmark: 3.24 ms software, 9.05 ms chip on the M5 (<a href="../benchmark/">all results</a>).</li>
         <li><time datetime="2026-12-09">December 9</time>1.0.0, post-quantum only. Every store file uses one of age's ML-KEM-768 hybrids, and the binary now writes the store too. It starts a new store, so 0.x users move theirs with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>. On one M5 Pro, a chip-key read costs 3.56 ms more than on 0.6.0 (helper on, back to back), and a key-file read takes 1.84 ms.</li>
+        <li><time datetime="2026-12-31">December 31</time>1.1.0, faster reads with a key file. On a Linux server, one scope went from 0.98 to 0.72 ms and five scopes from 2.34 to 1.25 ms (<a href="../benchmark/#v110">all cases</a>). The ideas came from <a href="#blood">an experiment in another language</a>.</li>
       </ol>
       <details class="research"><summary>Research footnote</summary><div><p>The December 2 numbers come from benchmark protocol v0.3.1, 5 sessions per kind per machine.</p></div></details>
     </div>
@@ -163,6 +164,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
     <li><strong>Our worst hole came from our own fallback.</strong> A fallback in the reader ran whatever <a href="https://github.com/FiloSottile/age"><code>age</code></a> was first on PATH. A planted program there could return a forged value with exit 0. Our own security detectors found it. Version 0.2.0 removed it.</li>
     <li><strong>Pin your upstream.</strong> <a href="https://github.com/FiloSottile/age">age</a> 1.4.0 changed the chip-key format on our release day. A pin and a dummy-data compatibility matrix turned a breaking change into a planned upgrade.</li>
     <li><strong>The benchmark needed adversaries too.</strong> An outside review found that our round-1 runner timed only successful samples, had no timeout and let entrants read the fixture. All three were fixed before the numbers above.</li>
+    <li id="blood"><strong>A rewrite can be a way to read your own code.</strong> We wrote fastsecrets again in <a href="https://github.com/anomalyco/blood">Blood</a>, a young language, to see if it would be faster. It was. Then we wrote the same steps in Rust, and most of the lead went away: the gain came from what the new version did not do. It prepared the post-quantum key once, where ours did it again for every scope. It skipped a list of names that Linux never uses. Its line search and its ML-KEM code were quicker. So we kept Rust and brought those ideas home in 1.1.0, with a newer, faster version of the <code>ml-kem</code> library for the math. Thanks to the Blood team for the nudge.</li>
   </ol>
 </div></section>
 
@@ -184,7 +186,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 <section id="next"><div class="wrap">
   <h2>Where to go from here</h2>
   <div class="three">
-    <div><h3><a href="../benchmark/">The benchmark</a></h3><p>The 1.0.0 release run, and every 0.x table, non-win and the fnox daemon row.</p></div>
+    <div><h3><a href="../benchmark/">The benchmark</a></h3><p>The 1.1.0 and 1.0.0 runs, and every 0.x table, non-win and the fnox daemon row.</p></div>
     <div><h3><a href="../docs/">The guide</a></h3><p>Install, store, read, sync, recover and uninstall.</p></div>
     <div><h3><a href="../agents/">For agents</a></h3><p>The rules, a copy-paste SKILL.md and the voice-agent pattern.</p></div>
   </div>

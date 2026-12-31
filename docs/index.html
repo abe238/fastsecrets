@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>fastsecrets docs: install, store, read, sync</title>
-<meta name="description" content="The full fastsecrets 1.0.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
+<meta name="description" content="The full fastsecrets 1.1.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
 <link rel="canonical" href="https://fastsecrets.abediaz.ai/docs/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
@@ -24,7 +24,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fastsecrets">
 <meta property="og:title" content="fastsecrets docs: install, store, read, sync">
-<meta property="og:description" content="The full fastsecrets 1.0.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
+<meta property="og:description" content="The full fastsecrets 1.1.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
 <meta property="og:url" content="https://fastsecrets.abediaz.ai/docs/">
 <meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
 <meta property="og:image:width" content="1200">
@@ -32,7 +32,7 @@
 <meta property="og:image:alt" content="fastsecrets: Post-quantum secrets for AI agents, in 12 ms. One name read on an Apple M5 Pro, median: a chip key takes 11.92 ms on 1.0.0 and 8.36 ms on 0.6.0 (helper on, back to back); a key file takes 1.84 ms on 1.0.0.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="fastsecrets docs: install, store, read, sync">
-<meta name="twitter:description" content="The full fastsecrets 1.0.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
+<meta name="twitter:description" content="The full fastsecrets 1.1.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
 <meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
 <!-- /@head -->
 <!-- abe-net:css:start --><style id="abe-net-css">
@@ -126,7 +126,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 <header>
   <h1>The fastsecrets guide</h1>
   <p class="lede">One store, many machines. Each secret lives in a file encrypted with <a href="https://github.com/FiloSottile/age">age</a> (a small, widely used open-source file encryption tool) in a git repository you own. Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. Each machine holds its own key (inside the Secure Enclave on a Mac that can hold one) and decrypts only the scopes it was encrypted to. <code>get</code> and <code>run</code> are a single native call with no plaintext cache.</p>
-  <p>This guide is for 1.0.0. <strong>Coming from 0.x?</strong> 1.0.0 starts a new store: see <a href="#upgrade">Upgrading from 0.x</a>.</p>
+  <p>This guide is for 1.1.0. <strong>Coming from 0.x?</strong> 1.0.0 starts a new store: see <a href="#upgrade">Upgrading from 0.x</a>.</p>
   <!-- @status -->
 
 <!-- /@status -->
@@ -141,8 +141,8 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
   <li><code>install.sh</code> installs into <code>~/.local</code>. Use <code>--prefix DIR</code> to change it and <code>--version vX.Y.Z</code> to pin one.</li>
   <li><strong>fastsecrets needs git.</strong> It runs no <a href="https://github.com/FiloSottile/age">age</a> program: the binary reads and writes the store itself, so neither age nor a plugin has to be installed. macOS 15 is the oldest system 1.0.0 was tested on.</li>
   <li>The Homebrew formula is pushed to the tap by hand after each release, so <code>brew install</code> may lag the newest release for a while.</li>
-  <li>After <code>cargo install</code>, <code>fastsecrets setup-libexec</code> writes the helper scripts (built into the binary) to <code>~/.cargo/libexec/fastsecrets/&lt;version&gt;/</code>. Run it again after every <code>cargo install</code> upgrade. A <code>cargo install</code> has no chip helper, so its key is a key file.</li>
-  <li><strong>Upgrading:</strong> <code>fastsecrets update</code> moves to the latest release the same way you installed it: <code>brew upgrade</code> for Homebrew, <code>cargo install</code> plus <code>setup-libexec</code> for Cargo, and that release's <code>install.sh</code> (sha256-checked) for the prebuilt tarball. <code>fastsecrets update --check</code> only reports (exit 3 when a newer release exists). Your store and keys are not touched. On 0.6.0, <code>fastsecrets update</code> installs 1.0.0 once it is the latest release: read <a href="#upgrade">Upgrading from 0.x</a> first.</li>
+  <li>Building from source needs Rust 1.89 or newer. After <code>cargo install</code>, <code>fastsecrets setup-libexec</code> writes the helper scripts (built into the binary) to <code>~/.cargo/libexec/fastsecrets/&lt;version&gt;/</code>. Run it again after every <code>cargo install</code> upgrade. A <code>cargo install</code> has no chip helper, so its key is a key file.</li>
+  <li><strong>Upgrading:</strong> <code>fastsecrets update</code> moves to the latest release the same way you installed it: <code>brew upgrade</code> for Homebrew, <code>cargo install</code> plus <code>setup-libexec</code> for Cargo, and that release's <code>install.sh</code> (sha256-checked) for the prebuilt tarball. <code>fastsecrets update --check</code> only reports (exit 3 when a newer release exists). Your store and keys are not touched. On 0.6.0, <code>fastsecrets update</code> installs the latest 1.x release: read <a href="#upgrade">Upgrading from 0.x</a> first.</li>
 </ul>
 
 <h2 id="upgrade">Upgrading from 0.x</h2>
@@ -271,7 +271,7 @@ fastsecrets load &amp;&amp; fastsecrets sync install &amp;&amp; fastsecrets veri
 </div>
 <p>On a Mac, <code>key new</code> (and <code>init</code>) asks the chip helper whether this Mac can hold a post-quantum chip key, which needs macOS 26 or newer and a Secure Enclave. If it cannot, the key is a key file and one line says why: macOS older than 26, no Secure Enclave, or no helper installed. <code>--file</code> asks for a key file outright. If something sits at the helper's path and cannot start, <code>key new</code> stops with exit 1 and makes no key.</p>
 <p><code>fastsecrets key</code> shows this machine's key and its kind; <code>fastsecrets key new [--file]</code> makes one (<code>init</code> does this for you). The Secure Enclave protects against the key being copied, not against a process on this Mac using it. Only with the opt-in <code>keychain</code> backend does the login keychain hold copies of the values.</p>
-<p>Speed, one name, median, on one Apple M5 Pro: a key file reads in 1.84 ms, a chip key in 11.92 ms with the helper on and 16.45 ms with it off, back to back. <a href="../benchmark/">The whole table and its method</a>.</p>
+<p>Speed, one name, median, on one Apple M5 Pro (the 1.0.0 run): a key file reads in 1.84 ms, a chip key in 11.92 ms with the helper on and 16.45 ms with it off, back to back. 1.1.0 made key-file reads faster. <a href="../benchmark/">The whole table and its method</a>.</p>
 <details class="research"><summary>Research footnote</summary><div><p>Tested so far: an Apple M5 Pro makes and reads chip keys, and CI makes them on GitHub's Apple silicon macOS 26 machine. GitHub's Intel macOS 26 machine, which has no Secure Enclave, makes a key file. An Intel Mac with a T2 chip was not tested. Stores are standard age files, tested with stock age: key files with age 1.3.2 and 1.4.0; chip keys with age 1.4.0 and age-plugin-se 0.3.0.</p></div></details>
 
 <h2 id="chip-helper">Fast chip reads</h2>
@@ -413,7 +413,7 @@ fastsecrets help [COMMAND] | version | setup-libexec</code></pre></div>
 <ul>
   <li><strong>No outside audit yet.</strong> The post-quantum code passes the NIST and Wycheproof known answers and a cross-check against AWS-LC; see the <a href="https://github.com/abe238/fastsecrets/blob/main/README.md#security-model">security model</a>.</li>
   <li>ML-KEM-768 with a 128-bit file key is below CNSA 2.0, and none of it is FIPS validated.</li>
-  <li>The speed numbers come from one M5 Pro. Linux reads are not in them.</li>
+  <li>The speed numbers come from one M5 Pro and one Linux cloud server. The Linux numbers are key-file reads.</li>
   <li>Single-line values only (base64 a PEM key first). Names: <code>A-Z a-z 0-9 _</code>, not starting with a digit.</li>
   <li>A scope cannot be emptied by an edit: a scope with nothing in it is far more often a truncated edit than an intention.</li>
   <li>A store file's header holds at most 65,536 bytes. A recipients list too long for that is refused before anything is written.</li>

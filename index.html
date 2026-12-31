@@ -63,7 +63,7 @@
    "name": "fastsecrets",
    "applicationCategory": "DeveloperApplication",
    "operatingSystem": "macOS, Linux",
-   "description": "Post-quantum encrypted secrets for people and AI agents. An age-encrypted git store with per-machine keys (Secure Enclave on a Mac): every store file uses one of age's two post-quantum hybrids, ML-KEM-768 with X25519 for key files and ML-KEM-768 with P-256 for Mac chip keys. fastsecrets run NAME -- COMMAND hands secrets to a program without printing them, with no plaintext cache on the read path. With a chip key, a small helper stays running while you use secrets (on by default; fastsecrets chip-helper off turns it off). No plaintext copy is kept anywhere by default (a macOS login-keychain cache is opt-in with FASTSECRETS_BACKEND=keychain). 1.0.0 starts a new store: it does not read a 0.x store.",
+   "description": "Post-quantum encrypted secrets for people and AI agents. An age-encrypted git store with per-machine keys (Secure Enclave on a Mac): every store file uses one of age's two post-quantum hybrids, ML-KEM-768 with X25519 for key files and ML-KEM-768 with P-256 for Mac chip keys. fastsecrets run NAME -- COMMAND hands secrets to a program without printing them, with no plaintext cache on the read path. With a chip key, a small helper stays running while you use secrets (on by default; fastsecrets chip-helper off turns it off). No plaintext copy is kept anywhere by default (a macOS login-keychain cache is opt-in with FASTSECRETS_BACKEND=keychain). 1.x uses a new store: it does not read a 0.x store.",
    "license": "https://github.com/abe238/fastsecrets/blob/main/LICENSE-APACHE",
    "url": "https://fastsecrets.abediaz.ai/",
    "sameAs": "https://github.com/abe238/fastsecrets",
@@ -85,7 +85,7 @@
      "name": "I use 0.x. What changes?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the upgrade page. On 0.6.0, fastsecrets update installs 1.0.0 once it is the latest release, so read that page first."
+      "text": "1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the upgrade page. On 0.6.0, fastsecrets update installs the latest 1.x release, so read that page first."
      }
     },
     {
@@ -93,7 +93,7 @@
      "name": "How does it compare with other tools?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the benchmark page under 0.6.0. It has not been rerun on 1.0.0. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back)."
+      "text": "secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the benchmark page under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back)."
      }
     },
     {
@@ -230,11 +230,11 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
       <!-- @status -->
 
 <!-- /@status -->
-      <p class="eyebrow">fastsecrets 1.0.0, released December 9, 2026</p>
+      <p class="eyebrow">fastsecrets 1.1.0, released December 31, 2026</p>
       <h1>Post-quantum encrypted secrets <em>for people and AI agents.</em></h1>
       <p class="kicker">Your AI agent can use your passwords without ever seeing them. The key never shows up in its chat, its memory or its logs. And every secret is locked with post-quantum encryption, so a copy stolen today is built to stay locked when quantum computers arrive.</p>
-      <p class="sub">One store, many machines, in a git repository you own. Each secret is a file encrypted with <a href="https://github.com/FiloSottile/age">age</a>'s post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.</p>
-      <p class="sub">A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. <a href="#result">Details</a>.</p>
+      <p class="sub">One store, many machines, in a git repository you own. Each secret is a file encrypted with <a href="https://github.com/FiloSottile/age">age</a>'s post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. It reads and writes nothing else.</p>
+      <p class="sub">A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. 1.1.0 makes key-file reads faster still: on a Linux server, five scopes went from 2.34 to 1.25 ms. <a href="#result">Details</a>.</p>
       <p class="sub"><strong>Coming from 0.x?</strong> 1.0.0 starts a new store. Move your secrets with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>.</p>
       <!-- @install-hero -->
 <div class="install" data-tabs><div class="tabs" role="tablist" aria-label="Install with"><button class="tab" type="button" role="tab" id="hero-t-curl" aria-controls="hero-p-curl" aria-selected="true">curl</button><button class="tab" type="button" role="tab" id="hero-t-brew" aria-controls="hero-p-brew" aria-selected="false" tabindex="-1">brew</button><button class="tab" type="button" role="tab" id="hero-t-cargo" aria-controls="hero-p-cargo" aria-selected="false" tabindex="-1">cargo</button></div><div class="panel" role="tabpanel" id="hero-p-curl" aria-labelledby="hero-t-curl"><div class="panel-label">curl</div><div class="cmd" data-label="the curl install command"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/abe238/fastsecrets/main/install.sh | sh</code></pre></div><p>Prebuilt for macOS and Linux, arm64 and x86_64. Checks the sha256. Never uses sudo.</p></div><div class="panel" role="tabpanel" id="hero-p-brew" aria-labelledby="hero-t-brew"><div class="panel-label">brew</div><div class="cmd" data-label="the brew install command"><pre tabindex="0"><code>brew install abe238/tap/fastsecrets</code></pre></div><p>macOS and Linux.</p></div><div class="panel" role="tabpanel" id="hero-p-cargo" aria-labelledby="hero-t-cargo"><div class="panel-label">cargo</div><div class="cmd" data-label="the cargo install command"><pre tabindex="0"><code>cargo install fastsecrets &amp;&amp; fastsecrets setup-libexec</code></pre></div><p>From source. Run setup-libexec again after every upgrade.</p></div></div>
@@ -246,7 +246,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
       </div>
     </div>
     <div class="hero-side">
-      <div class="vt md-skip" role="group" aria-label="Version shown on this page"><span class="vt-label" aria-hidden="true">Version</span><span class="vt-btns"><button type="button" data-v="1.0.0" aria-pressed="true">1.0.0 (post-quantum)</button><button type="button" data-v="0.6.0" aria-pressed="false">0.6.0</button></span></div>
+      <div class="vt md-skip" role="group" aria-label="Version shown on this page"><span class="vt-label" aria-hidden="true">Version</span><span class="vt-btns"><button type="button" data-v="1.0.0" aria-pressed="true">1.x (post-quantum)</button><button type="button" data-v="0.6.0" aria-pressed="false">0.6.0</button></span></div>
       <div data-version="1.0.0">
         <div class="rulers">
           <figure class="ruler">
@@ -308,7 +308,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
     <h2>What a read costs.</h2>
     <p class="lede">1.0.0 costs more time on the chip and less with a key file. Here is every number from the 1.0.0 release run, next to 0.6.0 on the same Mac.</p>
   </div>
-  <div class="vt md-skip" role="group" aria-label="Version shown on this page"><span class="vt-label" aria-hidden="true">Version</span><span class="vt-btns"><button type="button" data-v="1.0.0" aria-pressed="true">1.0.0 (post-quantum)</button><button type="button" data-v="0.6.0" aria-pressed="false">0.6.0</button></span></div>
+  <div class="vt md-skip" role="group" aria-label="Version shown on this page"><span class="vt-label" aria-hidden="true">Version</span><span class="vt-btns"><button type="button" data-v="1.0.0" aria-pressed="true">1.x (post-quantum)</button><button type="button" data-v="0.6.0" aria-pressed="false">0.6.0</button></span></div>
 
   <div data-version="1.0.0">
     <h3>A chip-key read costs 3.56 ms more. A key-file read got faster.</h3>
@@ -325,8 +325,25 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
       </table>
     </div>
     <p class="small muted">One run on the build that ships, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Each number is the median of 306 reads back to back, or of 156 reads each after 2 s of rest, a new process per read. The 0.6.0 column reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads post-quantum keys. The table is for a Mac: Linux reads and a read after a long idle are not in it. Method and raw numbers: <a href="https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/">docs/pqc/evidence/t16-rc/</a>.</p>
+    <h3>1.1.0: key-file reads are faster again, most of all on Linux.</h3>
+    <p>1.1.0 prepares the post-quantum key once per run instead of once per scope, and it finds a name faster in a large scope. A newer version of the <code>ml-kem</code> library does the math. On Linux it also skips a list of names that only a Mac uses.</p>
+    <div class="tscroll" tabindex="0" role="region" aria-label="Key-file read, 1.0.1 beside 1.1.0">
+      <table>
+        <caption>Read with a key file, median</caption>
+        <thead><tr><th scope="col">read</th><th scope="col" class="n">1.0.1</th><th scope="col" class="n us">1.1.0</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Linux cloud server, one scope</th><td class="n">0.98 ms</td><td class="n us">0.72 ms</td></tr>
+          <tr><th scope="row">Linux cloud server, five scopes</th><td class="n">2.34 ms</td><td class="n us">1.25 ms</td></tr>
+          <tr><th scope="row">Linux cloud server, one 1.2 MB scope</th><td class="n">15.9 ms</td><td class="n us">4.0 ms</td></tr>
+          <tr><th scope="row">M5 Pro, one scope</th><td class="n">3.04 ms</td><td class="n us">2.96 ms</td></tr>
+          <tr><th scope="row">M5 Pro, five names from five scopes</th><td class="n">3.35 ms</td><td class="n us">3.04 ms</td></tr>
+          <tr><th scope="row">M5 Pro, one 1.2 MB scope</th><td class="n">8.68 ms</td><td class="n us">7.67 ms</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted">Each pair ran back to back, a new process per read, start-up included, on December 31, 2026. The Linux machine is an x86-64 cloud server. This run times the whole program its own way, so compare 1.1.0 with 1.0.1 here, and not with the 1.0.0 table. A Mac chip-key read does not use the new code. Method and all cases: <a href="https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/">docs/pqc/evidence/v1.1.0/</a>.</p>
     <p>With a chip key, a small helper stays running for your user while you use secrets, so a chip read does not start a helper of its own. It is on by default, holds the key's handle and never a value, and exits after 10 minutes without a read. <code>fastsecrets chip-helper off</code> turns it off (<a href="docs/#chip-helper">fast chip reads</a>).</p>
-    <p>Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.0.0. Its results are under 0.6.0.</p>
+    <p>Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.x. Its results are under 0.6.0.</p>
   </div>
 
   <div data-version="0.6.0">
@@ -606,7 +623,7 @@ fastsecrets list                                   <span class="c"># names and s
   <div class="prose">
     <div>
       <h2>Don't trust us. Check it.</h2>
-      <p class="lede">secrets-index is a public, peer-checkable benchmark of local secrets tools. It ships every timed attempt, so anyone can recompute every table and verdict with Python 3 and one command. It measured fastsecrets 0.x and has not been rerun on 1.0.0.</p>
+      <p class="lede">secrets-index is a public, peer-checkable benchmark of local secrets tools. It ships every timed attempt, so anyone can recompute every table and verdict with Python 3 and one command. It measured fastsecrets 0.x and has not been rerun on 1.x.</p>
       <div class="cmd" data-label="the verify commands"><pre tabindex="0"><code>python3 verify.py            <span class="c"># 4 to 7 minutes on an Apple M5 Pro</span>
 python3 verify.py --quick    <span class="c"># about 10 s</span></code></pre></div>
       <p><code>verify.py</code> recomputes every table and verdict from the published data and compares the result with the published output. It exits non-zero on any mismatch.</p>
@@ -653,16 +670,16 @@ python3 verify.py --quick    <span class="c"># about 10 s</span></code></pre></d
   <ul class="ticks no prose">
     <li><strong>No outside audit yet.</strong> The post-quantum code passes the NIST and Wycheproof known answers and a cross-check against AWS-LC; see the <a href="https://github.com/abe238/fastsecrets/blob/main/README.md#security-model">security model</a>.</li>
     <li><strong>ML-KEM-768 with a 128-bit file key is below CNSA 2.0</strong>, and none of it is FIPS validated.</li>
-    <li><strong>The speed numbers come from one M5 Pro.</strong> Linux reads are not in them.</li>
-    <li><strong>The public cross-tool benchmark measured 0.x.</strong> secrets-index has not been rerun on 1.0.0.</li>
+    <li><strong>The speed numbers come from one M5 Pro and one Linux cloud server.</strong> The Linux numbers are key-file reads.</li>
+    <li><strong>The public cross-tool benchmark measured 0.x.</strong> secrets-index has not been rerun on 1.x.</li>
   </ul>
 </div></section>
 
 <section id="faq"><div class="wrap">
   <h2>Questions</h2>
   <div class="faq prose" style="margin-top:1.6rem">
-    <details><summary>I use 0.x. What changes?</summary><p>1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>. On 0.6.0, <code>fastsecrets update</code> installs 1.0.0 once it is the latest release, so read that page first.</p></details>
-    <details><summary>How does it compare with other tools?</summary><p>secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the <a href="benchmark/">benchmark page</a> under 0.6.0. It has not been rerun on 1.0.0. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back).</p></details>
+    <details><summary>I use 0.x. What changes?</summary><p>1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>. On 0.6.0, <code>fastsecrets update</code> installs the latest 1.x release, so read that page first.</p></details>
+    <details><summary>How does it compare with other tools?</summary><p>secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the <a href="benchmark/">benchmark page</a> under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back).</p></details>
     <details><summary>Why not cache decrypted secrets?</summary><p>A cache keeps every secret in plain text in a long-lived process. fastsecrets decrypts from the store on every read and keeps no value between calls. With a chip key, the helper that stays running holds the key's handle, never a value or a file key.</p></details>
     <details><summary>What does "software mode" mean?</summary><p>A key file: the whole private key in a file, mode 600, plus a names-only index. Anyone who can read the key file can read every secret it is a recipient of. Linux uses one, and so do Macs without a Secure Enclave, Macs on macOS older than 26, installs without the chip helper, and <code>init --file</code>.</p></details>
     <details><summary>Does it need a daemon or a background process?</summary><p>With a chip key, a small one, on by default: the chip helper stays running for your user while you use secrets, holds only the key's handle, and exits after 10 minutes without a read. <code>fastsecrets chip-helper off</code> turns it off. With a key file, <code>get</code> and <code>run</code> keep nothing resident. <code>sync install</code> runs an hourly <code>load</code> to keep machines current; that job serves no reads.</p></details>

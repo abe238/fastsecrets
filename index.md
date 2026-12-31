@@ -1,12 +1,12 @@
-fastsecrets 1.0.0, released December 9, 2026
+fastsecrets 1.1.0, released December 31, 2026
 
 # Post-quantum encrypted secrets *for people and AI agents.*
 
 Your AI agent can use your passwords without ever seeing them. The key never shows up in its chat, its memory or its logs. And every secret is locked with post-quantum encryption, so a copy stolen today is built to stay locked when quantum computers arrive.
 
-One store, many machines, in a git repository you own. Each secret is a file encrypted with [age](https://github.com/FiloSottile/age)'s post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. 1.0.0 reads and writes nothing else.
+One store, many machines, in a git repository you own. Each secret is a file encrypted with [age](https://github.com/FiloSottile/age)'s post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. It reads and writes nothing else.
 
-A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. Details.
+A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. 1.1.0 makes key-file reads faster still: on a Linux server, five scopes went from 2.34 to 1.25 ms. Details.
 
 **Coming from 0.x?** 1.0.0 starts a new store. Move your secrets with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
 
@@ -93,9 +93,26 @@ Tens of milliseconds per read, on every step, adds up. So a read has to cost a f
 
 One run on the build that ships, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Each number is the median of 306 reads back to back, or of 156 reads each after 2 s of rest, a new process per read. The 0.6.0 column reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads post-quantum keys. The table is for a Mac: Linux reads and a read after a long idle are not in it. Method and raw numbers: [docs/pqc/evidence/t16-rc/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/).
 
+### 1.1.0: key-file reads are faster again, most of all on Linux.
+
+1.1.0 prepares the post-quantum key once per run instead of once per scope, and it finds a name faster in a large scope. A newer version of the `ml-kem` library does the math. On Linux it also skips a list of names that only a Mac uses.
+
+**Read with a key file, median**
+
+| read | 1.0.1 | 1.1.0 |
+| --- | --- | --- |
+| Linux cloud server, one scope | 0.98 ms | 0.72 ms |
+| Linux cloud server, five scopes | 2.34 ms | 1.25 ms |
+| Linux cloud server, one 1.2 MB scope | 15.9 ms | 4.0 ms |
+| M5 Pro, one scope | 3.04 ms | 2.96 ms |
+| M5 Pro, five names from five scopes | 3.35 ms | 3.04 ms |
+| M5 Pro, one 1.2 MB scope | 8.68 ms | 7.67 ms |
+
+Each pair ran back to back, a new process per read, start-up included, on December 31, 2026. The Linux machine is an x86-64 cloud server. This run times the whole program its own way, so compare 1.1.0 with 1.0.1 here, and not with the 1.0.0 table. A Mac chip-key read does not use the new code. Method and all cases: [docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
+
 With a chip key, a small helper stays running for your user while you use secrets, so a chip read does not start a helper of its own. It is on by default, holds the key's handle and never a value, and exits after 10 minutes without a read. `fastsecrets chip-helper off` turns it off ([fast chip reads](https://fastsecrets.abediaz.ai/docs/#chip-helper)).
 
-Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.0.0. Its results are under 0.6.0.
+Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.x. Its results are under 0.6.0.
 
 0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
 
@@ -312,7 +329,7 @@ A short index for agents: install lines, the three commands, the rules, links.
 
 ## Don't trust us. Check it.
 
-secrets-index is a public, peer-checkable benchmark of local secrets tools. It ships every timed attempt, so anyone can recompute every table and verdict with Python 3 and one command. It measured fastsecrets 0.x and has not been rerun on 1.0.0.
+secrets-index is a public, peer-checkable benchmark of local secrets tools. It ships every timed attempt, so anyone can recompute every table and verdict with Python 3 and one command. It measured fastsecrets 0.x and has not been rerun on 1.x.
 
 ```
 python3 verify.py            # 4 to 7 minutes on an Apple M5 Pro
@@ -351,18 +368,18 @@ The fnox daemon row and its 7 wins over our 0.x chip mode.
 
 - **No outside audit yet.** The post-quantum code passes the NIST and Wycheproof known answers and a cross-check against AWS-LC; see the [security model](https://github.com/abe238/fastsecrets/blob/main/README.md#security-model).
 - **ML-KEM-768 with a 128-bit file key is below CNSA 2.0**, and none of it is FIPS validated.
-- **The speed numbers come from one M5 Pro.** Linux reads are not in them.
-- **The public cross-tool benchmark measured 0.x.** secrets-index has not been rerun on 1.0.0.
+- **The speed numbers come from one M5 Pro and one Linux cloud server.** The Linux numbers are key-file reads.
+- **The public cross-tool benchmark measured 0.x.** secrets-index has not been rerun on 1.x.
 
 ## Questions
 
 **I use 0.x. What changes?**
 
-1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md). On 0.6.0, `fastsecrets update` installs 1.0.0 once it is the latest release, so read that page first.
+1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md). On 0.6.0, `fastsecrets update` installs the latest 1.x release, so read that page first.
 
 **How does it compare with other tools?**
 
-secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the [benchmark page](https://fastsecrets.abediaz.ai/benchmark/) under 0.6.0. It has not been rerun on 1.0.0. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back).
+secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the [benchmark page](https://fastsecrets.abediaz.ai/benchmark/) under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back).
 
 **Why not cache decrypted secrets?**
 
