@@ -39,16 +39,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
-name = "block-buffer"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
-dependencies = [
- "hybrid-array",
- "zeroize",
-]
-
-[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -89,9 +79,9 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "cpufeatures"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566"
+checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
 ]
@@ -131,9 +121,7 @@ version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
- "block-buffer",
  "crypto-common",
- "zeroize",
 ]
 
 [[package]]
@@ -152,9 +140,6 @@ dependencies = [
  "ml-kem",
  "serde",
  "serde_json",
- "sha3",
- "shake",
- "zeroize",
 ]
 
 [[package]]
@@ -215,12 +200,13 @@ dependencies = [
 
 [[package]]
 name = "keccak"
-version = "0.2.2"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598"
+checksum = "28996985e93b439ec41d932c04b414f8cdfacc0d6b7e98814eee1fe68f1eceb8"
 dependencies = [
  "cfg-if",
  "cpufeatures",
+ "hybrid-array",
 ]
 
 [[package]]
@@ -247,11 +233,13 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "ml-kem"
-version = "0.3.4"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84ca78b66f46050d49fa21693ae8adab2081d8101b65d8067316b6b70b64a0d1"
+checksum = "9925a4d0a6f32ee14147ecbc92a268e7caf4d763225c7c71241d2bae0ac61d4c"
 dependencies = [
+ "cpufeatures",
  "hybrid-array",
+ "keccak",
  "kem",
  "module-lattice",
  "pkcs8",
@@ -263,9 +251,9 @@ dependencies = [
 
 [[package]]
 name = "module-lattice"
-version = "0.2.4"
+version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4a1e412c8ee83a1c678f427806219c49c96b2511b9f07497514f0e43fb26155"
+checksum = "c396ab437b035a3a853cb605424c527a62400ce0388cdd6391c2167b3e1e54b4"
 dependencies = [
  "ctutils",
  "hybrid-array",
@@ -414,9 +402,6 @@ name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
-dependencies = [
- "zeroize",
-]
 
 [[package]]
 name = "syn"

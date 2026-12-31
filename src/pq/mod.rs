@@ -3,7 +3,6 @@
 
 mod armor;
 mod hybrid;
-mod mlkem;
 pub mod timing;
 
 pub use hybrid::Identity;

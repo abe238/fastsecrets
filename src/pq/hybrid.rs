@@ -1,5 +1,5 @@
 //! The reading side of the `mlkem768x25519` entry (a post-quantum file key), with the key
-//! expanded once and kept: X-Wing decapsulation (ML-KEM-768 from `mlkem.rs` and X25519),
+//! expanded once and kept: X-Wing decapsulation (ML-KEM-768 from the `ml-kem` crate, and X25519),
 //! then HPKE base mode open (RFC 9180, HKDF-SHA256, ChaCha20-Poly1305).
 //! https://c2sp.org/age#mlkem768x25519-recipient-stanza
 //!
@@ -14,13 +14,12 @@ use age_core::format::{FileKey, Stanza};
 use base64::{prelude::BASE64_STANDARD_NO_PAD, Engine};
 use chacha20poly1305::{aead::AeadInOut, ChaCha20Poly1305, KeyInit};
 use hkdf::Hkdf;
+use ml_kem::{kem::Decapsulate, ml_kem_768::DecapsulationKey, FromSeed, MlKem768, Seed, SharedKey};
 use sha2::Sha256;
 use sha3::{Digest, Sha3_256};
 use shake::{ExtendableOutput, Shake256, Update, XofReader};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
-
-use super::mlkem::{self, DecapKey};
 
 const TAG: &str = "mlkem768x25519";
 const INFO: &[u8] = b"age-encryption.org/mlkem768x25519";
@@ -28,13 +27,15 @@ const XWING_LABEL: &[u8; 6] = br"\.//^\";
 /// HPKE suite: X-Wing (0x647a), HKDF-SHA256, ChaCha20-Poly1305.
 const SUITE: &[u8; 10] = b"HPKE\x64\x7a\x00\x01\x00\x03";
 const X25519: usize = 32;
-const ENC: usize = mlkem::CIPHERTEXT + X25519;
+const MLKEM_SEED: usize = 64;
+const MLKEM_CIPHERTEXT: usize = 1088;
+const ENC: usize = MLKEM_CIPHERTEXT + X25519;
 const FILE_KEY: usize = 16;
 const BODY: usize = FILE_KEY + 16;
 
 /// A post-quantum file key, ready to open entries. The secret parts are wiped on drop.
 pub struct Identity {
-    mlkem: Box<DecapKey>,
+    mlkem: DecapsulationKey,
     x25519: Box<StaticSecret>,
     x25519_public: PublicKey,
     /// The HPKE key schedule context: the same for every entry.
@@ -46,22 +47,23 @@ impl Identity {
         let mut h = Shake256::default();
         h.update(seed);
         let mut h = h.finalize_xof();
-        let mut m = Zeroizing::new([0u8; mlkem::SEED]);
+        let mut m = Zeroizing::new([0u8; MLKEM_SEED]);
         h.read(&mut m[..]);
+        let m = Zeroizing::new(Seed::from(*m));
         let mut x = Zeroizing::new([0u8; X25519]);
         h.read(&mut x[..]);
         let x25519 = Box::new(StaticSecret::from(*x));
         let mut context = [0u8; 65]; // mode 0 (base), then the two hashes
         context[1..33].copy_from_slice(&extract(b"", b"psk_id_hash", b"")[..]);
         context[33..].copy_from_slice(&extract(b"", b"info_hash", INFO)[..]);
-        Identity { mlkem: DecapKey::from_seed(&m), x25519_public: PublicKey::from(&*x25519), x25519, context }
+        Identity { mlkem: MlKem768::from_seed(&m).0, x25519_public: PublicKey::from(&*x25519), x25519, context }
     }
 
     /// The X-Wing shared secret; None for an X25519 share that gives an all-zero secret.
     fn decaps(&self, enc: &[u8; ENC]) -> Option<Zeroizing<[u8; 32]>> {
-        let (ct_m, ct_x) = enc.split_first_chunk::<{ mlkem::CIPHERTEXT }>()?;
+        let (ct_m, ct_x) = enc.split_first_chunk::<MLKEM_CIPHERTEXT>()?;
         let ct_x: [u8; X25519] = ct_x.try_into().ok()?;
-        let ss_m = self.mlkem.decaps(ct_m);
+        let ss_m: Zeroizing<SharedKey> = Zeroizing::new(self.mlkem.decapsulate(ct_m.into()));
         let ss_x = self.x25519.diffie_hellman(&PublicKey::from(ct_x));
         if !ss_x.was_contributory() {
             return None;

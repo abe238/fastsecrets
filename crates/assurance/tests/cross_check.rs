@@ -11,9 +11,6 @@ use aws_lc_rs::kem::{
 use ml_kem::ml_kem_768::{Ciphertext, DecapsulationKey, EncapsulationKey, ExpandedDecapsulationKey};
 use ml_kem::{Decapsulate, ExpandedKeyEncoding, FromSeed, KeyExport, MlKem768, Seed, TryKeyInit, B32};
 
-#[path = "../../../src/pq/mlkem.rs"]
-mod own;
-
 const ROUNDS: usize = 1000;
 
 fn random<const N: usize>() -> [u8; N] {
@@ -85,33 +82,6 @@ fn aws_lc_keys_ml_kem_wraps() {
         assert!(a.as_slice() != ss.as_slice(), "round {round}: mutated ciphertext gave the real secret");
     }
     println!("aws-lc-rs keys, ml-kem wraps: {ROUNDS} rounds, plus {ROUNDS} mutated ciphertexts");
-}
-
-/// The reader's own decapsulation (`src/pq/mlkem.rs`) against both, on random keys: the same
-/// public key, the same secret for a ciphertext aws-lc-rs made, for the same one with a bit
-/// flipped, and for random bytes and the two extremes (implicit rejection in all of those).
-#[test]
-fn own_code_agrees_with_both() {
-    for round in 0..ROUNDS {
-        let seed = random::<64>();
-        let key = own::DecapKey::from_seed(&seed);
-        let (dk, ek) = MlKem768::from_seed(&Seed::from(seed));
-        assert!(key.public().as_slice() == ek.to_bytes().as_slice(), "round {round}: public keys differ");
-
-        let aws_ek = AwsEk::new(&ML_KEM_768, key.public()).expect("aws-lc-rs takes our ek");
-        let (ct, aws_ss) = aws_ek.encapsulate().expect("aws-lc-rs encapsulate");
-        let own = |ct: &[u8]| key.decaps(ct.try_into().expect("1088 bytes"));
-        assert!(own(ct.as_ref()).as_slice() == aws_ss.as_ref(), "round {round}: shared secrets differ");
-
-        let aws_dk = AwsDk::new(&ML_KEM_768, dk.to_expanded_bytes().as_slice()).expect("aws-lc-rs takes our dk");
-        let odd = [mutate(ct.as_ref()), random::<1088>().to_vec(), vec![0; 1088], vec![0xff; 1088]];
-        for (i, ct) in odd.iter().enumerate() {
-            let (a, b) = both_decapsulate(&dk, &aws_dk, ct);
-            assert!(a == b && own(ct).as_slice() == a, "round {round}: implicit rejection {i} differs");
-            assert!(a.as_slice() != aws_ss.as_ref(), "round {round}: a bad ciphertext gave the real secret");
-        }
-    }
-    println!("own code against ml-kem and aws-lc-rs: {ROUNDS} keys, plus {} bad ciphertexts", 4 * ROUNDS);
 }
 
 /// Evidence for SWAP-CHECK.md: the documented aws-lc-rs interface takes only the 2400-byte

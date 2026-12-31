@@ -63,7 +63,8 @@ checked only when it is done for the release at hand.
       exFAT volume (the tests write to a temp folder only), the `keychain` backend's write
       path (`set`, `load`, sync), Linux use beyond the automated tests, and an install of
       the formula from the tap with the chip helper (the Homebrew box under "Every
-      release"). `rust-version = "1.88"` in `Cargo.toml` was never built with 1.88.
+      release"). `rust-version = "1.89"` in `Cargo.toml`: `cargo check` passed with
+      1.89 on Linux for 1.1.0.
 - [ ] **A real `brew upgrade` from 0.5.0 with its hourly job** (not run yet; the tap went
       from 0.5.0 to 1.0.0, so no Mac has 0.6.0 from the tap): on a Mac with 0.5.0 installed
       from the tap and the hourly job that 0.5.0's `fastsecrets sync install` made (the same
