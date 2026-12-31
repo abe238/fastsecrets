@@ -163,7 +163,13 @@ commit `08e1fdd`, built as the release workflow builds it (rustc 1.100.1); 0.6.0
 released Apple silicon binary. Each number is the median of 306 reads back to back, or of 156
 reads each after 2 s of rest, a new process per read. Method and raw numbers:
 [docs/pqc/evidence/t16-rc/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/).
-The table is for a Mac. Linux reads and a read after a long idle are not in it.
+The table is for a Mac. A read after a long idle is not in it.
+
+1.1.0 makes reads with a key file faster still. Against 1.0.1, back to back: on Linux (an
+x86-64 cloud machine) one scope went from 1.00 to 0.71 ms and five scopes from 2.29 to
+1.35 ms; on the M5 Pro one scope went from 2.48 to 2.40 ms and five names from five scopes
+from 2.93 to 2.63 ms. Method and all cases:
+[docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
 
 ## Why not the macOS Keychain?
 
@@ -637,13 +643,17 @@ machine, which has no such mode; on the M5 the recorded comparison of one fixed 
 against random ones failed without the mode, and the cause is not pinned; nothing was
 measured on other processors; no attack was tried. The readings:
 [docs/pqc/evidence/t22/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t22/).
+Those readings are of the `ml-kem` crate. The reading code that 1.1.0 brought passed the same
+test on an M5 Pro with the mode on (up to 10,000,000 measurements per comparison) and on one
+Intel Xeon virtual machine:
+[docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
 
 ## Limits
 
 - No outside audit yet. The post-quantum code passes the NIST and Wycheproof known answers
   and a cross-check against AWS-LC; see the [security model](#security-model).
 - ML-KEM-768 with a 128-bit file key is below CNSA 2.0, and none of it is FIPS validated.
-- The speed numbers come from one M5 Pro. Linux reads are not in them.
+- The speed numbers come from one M5 Pro and one Linux cloud machine.
 - Single-line values only (base64 a PEM key first). Names: `A-Z a-z 0-9 _`, not starting with a
   digit.
 - A scope cannot be emptied by an edit: a scope with nothing in it is far more often a
