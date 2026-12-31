@@ -102,7 +102,7 @@ classic key type is compiled in: a doc test in `crates/core/src/lib.rs` shows th
   - a post-quantum file key (`AGE-SECRET-KEY-PQ-1...`), for `mlkem768x25519` entries: Linux, Macs
     without a chip key, and the recovery key. Entries are opened by this project's own code
     (`src/pq/hybrid.rs`; ML-KEM-768, X25519, the hashes and ChaCha20-Poly1305 come from the crates age
-    uses). It expands the 32-byte key once per process and
+    uses). It expands the 32-byte key once per read, whatever the number of scopes, and
     keeps it, where `age::pq::Identity` (used up to 1.0.1) expands it again for every entry it tries. It
     gives the answers `age::pq::Identity` gives, refusals included (`crates/core/tests/hybrid.rs`).
     Making keys, working out a key's recipient and writing files stay with the `age` crate;

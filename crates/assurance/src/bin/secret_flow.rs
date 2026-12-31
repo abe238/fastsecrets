@@ -47,9 +47,7 @@ fn main() {
     if control {
         black_box(leaky_control(&shared[..], &ct[..32]));
     }
-    // The secret of a made-up key: printed so that the work above cannot be left out.
-    mark(2, &shared[..]);
-    println!("{:02x?}", &shared[..4]);
+    black_box(&shared); // so that the work above cannot be left out
 }
 
 #[cfg(not(target_arch = "x86_64"))]
