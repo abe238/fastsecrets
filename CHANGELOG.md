@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.0 (2026-12-31)
+
+### Changed
+
+- Reads with a key file are faster. The key is prepared once per run and kept, instead of
+  once for every scope tried; that work is now done by fastsecrets' own ML-KEM-768
+  decapsulation (`src/pq/mlkem.rs`, `src/pq/hybrid.rs`). New keys and store files are still
+  made by the `age` crate, and nothing changes in the store, the key file or any command.
+- Finding a name in a large scope is faster.
+- On Linux, a read no longer builds the list of names for the index, which only a Mac keeps.
+
+Median time of one `get` with a key file, program start included, back to back with 1.0.1:
+
+| Store | 1.0.1 | 1.1.0 |
+|---|---|---|
+| Linux x86-64 cloud VM, one scope | 1.00 ms | 0.71 ms |
+| Linux x86-64 cloud VM, five scopes | 2.29 ms | 1.35 ms |
+| Linux x86-64 cloud VM, one 1.2 MB scope | 15.3 ms | 3.6 ms |
+
 ## 1.0.1 (2026-12-11)
 
 ### Fixed

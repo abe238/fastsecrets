@@ -99,8 +99,13 @@ classic key type is compiled in: a doc test in `crates/core/src/lib.rs` shows th
   2). A file that is not an age file at all, or is damaged, is unreadable.
 - An ASCII-armored file is read too, by Go age's own rules (`src/pq/armor.rs`).
 - The key file (`src/keyfile.rs`) holds one key; comments and blank lines are allowed:
-  - a post-quantum file key (`AGE-SECRET-KEY-PQ-1...`): the crate's `age::pq::Identity`
-    (`mlkem768x25519` entries). Linux, Macs without a chip key, and the recovery key;
+  - a post-quantum file key (`AGE-SECRET-KEY-PQ-1...`), for `mlkem768x25519` entries: Linux, Macs
+    without a chip key, and the recovery key. Entries are opened by this project's own code
+    (`src/pq/hybrid.rs`, with ML-KEM-768 decapsulation in `src/pq/mlkem.rs`; X25519, the hashes and
+    ChaCha20-Poly1305 come from the crates age uses). It expands the 32-byte key once per process and
+    keeps it, where `age::pq::Identity` (used up to 1.0.1) expands it again for every entry it tries. It
+    gives the answers `age::pq::Identity` gives, refusals included (`crates/core/tests/hybrid.rs`).
+    Making keys, working out a key's recipient and writing files stay with the `age` crate;
   - on a Mac, a post-quantum chip key, in the layout age-plugin-se 0.3.0 writes. Both private halves
     stay in the Secure Enclave; the file holds what lets this Mac's chip use them.
   A classic key, a classic chip key or two keys are refused, with a reason that names line numbers
@@ -160,7 +165,7 @@ Two scopes would cost two Secure Enclave requests. The index lets a warm read co
 ## 6. Build
 - Crate at the repository root. Dependencies: `age` =0.13.0 (default features off, feature `armor`: no
   classic key type, no plugin) and `age-core`, `hkdf`, `sha2`, `sha3`, `chacha20poly1305`, `zeroize`,
-  `libc`, `base64`, `p256`; macOS: raw `extern "C"` to Security.framework and
+  `libc`, `base64`, `p256`, `shake`, `x25519-dalek`; macOS: raw `extern "C"` to Security.framework and
   CoreFoundation. No async, no clap, no serde. `Cargo.lock` committed. Rust 1.88 or later (the highest
   `rust-version` among the locked dependencies).
 - Release profile: opt-level 3, lto = true, codegen-units = 1, panic = "abort", strip = true.

@@ -611,14 +611,18 @@ Does NOT protect against:
   catches a broken download, not a release replaced at its source.
 
 **The remaining risk: unaudited post-quantum code.** No outside party has audited the Rust
-code that does the post-quantum math: the `ml-kem` crate 0.3.4 that the `age` crate 0.13.0
-uses, and the `x-wing` and `hpke` code around it. It runs on every write, on every read with a
-key file (Linux, and Macs without a chip key), and for the recovery key. With a chip key, a
-read's private-key steps happen in the Secure Enclave instead; joining their two results and
-opening the entry is Rust code of this project. What it passes: the NIST ACVP and Wycheproof
-answers for ML-KEM-768 against the exact pinned version, a cross-check against AWS-LC on
-random keys in both directions, and round trips with stock age (`crates/assurance/`, and CI).
-Tests show right answers. They do not show that nothing leaks.
+code that does the post-quantum math. Two pieces do it. Writes and new keys use the `ml-kem`
+crate 0.3.4 that the `age` crate 0.13.0 uses, with the `x-wing` and `hpke` code around it.
+Reads with a key file (Linux, and Macs without a chip key) and with the recovery key use this
+project's own decapsulation (`src/pq/mlkem.rs` and `src/pq/hybrid.rs`, since 1.1.0), which
+prepares the key once per run. With a chip key, a read's private-key steps happen in the
+Secure Enclave instead; joining their two results and opening the entry is Rust code of this
+project. What both pieces pass: the NIST ACVP and Wycheproof answers for ML-KEM-768, a
+cross-check against AWS-LC on random keys, and round trips with stock age
+(`crates/assurance/`, and CI). The reading code also gives the age crate's answer on every
+damaged entry tried, and a valgrind check finds no branch or memory address in it that
+depends on a secret (x86-64 builds, `crates/assurance/secret-flow.sh`). Tests show right
+answers. They do not show that nothing leaks.
 
 **Timing.** The binary switches on the processor's data-independent-timing mode around its
 secret-key work, where the processor has that mode: Apple silicon, and arm64 Linux where the
