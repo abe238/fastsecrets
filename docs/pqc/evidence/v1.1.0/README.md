@@ -84,8 +84,8 @@ Every counted run passed, and every control was caught. Max |t|, with the uncrop
 | Linux VM above, no such mode | 10,000,000 | 0.98, 1.00 | 1.446 (-0.462) | 2.666 (-0.098) |
 | Linux VM above, no such mode | 10,000,000 | 1.00, 1.00 | 1.512 (0.004) | 1.225 (-0.606) |
 
-An earlier series the same day (seven counted runs on the M5, six on Linux) passed too; it is
-replaced because its hash crates were built without the `zeroize` feature the shipped program
+In an earlier series the same day every run passed too (seven counted on the M5; six on Linux,
+one long run short). It is replaced because its hash crates were built without the `zeroize` feature the shipped program
 turns on. The raw outputs of the runs in the table are next to this file.
 
 A pass means that no leak was detected with this many measurements on these two machines.

@@ -12,7 +12,7 @@ publish = false
 
 [dependencies]
 # The exact version the reader and the age crate both use through the root Cargo.lock, with
-# the same features the reader's build turns on (`zeroize` from all three, `hazmat` from x-wing).
+# the features the reader's build turns on in the measured code (`zeroize` from all three, `hazmat` from x-wing).
 # `hazmat` is also what documents the deterministic encapsulation used by the known answers.
 # tests/pin.rs fails if this lock and the root lock disagree on ml-kem or its math crates.
 ml-kem = { version = "=0.3.8", features = ["hazmat", "zeroize"] }
