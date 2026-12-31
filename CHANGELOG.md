@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.1.0 (2026-12-31)
+
+### Changed
+
+- Reads with a key file are faster. The key is prepared once per run and kept, instead of
+  once for every scope tried (`src/pq/hybrid.rs`), and the `ml-kem` crate, which does the
+  ML-KEM-768 arithmetic, is 0.3.8 instead of 0.3.4. New keys and store files are still made
+  by the `age` crate, and nothing changes in the store, the key file or any command.
+- For Rust code that uses the crate as a library: `pq::FileKey::identity()` returns the new
+  `pq::Identity`, which implements `age::Identity`, in place of `age::pq::Identity`.
+- Finding a name in a large scope is faster.
+- On Linux, a read no longer builds the list of names for the index, which only a Mac keeps.
+- Building from source needs Rust 1.89 (it was 1.88).
+
+Median time of one `get` with a key file, program start included, back to back with 1.0.1:
+
+| Store | 1.0.1 | 1.1.0 |
+|---|---|---|
+| Linux x86-64 cloud VM, one scope | 0.98 ms | 0.72 ms |
+| Linux x86-64 cloud VM, five scopes | 2.34 ms | 1.25 ms |
+| Linux x86-64 cloud VM, one 1.2 MB scope | 15.9 ms | 4.0 ms |
+| Mac (M5 Pro), one scope | 3.04 ms | 2.96 ms |
+| Mac (M5 Pro), five names from five scopes | 3.35 ms | 3.04 ms |
+| Mac (M5 Pro), one 1.2 MB scope | 8.68 ms | 7.67 ms |
+
+Reads with a Mac chip key do not go through the new code. How it was measured:
+[docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
+
 ## 1.0.1 (2026-12-11)
 
 ### Fixed

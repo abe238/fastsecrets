@@ -163,7 +163,13 @@ commit `08e1fdd`, built as the release workflow builds it (rustc 1.100.1); 0.6.0
 released Apple silicon binary. Each number is the median of 306 reads back to back, or of 156
 reads each after 2 s of rest, a new process per read. Method and raw numbers:
 [docs/pqc/evidence/t16-rc/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/).
-The table is for a Mac. Linux reads and a read after a long idle are not in it.
+The table is for a Mac. A read after a long idle is not in it.
+
+1.1.0 makes reads with a key file faster still. Against 1.0.1, back to back: on Linux (an
+x86-64 cloud machine) one scope went from 0.98 to 0.72 ms and five scopes from 2.34 to
+1.25 ms; on the M5 Pro one scope went from 3.04 to 2.96 ms and five names from five scopes
+from 3.35 to 3.04 ms. Method and all cases:
+[docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
 
 ## Why not the macOS Keychain?
 
@@ -611,13 +617,16 @@ Does NOT protect against:
   catches a broken download, not a release replaced at its source.
 
 **The remaining risk: unaudited post-quantum code.** No outside party has audited the Rust
-code that does the post-quantum math: the `ml-kem` crate 0.3.4 that the `age` crate 0.13.0
-uses, and the `x-wing` and `hpke` code around it. It runs on every write, on every read with a
-key file (Linux, and Macs without a chip key), and for the recovery key. With a chip key, a
-read's private-key steps happen in the Secure Enclave instead; joining their two results and
-opening the entry is Rust code of this project. What it passes: the NIST ACVP and Wycheproof
-answers for ML-KEM-768 against the exact pinned version, a cross-check against AWS-LC on
-random keys in both directions, and round trips with stock age (`crates/assurance/`, and CI).
+code that does the post-quantum math: the `ml-kem` crate 0.3.8, and the `x-wing` and `hpke`
+code around it in the `age` crate 0.13.0. It runs on every write, on every read with a key
+file (Linux, and Macs without a chip key), and for the recovery key. On those reads this
+project's own code (`src/pq/hybrid.rs`, since 1.1.0) stands in for `x-wing` and `hpke`, so
+that the key is prepared once per run. With a chip key, a read's private-key steps happen in
+the Secure Enclave instead; joining their two results and opening the entry is Rust code of
+this project. What it passes: the NIST ACVP and Wycheproof answers for ML-KEM-768 against the
+exact pinned version, a cross-check against AWS-LC on random keys in both directions, a
+comparison of `src/pq/hybrid.rs` with the age crate on good, damaged and malformed entries,
+and round trips with stock age (`crates/assurance/`, `crates/core/tests/hybrid.rs`, and CI).
 Tests show right answers. They do not show that nothing leaks.
 
 **Timing.** The binary switches on the processor's data-independent-timing mode around its
@@ -627,19 +636,25 @@ encrypts or decrypts a store file, makes a key file, reads a key file, locks or 
 recovery file, does the P-256 step of a chip read and then joins and opens its entry, and
 hashes the key file for the names-only index. Nothing is claimed about the helper's ML-KEM
 step or the Secure Enclave. Intel and AMD processors have no such switch a program can set.
-On Linux the switch has run only on an emulated arm64 processor. T22 passed, by rules committed before the runs, on one M5
-with the data-independent-timing mode on and on one AMD EPYC 9354P in a hosted virtual
-machine, which has no such mode; on the M5 the recorded comparison of one fixed ciphertext
-against random ones failed without the mode, and the cause is not pinned; nothing was
-measured on other processors; no attack was tried. The readings:
-[docs/pqc/evidence/t22/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t22/).
+On Linux the switch has run only on an emulated arm64 processor.
+
+The timing test (T22) looks for a decapsulation time that depends on the ciphertext. No attack
+was tried, and other processors were not measured.
+- `ml-kem` 0.3.8, which 1.1.0 uses, has its runs on an M5 Pro with the mode on and on one Intel
+  Xeon virtual machine, which has no such mode. Readings and the rule they were read by:
+  [docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
+- `ml-kem` 0.3.4, used up to 1.0.1, passed on one M5 with the mode on and on one AMD EPYC 9354P
+  in a hosted virtual machine, by rules committed before the runs. On the M5 the comparison of
+  one fixed ciphertext against random ones failed without the mode, and the cause is not
+  pinned. Readings:
+  [docs/pqc/evidence/t22/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t22/).
 
 ## Limits
 
 - No outside audit yet. The post-quantum code passes the NIST and Wycheproof known answers
   and a cross-check against AWS-LC; see the [security model](#security-model).
 - ML-KEM-768 with a 128-bit file key is below CNSA 2.0, and none of it is FIPS validated.
-- The speed numbers come from one M5 Pro. Linux reads are not in them.
+- The speed numbers come from one M5 Pro and one Linux cloud machine.
 - Single-line values only (base64 a PEM key first). Names: `A-Z a-z 0-9 _`, not starting with a
   digit.
 - A scope cannot be emptied by an edit: a scope with nothing in it is far more often a

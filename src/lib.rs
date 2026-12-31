@@ -408,7 +408,8 @@ impl Ctx<'_> {
         }
         let view: Vec<(&str, &[u8])> = readable.iter().map(|(s, p)| (s.label.as_str(), &p[..])).collect();
         let answers = self.names.iter().map(|n| store::resolve(n, &view, self.now)).collect();
-        let body = all_clean.then(|| {
+        // The list of names is for the index, which only a Mac keeps (`index_header`).
+        let body = (all_clean && cfg!(target_os = "macos")).then(|| {
             readable.iter().map(|(s, p)| (s.file.as_bytes().to_vec(), store::names_in(p))).collect()
         });
         (answers, body)

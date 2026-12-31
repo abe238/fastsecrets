@@ -457,7 +457,7 @@ fn atomic_write() {
 #[test]
 fn timing_mode_is_on_during_the_unwrap() {
     struct Probe<'a> {
-        key: &'a age::pq::Identity,
+        key: &'a fastsecrets_core::Identity,
         seen: std::cell::Cell<Option<bool>>,
     }
     impl age::Identity for Probe<'_> {

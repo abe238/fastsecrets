@@ -16,10 +16,10 @@ fn ml_kem_matches_the_reader_lock() {
     // The brief's fixed point: if the reader moves off this build, the gates must be redone.
     let pinned = lock_entries(&own, "ml-kem");
     assert_eq!(pinned.len(), 1, "one ml-kem in this crate's lock");
-    assert_eq!(pinned[0].version, "0.3.4");
+    assert_eq!(pinned[0].version, "0.3.8");
     assert_eq!(
         pinned[0].checksum.as_deref(),
-        Some("84ca78b66f46050d49fa21693ae8adab2081d8101b65d8067316b6b70b64a0d1")
+        Some("9925a4d0a6f32ee14147ecbc92a268e7caf4d763225c7c71241d2bae0ac61d4c")
     );
 
     let diffs = pin_mismatches(&root, &own, PINNED_CRATES);

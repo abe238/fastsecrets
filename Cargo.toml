@@ -1,6 +1,6 @@
 [package]
 name = "fastsecrets"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2021"
 description = "Post-quantum encrypted secrets for people and AI agents: a git store of age files, with keys in a key file or a Mac's Secure Enclave"
 license = "Apache-2.0"
@@ -9,7 +9,7 @@ homepage = "https://github.com/abe238/fastsecrets"
 readme = "README.md"
 keywords = ["secrets", "post-quantum", "age", "secure-enclave", "agents"]
 categories = ["command-line-utilities", "cryptography"]
-rust-version = "1.88"
+rust-version = "1.89"
 # The bash side is embedded for `fastsecrets setup-libexec` (cargo install), so it ships
 # in the crate; tests and fixtures stay in the repository.
 include = ["src/**/*.rs", "libexec/fastsecrets/*", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE-APACHE", "NOTICE"]
@@ -18,7 +18,7 @@ include = ["src/**/*.rs", "libexec/fastsecrets/*", "Cargo.toml", "Cargo.lock", "
 # Default features off (D2): no classic key code is compiled in, in test builds too.
 # `armor` because `age -d` reads armored files too.
 age = { version = "=0.13.0", default-features = false, features = ["armor"] }
-# The filler generator the core's unit test samples (same version age uses).
+# The entry and key types the age crate hands an identity, and its reader of key lines.
 age-core = { version = "=0.13.0", default-features = false }
 hkdf = "0.13"
 sha2 = "0.11"
@@ -33,6 +33,12 @@ p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
 # age-plugin-se 0.3.0 and the age crate's hpke do it). Already in Cargo.lock through age;
 # `zeroize` so the hash state that held the secrets is wiped on drop.
 sha3 = { version = "0.12", default-features = false, features = ["zeroize"] }
+# The reading side of a file key (src/pq/hybrid.rs): its ML-KEM-768 half, pinned to the
+# version the tests in crates/assurance check, its key expansion and its X25519 half. All
+# in Cargo.lock through age, which makes the keys and writes the files with the same crates.
+ml-kem = { version = "=0.3.8", default-features = false, features = ["alloc", "zeroize"] }
+shake = { version = "0.1", default-features = false, features = ["zeroize"] }
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets", "zeroize"] }
 
 [workspace]
 # The post-quantum core. `crates/assurance` is a workspace of its own (C build for a

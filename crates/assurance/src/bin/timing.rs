@@ -273,7 +273,7 @@ fn main() {
         });
         results.push(("control: fixed vs random, leaky compare", r.map(|s| analyze(&s))));
     } else {
-        println!("mode: ml-kem 0.3.4 ML-KEM-768 decapsulation");
+        println!("mode: ml-kem 0.3.8 ML-KEM-768 decapsulation");
         let decap = |ct: &Ciphertext| {
             black_box(dk.decapsulate(black_box(ct)));
         };

@@ -1,0 +1,31 @@
+T22 timing run, fastsecrets-assurance
+date: 2026-12-31 11:20 UTC
+machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores, x86_64
+os: Linux 6.18.44-fc-v5796
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+harness commit: 16043ed
+load average at start (1, 5, 15 min): 0.98, 0.59, 0.25
+
+== positive control
+build profile: release
+measurements kept per comparison: 100000 (warm-up discarded: 10000, batch: 10000, crops: 100)
+threshold: max |t| < 4.5 (dudect reading, needs at least 1000000 measurements)
+timing mode (DIT): not available on this machine, measured without it
+mode: positive control (early-exit byte compare, must be detected)
+control: fixed vs random, leaky compare: class0 50207 class1 49793 | raw t = 243.826 | max |t| = 2816.693 (crop 9) | AT OR ABOVE THRESHOLD
+elapsed: 0.4 s
+control verdict: leak seen, harness works
+control exit: 0
+
+== recorded run
+build profile: release
+measurements kept per comparison: 10000000 (warm-up discarded: 10000, batch: 10000, crops: 100)
+threshold: max |t| < 4.5 (dudect reading, needs at least 1000000 measurements)
+timing mode (DIT): not available on this machine, measured without it
+mode: ml-kem 0.3.8 ML-KEM-768 decapsulation
+(a) fixed valid vs random valid: class0 4998335 class1 5001665 | raw t = -0.462 | max |t| = 1.446 (crop 61) | below threshold
+(b) valid vs mutated (implicit rejection): class0 5000080 class1 4999920 | raw t = -0.098 | max |t| = 2.666 (crop 0) | below threshold
+elapsed: 311.8 s
+verdict: PASS
+exit: 0
+load average at end (1, 5, 15 min): 1.00, 0.87, 0.48
