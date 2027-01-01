@@ -1,4 +1,4 @@
-fastsecrets 1.1.0, released December 31, 2026
+fastsecrets 1.1.1, released January 1, 2027
 
 # Post-quantum encrypted secrets *for people and AI agents.*
 

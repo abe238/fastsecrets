@@ -6,7 +6,7 @@
 
 Page: https://fastsecrets.abediaz.ai/
 
-fastsecrets 1.1.0, released December 31, 2026
+fastsecrets 1.1.1, released January 1, 2027
 
 # Post-quantum encrypted secrets *for people and AI agents.*
 
@@ -454,7 +454,7 @@ On this page
 
 One store, many machines. Each secret lives in a file encrypted with [age](https://github.com/FiloSottile/age) (a small, widely used open-source file encryption tool) in a git repository you own. Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. Each machine holds its own key (inside the Secure Enclave on a Mac that can hold one) and decrypts only the scopes it was encrypted to. `get` and `run` are a single native call with no plaintext cache.
 
-This guide is for 1.1.0. **Coming from 0.x?** 1.x uses a new store: see Upgrading from 0.x.
+This guide is for 1.1.1. **Coming from 0.x?** 1.x uses a new store: see Upgrading from 0.x.
 
 ## Install
 
@@ -690,7 +690,7 @@ fastsecrets load             # pull and verify
 
 `sync install` runs `fastsecrets load` every hour: a LaunchAgent labeled `com.fastsecrets.sync` on macOS, a cron line tagged `# fastsecrets-sync` on Linux. With the opt-in `keychain` backend on a Mac, `load` also fills the login keychain as a cache for other programs, and prunes what the store no longer defines. `fastsecrets verify` reports a sync that stopped. `sync status` and `verify` name a 0.x hourly job until `fastsecrets sync install` replaces it.
 
-**The Mac keychain cache is off by default.** To opt in, set `FASTSECRETS_BACKEND=keychain` on your fastsecrets calls. To keep it on for the sync job, add the variable to the LaunchAgent's `EnvironmentVariables` yourself: `sync install` does not carry it into the job.
+**The Mac keychain cache is off by default.** To opt in, set `FASTSECRETS_BACKEND=keychain` on your fastsecrets calls. To keep it on for the sync job, add the variable to the LaunchAgent's `EnvironmentVariables` yourself and run `fastsecrets sync install`, which keeps it (since 1.1.1).
 
 ## Keychain
 
@@ -840,7 +840,7 @@ For AI agents and the people who run them
 
 An agent keeps everything it reads in a transcript, so the rule is that an agent never has a value printed at it. fastsecrets hands secrets to the program that needs them and prints nothing.
 
-For fastsecrets 1.1.0. A machine that still has a 0.x store needs the user to move it with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md): 1.x does not read it, and moving it is for the person (`edit` refuses in an agent's shell).
+For fastsecrets 1.1.1. A machine that still has a 0.x store needs the user to move it with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md): 1.x does not read it, and moving it is for the person (`edit` refuses in an agent's shell).
 
 ## The rules
 

@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>fastsecrets docs: install, store, read, sync</title>
-<meta name="description" content="The full fastsecrets 1.1.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
+<meta name="description" content="The full fastsecrets 1.1.1 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
 <link rel="canonical" href="https://fastsecrets.abediaz.ai/docs/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
@@ -24,7 +24,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fastsecrets">
 <meta property="og:title" content="fastsecrets docs: install, store, read, sync">
-<meta property="og:description" content="The full fastsecrets 1.1.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
+<meta property="og:description" content="The full fastsecrets 1.1.1 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
 <meta property="og:url" content="https://fastsecrets.abediaz.ai/docs/">
 <meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
 <meta property="og:image:width" content="1200">
@@ -32,7 +32,7 @@
 <meta property="og:image:alt" content="fastsecrets: Post-quantum secrets for AI agents, in 13 ms. One name read on an Apple M5 Pro, median: a chip key takes 13.30 ms on 1.1.0 and 9.46 ms on 0.6.0 (helper on, back to back); a key file takes 1.97 ms on 1.1.0.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="fastsecrets docs: install, store, read, sync">
-<meta name="twitter:description" content="The full fastsecrets 1.1.0 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
+<meta name="twitter:description" content="The full fastsecrets 1.1.1 guide: install with curl, Homebrew or Cargo, create a store, add and read secrets, run programs with them, scopes, more machines, Secure Enclave keys, fast chip reads, sync, verify, recovery, environment variables, upgrading from 0.x, troubleshooting and uninstall.">
 <meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
 <!-- /@head -->
 <!-- abe-net:css:start --><style id="abe-net-css">
@@ -126,7 +126,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 <header>
   <h1>The fastsecrets guide</h1>
   <p class="lede">One store, many machines. Each secret lives in a file encrypted with <a href="https://github.com/FiloSottile/age">age</a> (a small, widely used open-source file encryption tool) in a git repository you own. Every file uses one of age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. Each machine holds its own key (inside the Secure Enclave on a Mac that can hold one) and decrypts only the scopes it was encrypted to. <code>get</code> and <code>run</code> are a single native call with no plaintext cache.</p>
-  <p>This guide is for 1.1.0. <strong>Coming from 0.x?</strong> 1.x uses a new store: see <a href="#upgrade">Upgrading from 0.x</a>.</p>
+  <p>This guide is for 1.1.1. <strong>Coming from 0.x?</strong> 1.x uses a new store: see <a href="#upgrade">Upgrading from 0.x</a>.</p>
   <!-- @status -->
 
 <!-- /@status -->
@@ -295,7 +295,7 @@ fastsecrets sync remove
 fastsecrets load             <span class="c"># pull and verify</span></code></pre></div>
 <p><code>sync install</code> runs <code>fastsecrets load</code> every hour: a LaunchAgent labeled <code>com.fastsecrets.sync</code> on macOS, a cron line tagged <code># fastsecrets-sync</code> on Linux. With the opt-in <code>keychain</code> backend on a Mac, <code>load</code> also fills the login keychain as a cache for other programs, and prunes what the store no longer defines. <code>fastsecrets verify</code> reports a sync that stopped. <code>sync status</code> and <code>verify</code> name a 0.x hourly job until <code>fastsecrets sync install</code> replaces it.</p>
 <div class="callout">
-  <p><strong>The Mac keychain cache is off by default.</strong> To opt in, set <code>FASTSECRETS_BACKEND=keychain</code> on your fastsecrets calls. To keep it on for the sync job, add the variable to the LaunchAgent's <code>EnvironmentVariables</code> yourself: <code>sync install</code> does not carry it into the job.</p>
+  <p><strong>The Mac keychain cache is off by default.</strong> To opt in, set <code>FASTSECRETS_BACKEND=keychain</code> on your fastsecrets calls. To keep it on for the sync job, add the variable to the LaunchAgent's <code>EnvironmentVariables</code> yourself and run <code>fastsecrets sync install</code>, which keeps it (since 1.1.1).</p>
 </div>
 
 <h2 id="keychain">Keychain</h2>
