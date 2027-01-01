@@ -143,6 +143,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
   <li>The Homebrew formula is pushed to the tap by hand after each release, so <code>brew install</code> may lag the newest release for a while.</li>
   <li>Building from source needs Rust 1.89 or newer. After <code>cargo install</code>, <code>fastsecrets setup-libexec</code> writes the helper scripts (built into the binary) to <code>~/.cargo/libexec/fastsecrets/&lt;version&gt;/</code>. Run it again after every <code>cargo install</code> upgrade. A <code>cargo install</code> has no chip helper, so its key is a key file.</li>
   <li><strong>Upgrading:</strong> <code>fastsecrets update</code> moves to the latest release the same way you installed it: <code>brew upgrade</code> for Homebrew, <code>cargo install</code> plus <code>setup-libexec</code> for Cargo, and that release's <code>install.sh</code> (sha256-checked) for the prebuilt tarball. <code>fastsecrets update --check</code> only reports (exit 3 when a newer release exists). Your store and keys are not touched. On 0.6.0, <code>fastsecrets update</code> installs the latest 1.x release: read <a href="#upgrade">Upgrading from 0.x</a> first.</li>
+  <li><strong>After upgrading a Mac from 1.1.0 or earlier,</strong> run <code>fastsecrets sync install</code> once if it runs the hourly sync: macOS can stop the older job after an upgrade.</li>
 </ul>
 
 <h2 id="upgrade">Upgrading from 0.x</h2>

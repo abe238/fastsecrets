@@ -483,6 +483,7 @@ From source. Run setup-libexec again after every upgrade.
 - The Homebrew formula is pushed to the tap by hand after each release, so `brew install` may lag the newest release for a while.
 - Building from source needs Rust 1.89 or newer. After `cargo install`, `fastsecrets setup-libexec` writes the helper scripts (built into the binary) to `~/.cargo/libexec/fastsecrets/<version>/`. Run it again after every `cargo install` upgrade. A `cargo install` has no chip helper, so its key is a key file.
 - **Upgrading:** `fastsecrets update` moves to the latest release the same way you installed it: `brew upgrade` for Homebrew, `cargo install` plus `setup-libexec` for Cargo, and that release's `install.sh` (sha256-checked) for the prebuilt tarball. `fastsecrets update --check` only reports (exit 3 when a newer release exists). Your store and keys are not touched. On 0.6.0, `fastsecrets update` installs the latest 1.x release: read Upgrading from 0.x first.
+- **After upgrading a Mac from 1.1.0 or earlier,** run `fastsecrets sync install` once if it runs the hourly sync: macOS can stop the older job after an upgrade.
 
 ## Upgrading from 0.x
 
