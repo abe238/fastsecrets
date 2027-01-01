@@ -147,6 +147,36 @@ out="$(U "$K" 2>&1)"; r=$?
 eq "an upgrade that did not land: exit 1" "$r" "1"
 has "and says what the binary reports" "$out" "not 0.6.0"
 
+# A Mac's hourly job written by 1.1.0 or earlier: the updater gives it the form an upgrade
+# cannot stop and reloads it, before it upgrades. (A uname that says Darwin; the launchctl
+# only records.)
+FM="$T/fakemac"; mkdir -p "$FM"
+printf '#!/bin/sh\n[ "$*" = -s ] && { echo Darwin; exit 0; }\nexec /usr/bin/uname "$@"\n' >"$FM/uname"
+printf '#!/bin/sh\necho "launchctl $*" >>"$LOG"\n[ "$1" != print ] || printf "\\tprogram = %%s\\n" "${FAKE_PROGRAM:-}"\nexit 0\n' >"$FM/launchctl"
+chmod +x "$FM"/*
+JOB="$HOME/Library/LaunchAgents/com.fastsecrets.sync.plist"; mkdir -p "$(dirname "$JOB")"
+printf '<dict>\n  <array><string>/p/bin/fastsecrets</string><string>sync</string><string>run</string></array>\n</dict>\n' >"$JOB"
+J="$T/job-prefix"; mk_copy "$J"; : >"$LOG"
+rc "--check leaves the job alone" 3 env PATH="$FM:$PATH" "$J/libexec/fastsecrets/0.5.0/fastsecrets-update" --check
+has "its file is as it was" "$(cat "$JOB")" "<string>/p/bin/fastsecrets</string><string>sync</string>"
+rc "an upgrade with such a job: exit 0" 0 env FAKE_PROGRAM=/p/bin/fastsecrets PATH="$FM:$PATH" "$J/libexec/fastsecrets/0.5.0/fastsecrets-update"
+has "the job starts through /bin/sh" "$(cat "$JOB")" '<string>/bin/sh</string><string>-c</string><string>exec &quot;$0&quot; sync run</string><string>/p/bin/fastsecrets</string>'
+has "launchd read it again" "$(cat "$LOG")" "launchctl bootstrap gui/$(id -u) $JOB"
+eq "before the upgrade" "$(grep -nE 'bootstrap|install.sh --prefix' "$LOG" | cut -d: -f2 | cut -c1-9 | tr '\n' ' ')" "launchctl install.s "
+# Its file converted before, by the job's own run, and the old job still loaded: reloaded.
+up() { printf '0.5.0\n' >"$(V "$J")"; : >"$LOG"; env PATH="$FM:$PATH" "$J/libexec/fastsecrets/0.5.0/fastsecrets-update" >/dev/null 2>&1; }
+FAKE_PROGRAM=/p/bin/fastsecrets; export FAKE_PROGRAM; yes "an upgrade after that" up
+has "the loaded old job is reloaded" "$(cat "$LOG")" "launchctl bootstrap"
+# The new job loaded, or none: nothing is reloaded, nor started.
+for FAKE_PROGRAM in /bin/sh ""; do
+  yes "an upgrade with '$FAKE_PROGRAM' loaded" up
+  hasnt "no reload" "$(cat "$LOG")" "launchctl boot"
+done
+FAKE_PROGRAM=/p/bin/fastsecrets; rm -f "$JOB"
+yes "an upgrade with the old job loaded and no file" up
+hasnt "it is not unloaded" "$(cat "$LOG")" "launchctl boot"
+unset FAKE_PROGRAM
+
 # No binary three levels up (a source checkout: there the "prefix" is the checkout's
 # parent): refused before any network call, so nothing can be installed next to it.
 X="$T/nobin/a/b/c"; mkdir -p "$X"; cp "$SRC"/* "$X/"
