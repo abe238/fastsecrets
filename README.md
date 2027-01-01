@@ -518,8 +518,9 @@ read is finished from a machine that can, with `fastsecrets edit --reencrypt <sc
 LaunchAgent labeled `com.fastsecrets.sync` on macOS, a cron line tagged `# fastsecrets-sync`
 on Linux). With the opt-in `keychain` backend on a Mac, `load` also fills the login keychain
 as a cache for other programs and prunes what the store no longer defines. `fastsecrets verify` reports a sync that stopped.
-After upgrading a Mac from 1.1.0 or earlier, run `fastsecrets sync install` once: macOS could
-stop the older job after an upgrade, and from 1.1.1 on it cannot.
+After upgrading a Mac from 1.1.0 or earlier, run `fastsecrets sync install` once: macOS can
+stop the older job after an upgrade. The job of 1.1.1 starts through `/bin/sh`, so that an
+upgrade does not change what macOS checks.
 
 **The recovery key:** `fastsecrets recovery init`, in your own terminal (an agent's shell
 refuses it), makes one extra post-quantum key and locks it with a passphrase that it makes
@@ -590,8 +591,8 @@ Does NOT protect against:
   the scopes this Mac reads into the login keychain (items readable by any app, `-A`), for
   programs that read secrets from the keychain. Those copies are protected by the keychain,
   not by the Secure Enclave key. The native `get` and `run` never read it. To keep it on for
-  the sync job, add the variable to the LaunchAgent's `EnvironmentVariables` yourself:
-  `sync install` does not carry it into the job. By default nothing is copied anywhere.
+  the sync job, add the variable to the LaunchAgent's `EnvironmentVariables` yourself and run
+  `fastsecrets sync install`, which keeps it (since 1.1.1). By default nothing is copied anywhere.
 - **Anything running as you.** A process in your account can run `fastsecrets`, use this
   machine's key, read the keychain cache, or edit the access log. The Secure Enclave stops the
   key being copied, not being used.

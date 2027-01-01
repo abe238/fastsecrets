@@ -286,7 +286,9 @@ direct_plist() {
 shell_line='<array><string>/bin/sh</string><string>-c</string><string>exec &quot;$0&quot; sync run</string><string>/opt/a &amp; b/bin/fastsecrets</string></array>'
 risk="the next upgrade can stop the hourly sync; run: fastsecrets sync install"
 stopped="macOS stopped the hourly sync after an upgrade; run: fastsecrets sync install"
-direct_plist; printf '  state = not running\n  last exit code = 0\n' >"$T/lprint"
+direct_plist; LD='\tprogram = /opt/a & b/bin/fastsecrets\n\tlast exit code = 0\n'
+LS='\tprogram = /bin/sh\n\targuments = {\n\t\t/opt/a & b/bin/fastsecrets\n\t}\n\tlast exit code = 0\n'
+printf "$LD" >"$T/lprint"
 has "status: the 1.1.0 job is at risk" "$(mac sync status 2>&1)" "fastsecrets sync: $risk"
 printf '  state = not running\n  last exit reason = OS_REASON_CODESIGNING\n' >"$T/lprint"
 has "status: a job macOS stopped" "$(mac sync status 2>&1)" "fastsecrets sync: $stopped"
@@ -294,7 +296,7 @@ rm "$T/lprint"
 has "status: a job that is not loaded" "$(mac sync status 2>&1)" "installed but not loaded; run: fastsecrets sync install"
 : >"$T/nodomain"
 hasnt "no login session: not called unloaded" "$(mac sync status 2>&1)" "not loaded"
-rm "$T/nodomain"; printf '  last exit code = 0\n' >"$T/lprint"
+rm "$T/nodomain"; printf "$LD" >"$T/lprint"
 if is_mac; then
   # verify, on a sound store: a stopped or unloaded job is a problem, one at risk a warning.
   vm() { env PATH="$FM:$PATH" FASTSECRETS_DIR="$FASTSECRETS_DIR" "$FS" verify --offline 2>&1; }
@@ -303,7 +305,7 @@ if is_mac; then
   out="$(vm)"; r=$?
   has "verify: a stopped job is a problem" "$out" "problem: $stopped"
   eq "and fails" "$r" "1"
-  printf '  last exit code = 0\n' >"$T/lprint"
+  printf "$LD" >"$T/lprint"
 fi
 # The hourly run gives its own job the new form, and reloads nothing (that would end it).
 : >"$T/fm.log"
@@ -312,8 +314,11 @@ has "its file has the new form" "$(cat "$PLIST")" "$shell_line"
 has "an edit by hand is kept" "$(cat "$PLIST")" "<key>FASTSECRETS_BACKEND</key><string>keychain</string>"
 has "the log says so" "$(cat "$MS/sync.log")" "the job now starts through /bin/sh"
 hasnt "nothing was reloaded" "$(cat "$T/fm.log")" "bootstrap"
-no "no half-written file is left" test -e "$PLIST.new"
-hasnt "status: no longer at risk" "$(mac sync status 2>&1)" "sync install"
+no "no half-written file is left" ls "$(dirname "$PLIST")"/.fastsecrets-sync.*
+# launchd still holds the old job until the next login or reload, whatever the file says.
+has "status: still at risk while the old job is loaded" "$(mac sync status 2>&1)" "fastsecrets sync: $risk"
+printf "$LS" >"$T/lprint"
+hasnt "status: no longer at risk once the new one is" "$(mac sync status 2>&1)" "sync install"
 before="$(cat "$PLIST")"; mac sync run >/dev/null 2>&1
 eq "the next run leaves the file as it is" "$(cat "$PLIST")" "$before"
 eq "and does not say it again" "$(grep -c 'now starts through' "$MS/sync.log")" "1"
@@ -327,5 +332,33 @@ eq "three tries" "$(grep -c bootstrap "$T/fm.log")" "3"
 has "the new form" "$(cat "$PLIST")" '<string>exec &quot;$0&quot; sync run</string><string>'"$IP/bin/fastsecrets</string></array>"
 echo 9 >"$T/bootfail"
 rc "install: launchd refuses for good: exit 1" 1 env PATH="$FM:$PATH" FASTSECRETS_STATE_DIR="$MS" "$H/fastsecrets-sync" install
-rm -f "$PLIST" "$T/lprint" "$T/bootfail"
+rm -f "$T/bootfail"
+# sync install over this install's own job keeps an edit by hand, in the old form and the new.
+inst() { env PATH="$FM:$PATH" FASTSECRETS_STATE_DIR="$1" "$H/fastsecrets-sync" install; }
+printf '#!/bin/sh\nexit 0\n' >"$FM/plutil"; chmod +x "$FM/plutil"
+new_line='<string>exec &quot;$0&quot; sync run</string><string>'"$IP/bin/fastsecrets</string></array>"
+perl -0777 -pi -e 's{<string>/bin/sh</string><string>-c</string><string>[^<]*</string>(<string>[^<]*</string>)}{$1<string>sync</string><string>run</string>}; s{<integer>3600}{<integer>900}' "$PLIST"
+has "setup: a 1.1.0 job with an edit" "$(cat "$PLIST")" "<array><string>$IP/bin/fastsecrets</string><string>sync</string><string>run</string></array>"
+chmod 600 "$PLIST"
+rc "install over it: exit 0" 0 inst "$MS"
+has "converted" "$(cat "$PLIST")" "$new_line"
+has "the edit is kept" "$(cat "$PLIST")" "<integer>900</integer>"
+eq "and the file's mode" "$(ls -l "$PLIST" | cut -c1-10)" "-rw-------"
+rc "install again: exit 0" 0 inst "$MS"
+has "the edit is still there" "$(cat "$PLIST")" "<integer>900</integer>"
+# Another state folder, a file plutil refuses or another program's job: written anew.
+rc "install with another state folder: exit 0" 0 inst "$T/mac-state2"
+has "its log is there" "$(cat "$PLIST")" "<string>$T/mac-state2/sync.launchd.log</string>"
+has "and the file is new" "$(cat "$PLIST")" "<integer>3600</integer>"
+printf '#!/bin/sh\nexit 1\n' >"$FM/plutil"; perl -pi -e 's{<integer>3600}{<integer>900}' "$PLIST"
+rc "install over a damaged file: exit 0" 0 inst "$T/mac-state2"
+has "a new file" "$(cat "$PLIST")" "<integer>3600</integer>"
+direct_plist; rc "install over another program's job: exit 0" 0 inst "$MS"
+hasnt "a new file" "$(cat "$PLIST")" "/opt/a"
+# A plist that is a link to a file elsewhere stays one.
+direct_plist; mv "$PLIST" "$T/linked.plist"; ln -s "$T/linked.plist" "$PLIST"
+mac sync run >/dev/null 2>&1
+yes "a linked file stays a link" test -L "$PLIST"
+has "and is converted" "$(cat "$T/linked.plist")" "$shell_line"
+rm -f "$PLIST" "$T/lprint"
 finish
