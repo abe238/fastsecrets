@@ -335,7 +335,10 @@ rc "install: launchd refuses for good: exit 1" 1 env PATH="$FM:$PATH" FASTSECRET
 rm -f "$T/bootfail"
 # sync install over this install's own job keeps an edit by hand, in the old form and the new.
 inst() { env PATH="$FM:$PATH" FASTSECRETS_STATE_DIR="$1" "$H/fastsecrets-sync" install; }
-printf '#!/bin/sh\nexit 0\n' >"$FM/plutil"; chmod +x "$FM/plutil"
+# Off a Mac a stand-in for plutil: it prints the file. On a Mac the real one is used.
+if [ "$(/usr/bin/uname -s 2>/dev/null || uname -s)" != Darwin ]; then
+  printf '#!/bin/sh\nfor f; do :; done; cat "$f"\n' >"$FM/plutil"; chmod +x "$FM/plutil"
+fi
 new_line='<string>exec &quot;$0&quot; sync run</string><string>'"$IP/bin/fastsecrets</string></array>"
 perl -0777 -pi -e 's{<string>/bin/sh</string><string>-c</string><string>[^<]*</string>(<string>[^<]*</string>)}{$1<string>sync</string><string>run</string>}; s{<integer>3600}{<integer>900}' "$PLIST"
 has "setup: a 1.1.0 job with an edit" "$(cat "$PLIST")" "<array><string>$IP/bin/fastsecrets</string><string>sync</string><string>run</string></array>"
@@ -346,11 +349,15 @@ has "the edit is kept" "$(cat "$PLIST")" "<integer>900</integer>"
 eq "and the file's mode" "$(ls -l "$PLIST" | cut -c1-10)" "-rw-------"
 rc "install again: exit 0" 0 inst "$MS"
 has "the edit is still there" "$(cat "$PLIST")" "<integer>900</integer>"
+# The same job as plutil and PlistBuddy write it: a tag a line, and plain quotes.
+perl -0777 -pi -e 's/></>\n\t</g; s/&quot;/"/g' "$PLIST"
+rc "install over a file plutil wrote: exit 0" 0 inst "$MS"
+has "the edit is still there" "$(cat "$PLIST")" "<integer>900</integer>"
 # Another state folder, a file plutil refuses or another program's job: written anew.
 rc "install with another state folder: exit 0" 0 inst "$T/mac-state2"
 has "its log is there" "$(cat "$PLIST")" "<string>$T/mac-state2/sync.launchd.log</string>"
 has "and the file is new" "$(cat "$PLIST")" "<integer>3600</integer>"
-printf '#!/bin/sh\nexit 1\n' >"$FM/plutil"; perl -pi -e 's{<integer>3600}{<integer>900}' "$PLIST"
+printf '#!/bin/sh\nexit 1\n' >"$FM/plutil"; chmod +x "$FM/plutil"; perl -pi -e 's{<integer>3600}{<integer>900}' "$PLIST"
 rc "install over a damaged file: exit 0" 0 inst "$T/mac-state2"
 has "a new file" "$(cat "$PLIST")" "<integer>3600</integer>"
 direct_plist; rc "install over another program's job: exit 0" 0 inst "$MS"
