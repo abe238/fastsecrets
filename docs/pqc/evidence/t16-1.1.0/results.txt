@@ -1,0 +1,99 @@
+fastsecrets chip-read timing, plan T16 (tests/chip_speed.rs)
+
+mode: real chip
+run: valid
+machine: Mac17,9, Apple M5 Pro
+macOS: ProductName: macOS ProductVersion: 27.3 BuildVersion: 26C62
+__CF_USER_TEXT_ENCODING: present in the harness's environment; given to rows 1 3 4 7 8 11 12 13 (set), left out of rows 2 5 6 9 10 (missing); its value is never written
+keys: 1 key request: 2 Secure Enclave keys
+store: one secret in one scope file per row (<run>/rN/dir/store/t16.env.age), two entries each:
+  rows 3 to 10: the post-quantum chip key, then an age1pq1 recovery recipient (the age crate)
+  rows 11 to 13: the post-quantum file key, then the same age1pq1 recovery recipient; the same file bytes in each
+  rows 1 and 2: two p256tag entries (0.6.0's tag rule, written by the harness): the classic chip key (the P-256 half of the key above), then a throwaway software P-256 key made in memory, which stands in for the classic recovery key
+option: on is no off marker in the row's state folder (fast chip reads on, the default); off is the off marker chip-helper.off, written at setup; the off rows had no run folder and no helper after their checked reads
+reads: a fresh process per read, the key file over a pipe on standard input; back to back 306 per row in six rounds, the row order shuffled each round (seed 20261208); after rest 156 rounds of one read per row, 2000 ms of rest before each, the row order shuffled each round (seed 20261207), six blocks
+a row gives no verdict when fewer of its reads succeeded than the plan's minimum (300 back to back, 150 after rest; the defaults take 306 and 156), when more than 1% of its reads failed (up to 1% are left out of the numbers and named), when its phase is busy, when it was not served, or when the run is not valid
+
+load average, 1 minute (a phase whose start or end is above 9 is busy: does not count):
+  run: start 4.79, end 6.66
+  back to back: start 4.79, end 5.04
+  after rest: start 5.04, end 6.66
+
+back to back (ms)
+row  binary           key                    option variable    n fail     p50      p5     p95     p99    mean  labels
+  1  0.6.0 baseline   classic chip key       n/a    set       306    0    9.46    9.08   10.26   11.30    9.55  
+  2  0.6.0 baseline   classic chip key       n/a    missing   306    0   10.48   10.00   11.83   13.18   10.64  
+  3  default build    post-quantum chip key  off    set       306    0   17.41   16.83   18.67   20.97   17.58  
+  4  default build    post-quantum chip key  on     set       306    0   13.40   12.85   14.25   16.12   13.59  served
+  5  default build    post-quantum chip key  off    missing   306    0   17.39   16.84   18.70   21.29   17.51  
+  6  default build    post-quantum chip key  on     missing   306    0   13.28   12.79   14.49   16.35   13.43  served
+  7  on-demand build  post-quantum chip key  off    set       306    0   17.54   16.78   19.36   20.78   17.75  
+  8  on-demand build  post-quantum chip key  on     set       306    0   13.30   12.86   14.75   15.53   13.46  served
+  9  on-demand build  post-quantum chip key  off    missing   306    0   17.61   16.77   19.13   20.24   17.75  
+ 10  on-demand build  post-quantum chip key  on     missing   306    0   13.28   12.69   14.89   16.59   13.47  served
+ 11  0.6.0 baseline   post-quantum file key  n/a    set       306    0    3.04    2.70    3.66    3.86    3.09  
+ 12  default build    post-quantum file key  n/a    set       306    0    1.91    1.71    2.35    2.55    1.94  
+ 13  on-demand build  post-quantum file key  n/a    set       306    0    1.97    1.72    2.52    2.91    2.03  
+
+after rest (ms)
+row  binary           key                    option variable    n fail     p50      p5     p95     p99    mean  labels
+  1  0.6.0 baseline   classic chip key       n/a    set       156    0   15.30   13.44   19.00   24.20   15.98  
+  3  default build    post-quantum chip key  off    set       156    0   22.57   20.59   26.18   29.02   22.85  
+  4  default build    post-quantum chip key  on     set       156    0   18.33   16.98   21.43   23.24   18.62  served
+  7  on-demand build  post-quantum chip key  off    set       156    0   22.42   21.01   25.53   66.21   23.60  
+  8  on-demand build  post-quantum chip key  on     set       156    0   18.23   16.81   20.63   25.24   18.55  served
+ 11  0.6.0 baseline   post-quantum file key  n/a    set       156    0    7.69    6.02   11.00   12.35    7.98  
+ 12  default build    post-quantum file key  n/a    set       156    0    5.42    3.78   10.12   13.45    5.82  
+ 13  on-demand build  post-quantum file key  n/a    set       156    0    5.26    3.08    9.06   12.62    5.54  
+
+gate lines (printed and written, never asserted):
+  gate, chip, back to back, default build: row 4 p50 minus row 1 p50 = 3.93 ms (limit 4.0 ms): meets
+  gate, chip, back to back, on-demand build: row 8 p50 minus row 1 p50 = 3.84 ms (limit 4.0 ms): meets
+  after rest, chip, default build (recorded): row 4 p50 minus row 1 p50 = 3.03 ms (limit 4.0 ms): within 4.0 ms
+  after rest, chip, on-demand build (recorded): row 8 p50 minus row 1 p50 = 2.94 ms (limit 4.0 ms): within 4.0 ms
+  back to back, chip, per-read, default build (recorded only): row 3 p50 minus row 1 p50 = 7.94 ms (limit 4.0 ms): above 4.0 ms
+  back to back, chip, per-read, on-demand build (recorded only): row 7 p50 minus row 1 p50 = 8.08 ms (limit 4.0 ms): above 4.0 ms
+  after rest, chip, per-read, default build (recorded only): row 3 p50 minus row 1 p50 = 7.27 ms (limit 4.0 ms): above 4.0 ms
+  after rest, chip, per-read, on-demand build (recorded only): row 7 p50 minus row 1 p50 = 7.12 ms (limit 4.0 ms): above 4.0 ms
+  gate, file key, back to back: row 12 p50 minus row 11 p50 = -1.12 ms (limit 1.0 ms): meets
+  gate, file key, back to back: row 12 p50 = 1.91 ms (under 10 ms): meets
+
+the helper that stays running (rows 4, 6, 8, 10; rows 4 and 8 back to back gate): "served" when at every block boundary the row's helper is the same single process (found by its run folder) and no last-fallback appeared, and every positive proof (a traced read before and after each phase: served: read, no helper start) passed
+  row 4: served; back to back: 0 blocks with a fallback, 0 helper changes; after rest: 0 blocks with a fallback, 0 helper changes
+    row 4, before the phase back to back: served: read, no helper start
+    row 4, after the phase back to back: served: read, no helper start
+    row 4, before the phase after rest: served: read, no helper start
+    row 4, after the phase after rest: served: read, no helper start
+  row 6: served; back to back: 0 blocks with a fallback, 0 helper changes
+    row 6, before the phase back to back: served: read, no helper start
+    row 6, after the phase back to back: served: read, no helper start
+  row 8: served; back to back: 0 blocks with a fallback, 0 helper changes; after rest: 0 blocks with a fallback, 0 helper changes
+    row 8, before the phase back to back: served: read, no helper start
+    row 8, after the phase back to back: served: read, no helper start
+    row 8, before the phase after rest: served: read, no helper start
+    row 8, after the phase after rest: served: read, no helper start
+  row 10: served; back to back: 0 blocks with a fallback, 0 helper changes
+    row 10, before the phase back to back: served: read, no helper start
+    row 10, after the phase back to back: served: read, no helper start
+
+the 0.6.0 chip path, proved without timing:
+  the tag of tests/fixtures/p256tag-go-age-1.3.2.age, recomputed from its share and its .recipient with the harness's tag rule: equal
+  a 0.6.0 chip store written as rows 1 and 2's, to two software keys: its second entry opens with p256tag::unwrap_body and that key's scalar, and the age crate reads the file with that file key: ok
+
+builds (labeled by their build-info.txt, never by version):
+  default build, build-info.txt:
+    build: a second copy of the released 1.1.0 program and chip helper, as Homebrew installed them from the v1.1.0 GitHub release
+    sha256:
+    4f1d1a302553988b7fa1965c770115f88ffdfacd6ab15bc123aef785331918ea  bin/fastsecrets
+    d138e0e465b5f31c8dcdacf58dc7759d1547ee1372360b56618466698fa2a276  libexec/fastsecrets/1.1.0/_fastsecrets-chip
+  on-demand build, build-info.txt:
+    build: the released 1.1.0 program and chip helper, as Homebrew installed them from the v1.1.0 GitHub release
+    sha256:
+    4f1d1a302553988b7fa1965c770115f88ffdfacd6ab15bc123aef785331918ea  bin/fastsecrets
+    d138e0e465b5f31c8dcdacf58dc7759d1547ee1372360b56618466698fa2a276  libexec/fastsecrets/1.1.0/_fastsecrets-chip
+  0.6.0 baseline: sha256 5cdd4b3b5db9e093ce54c758c1ac259a40b8b6488fe2f67cc242a36f989e5dc7 at the start, 5cdd4b3b5db9e093ce54c758c1ac259a40b8b6488fe2f67cc242a36f989e5dc7 at the end
+
+not measured here:
+  T16's cold reads, reads near the size limit and the Linux gates: tests/harness/bench.sh and W8's measured numbers
+  a like-for-like on-demand 0.6.0 baseline: T16 compares against the released 0.6.0 binary, which is the default build
+  retries inside a read (0.6.0 and the new reader retry a failed key exchange once after 30 ms and still exit 0) are not visible to timed reads; they can only make a read slower

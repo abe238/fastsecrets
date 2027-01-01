@@ -1,7 +1,7 @@
 <h1 align="center">fastsecrets</h1>
 
 <p align="center">
-  <strong>Post-quantum secrets for AI agents, in 12 ms.</strong>
+  <strong>Post-quantum secrets for AI agents, in 13 ms.</strong>
 </p>
 
 <p align="center">
@@ -28,11 +28,11 @@
 One store, many machines. Each secret lives in a file encrypted with
 [age](https://github.com/FiloSottile/age) in a git repository you own. Every file uses one of
 age's post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for
-Mac chip keys. 1.0.0 reads and writes nothing else.
+Mac chip keys. fastsecrets reads and writes nothing else.
 
-A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back
-to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. Details in
-[Speed](#speed).
+On 1.1.0 a chip-key read takes 13.30 ms, 3.84 ms more than 0.6.0's classic chip key (helper
+on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.97 ms, against
+3.04 ms on 0.6.0. Details in [Speed](#speed).
 
 Each machine holds its own key and decrypts only the scopes it was encrypted to. On a Mac
 that can hold one, the default key lives in the Secure Enclave and cannot be copied. Macs
@@ -64,9 +64,9 @@ cargo install fastsecrets && fastsecrets setup-libexec
 ```
 
 `install.sh` installs into `~/.local` (`--prefix DIR` to change it, `--version vX.Y.Z` to pin
-one). macOS 15 is the oldest system 1.0.0 was tested on. fastsecrets needs git. On Linux it
-needs `bash`, `git`, `perl` and `cmp` (the diffutils package), which most systems have. It
-runs no `age` program: the binary reads and writes the store itself, so neither `age` nor
+one). macOS 15 is the oldest system 1.0.0 was tested on; 1.1.0 was tested on macOS 27.3.
+fastsecrets needs git. On Linux it needs `bash`, `git`, `perl` and `cmp` (the diffutils
+package), which most systems have. It runs no `age` program: the binary reads and writes the store itself, so neither `age` nor
 `age-plugin-se` has to be installed.
 
 The Homebrew formula is pushed to the tap by hand after each release, so `brew install` may
@@ -75,13 +75,14 @@ lag the newest release for a while.
 After `cargo install`, `fastsecrets setup-libexec` writes the helper scripts (built into the
 binary) to `~/.cargo/libexec/fastsecrets/<version>/`. Run it again after every
 `cargo install` upgrade. A `cargo install` has no chip helper, so its key is a key file.
+Building 1.1.0 from source needs Rust 1.89 or newer.
 
 **Upgrading:** `fastsecrets update` moves to the latest release the same way you installed
 it: `brew upgrade` for Homebrew, `cargo install` plus `setup-libexec` for Cargo, and that
 release's `install.sh` (sha256-checked) for the prebuilt tarball. `fastsecrets update --check`
 only reports (exit 3 when a newer release exists). Your store and keys are not touched.
-On 0.6.0, `fastsecrets update` installs 1.0.0 once it is the latest release, and 1.0.0 does
-not read the 0.x store: follow the
+On 0.6.0, `fastsecrets update` installs the latest 1.x release, and 1.x does not read the 0.x
+store: follow the
 [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
 The crates.io package is published by this repository's release workflow through crates.io
 trusted publishing, from the same tag as the prebuilt binaries (0.6.0 was the first, on
@@ -146,29 +147,40 @@ and enroll each machine (below).
 
 ## Speed
 
-Every number in this table comes from one run on the build that ships. The 0.6.0 column
-reads 0.6.0's classic chip key, which had no helper, and the same post-quantum key file as
-1.0.0. The chip-key difference covers everything that changed between the two: the key type,
-the helper and the build.
+Every number in this table comes from one run of the released 1.1.0 and the released 0.6.0.
+The 0.6.0 column reads 0.6.0's classic chip key, which had no helper, and the same post-quantum
+key file as 1.1.0. The chip-key difference covers everything that changed between the two: the
+key type, the helper and the build.
 
-| Read, one name, p50 | 0.6.0 | 1.0.0 | 1.0.0 minus 0.6.0 |
+| Read, one name, p50 | 0.6.0 | 1.1.0 | 1.1.0 minus 0.6.0 |
 |---|---|---|---|
-| Chip key, helper running (the default), back to back | 8.36 ms | 11.92 ms | +3.56 ms |
-| Chip key, helper running, after 2 s of rest | 16.17 ms | 19.80 ms | +3.63 ms |
-| Chip key, `chip-helper off`, back to back | 8.36 ms | 16.45 ms | +8.09 ms |
-| Key file, back to back | 2.68 ms | 1.84 ms | -0.84 ms |
+| Chip key, helper running (the default), back to back | 9.46 ms | 13.30 ms | +3.84 ms |
+| Chip key, helper running, after 2 s of rest | 15.30 ms | 18.23 ms | +2.93 ms |
+| Chip key, `chip-helper off`, back to back | 9.46 ms | 17.54 ms | +8.08 ms |
+| Key file, back to back | 3.04 ms | 1.97 ms | -1.07 ms |
 
-Measured on an Apple M5 Pro with macOS 27.2.1 on 2026-12-09: 1.0.0 is the on-demand build of
-commit `08e1fdd`, built as the release workflow builds it (rustc 1.100.1); 0.6.0 is its
-released Apple silicon binary. Each number is the median of 306 reads back to back, or of 156
-reads each after 2 s of rest, a new process per read. Method and raw numbers:
-[docs/pqc/evidence/t16-rc/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/).
+Measured on an Apple M5 Pro with macOS 27.3 on 2026-12-31. Each number is the median of 306
+reads back to back, or of 156 reads each after 2 s of rest, a new process per read. Method and
+raw numbers:
+[docs/pqc/evidence/t16-1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-1.1.0/).
 The table is for a Mac. A read after a long idle is not in it.
 
-1.1.0 makes reads with a key file faster still. Against 1.0.1, back to back: on Linux (an
-x86-64 cloud machine) one scope went from 0.98 to 0.72 ms and five scopes from 2.34 to
-1.25 ms; on the M5 Pro one scope went from 3.04 to 2.96 ms and five names from five scopes
-from 3.35 to 3.04 ms. Method and all cases:
+The same test on 2026-12-09 gave 11.92 ms for a chip key on 1.0.0 and 8.36 ms on 0.6.0
+([that run](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/)). Both
+versions were slower on December 31, on a newer macOS and a busier Mac. The cause was not
+measured, so compare numbers only within one run.
+
+1.1.0 is faster than 1.0.1 with a key file. Back to back, median of one `get`:
+
+| Read with a key file | 1.0.1 | 1.1.0 |
+|---|---|---|
+| Linux cloud machine (x86-64), one scope | 0.98 ms | 0.72 ms |
+| Linux cloud machine (x86-64), five scopes | 2.34 ms | 1.25 ms |
+| M5 Pro, one scope | 3.04 ms | 2.96 ms |
+| M5 Pro, five names from five scopes | 3.35 ms | 3.04 ms |
+
+These numbers time the program another way, so they do not compare with the first table.
+A Mac chip-key read does not use the faster code. Method and all cases:
 [docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
 
 ## Why not the macOS Keychain?
@@ -296,9 +308,9 @@ cannot start, `key new` stops with exit 1 and makes no key; the hidden check `fa
 _chip`, which the packaging scripts use, answers `no: no helper installed at ...` in that one
 case.
 
-Tested so far: an Apple M5 Pro makes and reads chip keys, and CI makes them on GitHub's Apple
-silicon macOS 26 machine. GitHub's Intel macOS 26 machine, which has no Secure Enclave, makes
-a key file. An Intel Mac with a T2 chip was not tested. Reads with the screen locked were
+Tested so far: an Apple M5 Pro makes and reads chip keys, and the release workflow checks that
+GitHub's Apple silicon macOS 26 machine can make them. GitHub's Intel macOS 26 machine, which
+has no Secure Enclave, makes a key file. An Intel Mac with a T2 chip was not tested. Reads with the screen locked were
 tested on the M5 (build 0a451df) through a two-minute lock, from a shell, a launchd job and
 SSH, all served by the helper that stays running. Sleep and wake were tested on the same
 build: every read was right before sleep, during dark wakes, after the wake with the screen
