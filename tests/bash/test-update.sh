@@ -172,7 +172,10 @@ for FAKE_PROGRAM in /bin/sh ""; do
   yes "an upgrade with '$FAKE_PROGRAM' loaded" up
   hasnt "no reload" "$(cat "$LOG")" "launchctl boot"
 done
-unset FAKE_PROGRAM; rm -f "$JOB"
+FAKE_PROGRAM=/p/bin/fastsecrets; rm -f "$JOB"
+yes "an upgrade with the old job loaded and no file" up
+hasnt "it is not unloaded" "$(cat "$LOG")" "launchctl boot"
+unset FAKE_PROGRAM
 
 # No binary three levels up (a source checkout: there the "prefix" is the checkout's
 # parent): refused before any network call, so nothing can be installed next to it.
