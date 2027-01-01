@@ -18,7 +18,7 @@ Coming from 0.x: 1.x does not read a 0.x store; move your secrets with the [upgr
 - [Home](https://fastsecrets.abediaz.ai/): what it is, what a read costs, quickstart, limits ([Markdown](https://fastsecrets.abediaz.ai/index.md))
 - [Docs](https://fastsecrets.abediaz.ai/docs/): install, init, set, get, run, scopes, machines, keys, fast chip reads, sync, verify, recovery, environment variables, troubleshooting, uninstall
 - [For agents](https://fastsecrets.abediaz.ai/agents/): rules, a copy-paste SKILL.md, an AGENTS.md snippet, the voice-agent pattern
-- [Benchmark](https://fastsecrets.abediaz.ai/benchmark/): 1.1.0 key-file read times beside 1.0.1, 1.0.0 beside 0.6.0, and the secrets-index per-operation results for 0.x, with every non-win and the macOS Keychain as a reference
+- [Benchmark](https://fastsecrets.abediaz.ai/benchmark/): 1.1.0 read times beside 0.6.0 and 1.0.1, and the secrets-index per-operation results for 0.x, with every non-win and the macOS Keychain as a reference
 - [Story](https://fastsecrets.abediaz.ai/story/): from a bash tool to a Rust reader to post-quantum 1.0.0 and a faster 1.1.0, built with AI agents
 
 ## Docs

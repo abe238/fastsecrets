@@ -6,9 +6,9 @@ Your AI agent can use your passwords without ever seeing them. The key never sho
 
 One store, many machines, in a git repository you own. Each secret is a file encrypted with [age](https://github.com/FiloSottile/age)'s post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. It reads and writes nothing else.
 
-A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. 1.1.0 makes key-file reads faster still: on a Linux server, five scopes went from 2.34 to 1.25 ms. Details.
+On 1.1.0 a chip-key read takes 13.30 ms, 3.84 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.97 ms, against 3.04 ms on 0.6.0. On a Linux server, 1.1.0 cut a read across five scopes from 2.34 to 1.25 ms. Details.
 
-**Coming from 0.x?** 1.0.0 starts a new store. Move your secrets with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
+**Coming from 0.x?** 1.x uses a new store. Move your secrets with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md).
 
 ```
 curl -fsSL https://raw.githubusercontent.com/abe238/fastsecrets/main/install.sh | sh
@@ -30,16 +30,16 @@ From source. Run setup-libexec again after every upgrade.
 
    Install See the numbers [Read the story](https://fastsecrets.abediaz.ai/story/)        
 
-**Read one name**, 1.0.0 beside 0.6.0. Apple M5 Pro, back to back, median; 1.0.0's chip helper on (0.6.0 had none). A shorter bar is faster.
+**Read one name**, 1.1.0 beside 0.6.0. Apple M5 Pro, back to back, median; 1.1.0's chip helper on (0.6.0 had none). A shorter bar is faster.
 
-- chip key, 1.0.0: 11.92 ms
-- chip key, 0.6.0: 8.36 ms
-- key file, 1.0.0: 1.84 ms
-- key file, 0.6.0: 2.68 ms
+- chip key, 1.1.0: 13.30 ms
+- chip key, 0.6.0: 9.46 ms
+- key file, 1.1.0: 1.97 ms
+- key file, 0.6.0: 3.04 ms
 
-Medians of 306 reads, a new process per read, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Mac only. The method is in "What a read costs."
+Medians of 306 reads, a new process per read, on one Apple M5 Pro with macOS 27.3, December 31, 2026. Mac only. The method is in "What a read costs."
 
-0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)).
+0.6.0 and earlier: classic encryption by default, not post-quantum. 1.x cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)).
 
 **Read one secret** with a key file. Apple M5 Pro, 0.x. A shorter bar is faster.
 
@@ -78,22 +78,22 @@ Tens of milliseconds per read, on every step, adds up. So a read has to cost a f
 
 ## What a read costs.
 
-1.0.0 costs more time on the chip and less with a key file. Here is every number from the 1.0.0 release run, next to 0.6.0 on the same Mac.
+1.1.0 costs more time on the chip than 0.6.0 and less with a key file. Here is every number, from one run on one Mac.
 
-### A chip-key read costs 3.56 ms more. A key-file read got faster.
+### A chip-key read costs 3.84 ms more than on 0.6.0. A key-file read is faster.
 
 **Read, one name, median (p50), Apple M5 Pro**
 
-| read | 0.6.0 | 1.0.0 | 1.0.0 minus 0.6.0 |
+| read | 0.6.0 | 1.1.0 | 1.1.0 minus 0.6.0 |
 | --- | --- | --- | --- |
-| Chip key, helper running (the default), back to back | 8.36 ms | 11.92 ms | +3.56 ms |
-| Chip key, helper running, after 2 s of rest | 16.17 ms | 19.80 ms | +3.63 ms |
-| Chip key, `chip-helper off`, back to back | 8.36 ms | 16.45 ms | +8.09 ms |
-| Key file, back to back | 2.68 ms | 1.84 ms | -0.84 ms |
+| Chip key, helper running (the default), back to back | 9.46 ms | 13.30 ms | +3.84 ms |
+| Chip key, helper running, after 2 s of rest | 15.30 ms | 18.23 ms | +2.93 ms |
+| Chip key, `chip-helper off`, back to back | 9.46 ms | 17.54 ms | +8.08 ms |
+| Key file, back to back | 3.04 ms | 1.97 ms | -1.07 ms |
 
-One run on the build that ships, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Each number is the median of 306 reads back to back, or of 156 reads each after 2 s of rest, a new process per read. The 0.6.0 column reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads post-quantum keys. The table is for a Mac: Linux reads and a read after a long idle are not in it. Method and raw numbers: [docs/pqc/evidence/t16-rc/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/).
+One run of the released 1.1.0 and the released 0.6.0, on one Apple M5 Pro with macOS 27.3, December 31, 2026. Each number is the median of 306 reads back to back, or of 156 reads each after 2 s of rest, a new process per read. The 0.6.0 column reads 0.6.0's classic chip key, which had no helper, and the same post-quantum key file as 1.1.0. The table is for a Mac: Linux reads and a read after a long idle are not in it. Method and raw numbers: [docs/pqc/evidence/t16-1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-1.1.0/). The same test on December 9 gave 11.92 ms for a chip key on 1.0.0 and 8.36 ms on 0.6.0 ([that run](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/)). Both versions were slower on December 31, on a newer macOS and a busier Mac; we did not measure why. Compare numbers only within one run.
 
-### 1.1.0: key-file reads are faster again, most of all on Linux.
+### 1.1.0 beside 1.0.1: key-file reads are faster, most of all on Linux.
 
 1.1.0 prepares the post-quantum key once per run instead of once per scope, and it finds a name faster in a large scope. A newer version of the `ml-kem` library does the math. On Linux it also skips a list of names that only a Mac uses.
 
@@ -108,13 +108,13 @@ One run on the build that ships, on one Apple M5 Pro with macOS 27.2.1, December
 | M5 Pro, five names from five scopes | 3.35 ms | 3.04 ms |
 | M5 Pro, one 1.2 MB scope | 8.68 ms | 7.67 ms |
 
-Each pair ran back to back, a new process per read, start-up included, on December 31, 2026. The Linux machine is an x86-64 cloud server. This run times the whole program its own way, so compare 1.1.0 with 1.0.1 here, and not with the 1.0.0 table. A Mac chip-key read does not use the new code. Method and all cases: [docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
+Each pair ran back to back, a new process per read, start-up included, on December 31, 2026. The Linux machine is an x86-64 cloud server. This run times the whole program its own way, so compare 1.1.0 with 1.0.1 here, and not with the table above. A Mac chip-key read does not use the new code. Method and all cases: [docs/pqc/evidence/v1.1.0/](https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/).
 
 With a chip key, a small helper stays running for your user while you use secrets, so a chip read does not start a helper of its own. It is on by default, holds the key's handle and never a value, and exits after 10 minutes without a read. `fastsecrets chip-helper off` turns it off ([fast chip reads](https://fastsecrets.abediaz.ai/docs/#chip-helper)).
 
 Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.x. Its results are under 0.6.0.
 
-0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
+0.6.0 and earlier: classic encryption by default, not post-quantum. 1.x cannot read their stores ([upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md)). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).
 
 ### 0.x: fastest with a key file. Fastest with the Secure Enclave chip and no plaintext cache.
 
@@ -153,15 +153,15 @@ We chose not to do that. fastsecrets goes to the chip on every read and keeps no
 
 **Research footnote:** fnox's daemon beats our chip reads by about 1 ms on the M5 (+1.04 ms) and 1.5 ms on the Air (+1.48 ms). It beats our chip mode on 7 of 9 ops. With no cache time limit configured (fnox v1.50.0), the daemon holds every decrypted secret in memory as plain text until it stops, and answers without touching the chip. Per measured op; there is no dump row; counts are for the default build. "Software" means an unencrypted key file at rest plus a names-only index. Chip numbers are compared with the cache-free field (fnox, sops), with fnox's plaintext-cache daemon row shown beside them. Medians of session medians.
 
-These 0.x tables and the 1.0.0 release run use different methods and builds, so their numbers do not compare.
+These 0.x tables and the 1.1.0 runs use different methods and builds, so their numbers do not compare.
 
 [Every table, every non-win, every raw attempt](https://fastsecrets.abediaz.ai/benchmark/), or straight to [secrets-index](https://github.com/abe238/secrets-index).
 
 ## From 32 ms to 3 ms in 0.x. Mostly by removing things.
 
-This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and in the public benchmark 0.x took 3 ms on an M5 Mac. 1.0.0 keeps that read path and changes the math under it. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.
+This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and in the public benchmark 0.x took 3 ms on an M5 Mac. 1.0.0 kept that read path and changed the math under it. 1.1.0 removed more work: it prepares the key once per run. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.
 
-1. **Stop spawning [`age`](https://github.com/FiloSottile/age)**, the tool the bash script started for every read. The binary decrypts the store itself, Secure Enclave keys included. In 1.0.0 it also encrypts every write: no [`age`](https://github.com/FiloSottile/age) process, no plugin process, no shell.
+1. **Stop spawning [`age`](https://github.com/FiloSottile/age)**, the tool the bash script started for every read. The binary decrypts the store itself, Secure Enclave keys included. Since 1.0.0 it also encrypts every write: no [`age`](https://github.com/FiloSottile/age) process, no plugin process, no shell.
 2. **One decrypt per scope.** Five names cost what one name costs. In the 0.x benchmark on the M5 chip path, five secrets took 9.06 ms and one took 9.05 ms.
 3. **A names-only index.** It records which scope holds which name, so a warm read decrypts one scope instead of all of them. No values, no keys.
 4. **No PATH search.** The reader never runs a binary it finds on PATH. That closed a security hole (see [the story](https://fastsecrets.abediaz.ai/story/#lessons)).
@@ -291,12 +291,12 @@ fastsecrets list                                   # names and scopes, never val
 - `init` makes the store at `~/.fastsecrets/store` (a git repository) and a post-quantum key at `~/.fastsecrets/key.txt`. On a Mac with a Secure Enclave, macOS 26 or newer and the chip helper (a `cargo install` has none), the key lives in the chip; elsewhere it is a key file, and `init` says why.
 - With a chip key, make the recovery key next: `fastsecrets recovery init`, in your own terminal.
 - `set` never takes the value as an argument. Run it in your own terminal, never in an agent's chat.
-- fastsecrets needs git. It runs no [age](https://github.com/FiloSottile/age) program, so neither age nor a plugin has to be installed. macOS 15 is the oldest system 1.0.0 was tested on.
+- fastsecrets needs git. It runs no [age](https://github.com/FiloSottile/age) program, so neither age nor a plugin has to be installed. macOS 15 is the oldest system 1.0.0 was tested on; 1.1.0 was tested on macOS 27.3.
 - More machines: add a private git remote and enroll each machine with its own key. A private key is never copied between machines.
 
 [The full guide: scopes, machines, sync, recovery, troubleshooting](https://fastsecrets.abediaz.ai/docs/)
 
-Recorded with 0.x in a throwaway home folder with a dummy value. The commands are the same in 1.0.0, which prints its own paths (`~/.fastsecrets`) and an `age1pq1...` key. `run` hands the value to the program; nothing prints it.
+Recorded with 0.x in a throwaway home folder with a dummy value. The commands are the same in 1.x, which prints its own paths (`~/.fastsecrets`) and an `age1pq1...` key. `run` hands the value to the program; nothing prints it.
 
 ## Rules your agent can follow today.
 
@@ -375,11 +375,11 @@ The fnox daemon row and its 7 wins over our 0.x chip mode.
 
 **I use 0.x. What changes?**
 
-1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md). On 0.6.0, `fastsecrets update` installs the latest 1.x release, so read that page first.
+1.x uses a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the [upgrade page](https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md). On 0.6.0, `fastsecrets update` installs the latest 1.x release, so read that page first.
 
 **How does it compare with other tools?**
 
-secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the [benchmark page](https://fastsecrets.abediaz.ai/benchmark/) under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back).
+secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the [benchmark page](https://fastsecrets.abediaz.ai/benchmark/) under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.1.0 reads one name in 1.97 ms with a key file and 13.30 ms with a chip key (helper on, back to back).
 
 **Why not cache decrypted secrets?**
 

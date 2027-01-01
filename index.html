@@ -4,8 +4,8 @@
 <!-- @head -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>fastsecrets: post-quantum secrets for AI agents, in 12 ms</title>
-<meta name="description" content="Post-quantum secrets for AI agents, in 12 ms. Your agent uses the key and never sees it, and every store file is encrypted with an ML-KEM-768 hybrid. On an Apple M5 Pro a chip-key read takes 11.92 ms and a key-file read takes 1.84 ms.">
+<title>fastsecrets: post-quantum secrets for AI agents, in 13 ms</title>
+<meta name="description" content="Post-quantum secrets for AI agents, in 13 ms. Your agent uses the key and never sees it, and every store file is encrypted with an ML-KEM-768 hybrid. On an Apple M5 Pro a chip-key read takes 13.30 ms and a key-file read takes 1.97 ms.">
 <link rel="canonical" href="https://fastsecrets.abediaz.ai/">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5ef">
@@ -23,16 +23,16 @@
 <script src="assets/ga.js" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="fastsecrets">
-<meta property="og:title" content="fastsecrets: post-quantum secrets for AI agents, in 12 ms">
-<meta property="og:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. On an Apple M5 Pro a chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0 (helper on, back to back), and a key-file read takes 1.84 ms.">
+<meta property="og:title" content="fastsecrets: post-quantum secrets for AI agents, in 13 ms">
+<meta property="og:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. On an Apple M5 Pro a chip-key read takes 13.30 ms, 3.84 ms more than 0.6.0 (helper on, back to back), and a key-file read takes 1.97 ms.">
 <meta property="og:url" content="https://fastsecrets.abediaz.ai/">
 <meta property="og:image" content="https://fastsecrets.abediaz.ai/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="fastsecrets: Post-quantum secrets for AI agents, in 12 ms. One name read on an Apple M5 Pro, median: a chip key takes 11.92 ms on 1.0.0 and 8.36 ms on 0.6.0 (helper on, back to back); a key file takes 1.84 ms on 1.0.0.">
+<meta property="og:image:alt" content="fastsecrets: Post-quantum secrets for AI agents, in 13 ms. One name read on an Apple M5 Pro, median: a chip key takes 13.30 ms on 1.1.0 and 9.46 ms on 0.6.0 (helper on, back to back); a key file takes 1.97 ms on 1.1.0.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="fastsecrets: post-quantum secrets for AI agents, in 12 ms">
-<meta name="twitter:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. On an Apple M5 Pro a chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0 (helper on, back to back), and a key-file read takes 1.84 ms.">
+<meta name="twitter:title" content="fastsecrets: post-quantum secrets for AI agents, in 13 ms">
+<meta name="twitter:description" content="Every store file is encrypted with one of age's post-quantum hybrids. Your agent uses the key and never sees it. On an Apple M5 Pro a chip-key read takes 13.30 ms, 3.84 ms more than 0.6.0 (helper on, back to back), and a key-file read takes 1.97 ms.">
 <meta name="twitter:image" content="https://fastsecrets.abediaz.ai/og.png">
 <script type="application/ld+json">{
  "@context": "https://schema.org",
@@ -42,7 +42,7 @@
    "@id": "https://fastsecrets.abediaz.ai/#site",
    "url": "https://fastsecrets.abediaz.ai/",
    "name": "fastsecrets",
-   "description": "Post-quantum secrets for AI agents, in 12 ms. Your agent uses the key and never sees it, and every store file is encrypted with an ML-KEM-768 hybrid. On an Apple M5 Pro a chip-key read takes 11.92 ms and a key-file read takes 1.84 ms.",
+   "description": "Post-quantum secrets for AI agents, in 13 ms. Your agent uses the key and never sees it, and every store file is encrypted with an ML-KEM-768 hybrid. On an Apple M5 Pro a chip-key read takes 13.30 ms and a key-file read takes 1.97 ms.",
    "author": {
     "@id": "https://fastsecrets.abediaz.ai/#author"
    }
@@ -85,7 +85,7 @@
      "name": "I use 0.x. What changes?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the upgrade page. On 0.6.0, fastsecrets update installs the latest 1.x release, so read that page first."
+      "text": "1.x uses a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the upgrade page. On 0.6.0, fastsecrets update installs the latest 1.x release, so read that page first."
      }
     },
     {
@@ -93,7 +93,7 @@
      "name": "How does it compare with other tools?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the benchmark page under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back)."
+      "text": "secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the benchmark page under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.1.0 reads one name in 1.97 ms with a key file and 13.30 ms with a chip key (helper on, back to back)."
      }
     },
     {
@@ -234,8 +234,8 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
       <h1>Post-quantum encrypted secrets <em>for people and AI agents.</em></h1>
       <p class="kicker">Your AI agent can use your passwords without ever seeing them. The key never shows up in its chat, its memory or its logs. And every secret is locked with post-quantum encryption, so a copy stolen today is built to stay locked when quantum computers arrive.</p>
       <p class="sub">One store, many machines, in a git repository you own. Each secret is a file encrypted with <a href="https://github.com/FiloSottile/age">age</a>'s post-quantum hybrids: ML-KEM-768 with X25519 for key files, ML-KEM-768 with P-256 for Mac chip keys. It reads and writes nothing else.</p>
-      <p class="sub">A chip-key read takes 11.92 ms, 3.56 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.84 ms. 1.1.0 makes key-file reads faster still: on a Linux server, five scopes went from 2.34 to 1.25 ms. <a href="#result">Details</a>.</p>
-      <p class="sub"><strong>Coming from 0.x?</strong> 1.0.0 starts a new store. Move your secrets with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>.</p>
+      <p class="sub">On 1.1.0 a chip-key read takes 13.30 ms, 3.84 ms more than 0.6.0's classic chip key (helper on, back to back, one M5 Pro). A key-file read, timed the same way, takes 1.97 ms, against 3.04 ms on 0.6.0. On a Linux server, 1.1.0 cut a read across five scopes from 2.34 to 1.25 ms. <a href="#result">Details</a>.</p>
+      <p class="sub"><strong>Coming from 0.x?</strong> 1.x uses a new store. Move your secrets with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>.</p>
       <!-- @install-hero -->
 <div class="install" data-tabs><div class="tabs" role="tablist" aria-label="Install with"><button class="tab" type="button" role="tab" id="hero-t-curl" aria-controls="hero-p-curl" aria-selected="true">curl</button><button class="tab" type="button" role="tab" id="hero-t-brew" aria-controls="hero-p-brew" aria-selected="false" tabindex="-1">brew</button><button class="tab" type="button" role="tab" id="hero-t-cargo" aria-controls="hero-p-cargo" aria-selected="false" tabindex="-1">cargo</button></div><div class="panel" role="tabpanel" id="hero-p-curl" aria-labelledby="hero-t-curl"><div class="panel-label">curl</div><div class="cmd" data-label="the curl install command"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/abe238/fastsecrets/main/install.sh | sh</code></pre></div><p>Prebuilt for macOS and Linux, arm64 and x86_64. Checks the sha256. Never uses sudo.</p></div><div class="panel" role="tabpanel" id="hero-p-brew" aria-labelledby="hero-t-brew"><div class="panel-label">brew</div><div class="cmd" data-label="the brew install command"><pre tabindex="0"><code>brew install abe238/tap/fastsecrets</code></pre></div><p>macOS and Linux.</p></div><div class="panel" role="tabpanel" id="hero-p-cargo" aria-labelledby="hero-t-cargo"><div class="panel-label">cargo</div><div class="cmd" data-label="the cargo install command"><pre tabindex="0"><code>cargo install fastsecrets &amp;&amp; fastsecrets setup-libexec</code></pre></div><p>From source. Run setup-libexec again after every upgrade.</p></div></div>
 <!-- /@install-hero -->
@@ -250,19 +250,19 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
       <div data-version="1.0.0">
         <div class="rulers">
           <figure class="ruler">
-            <figcaption><b>Read one name</b>, 1.0.0 beside 0.6.0. Apple M5 Pro, back to back, median; 1.0.0's chip helper on (0.6.0 had none). A shorter bar is faster.</figcaption>
-            <ul class="bars" style="--max:11.92">
-              <li class="me" style="--v:11.92"><span class="who">chip key, 1.0.0</span><span class="track"><span class="fill"></span><span class="val">11.92 ms</span></span></li>
-              <li style="--v:8.36"><span class="who">chip key, 0.6.0</span><span class="track"><span class="fill"></span><span class="val">8.36 ms</span></span></li>
-              <li class="me" style="--v:1.84"><span class="who">key file, 1.0.0</span><span class="track"><span class="fill"></span><span class="val">1.84 ms</span></span></li>
-              <li style="--v:2.68"><span class="who">key file, 0.6.0</span><span class="track"><span class="fill"></span><span class="val">2.68 ms</span></span></li>
+            <figcaption><b>Read one name</b>, 1.1.0 beside 0.6.0. Apple M5 Pro, back to back, median; 1.1.0's chip helper on (0.6.0 had none). A shorter bar is faster.</figcaption>
+            <ul class="bars" style="--max:13.30">
+              <li class="me" style="--v:13.30"><span class="who">chip key, 1.1.0</span><span class="track"><span class="fill"></span><span class="val">13.30 ms</span></span></li>
+              <li style="--v:9.46"><span class="who">chip key, 0.6.0</span><span class="track"><span class="fill"></span><span class="val">9.46 ms</span></span></li>
+              <li class="me" style="--v:1.97"><span class="who">key file, 1.1.0</span><span class="track"><span class="fill"></span><span class="val">1.97 ms</span></span></li>
+              <li style="--v:3.04"><span class="who">key file, 0.6.0</span><span class="track"><span class="fill"></span><span class="val">3.04 ms</span></span></li>
             </ul>
           </figure>
         </div>
-        <p class="note">Medians of 306 reads, a new process per read, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Mac only. The method is in <a href="#result">"What a read costs."</a></p>
+        <p class="note">Medians of 306 reads, a new process per read, on one Apple M5 Pro with macOS 27.3, December 31, 2026. Mac only. The method is in <a href="#result">"What a read costs."</a></p>
       </div>
       <div data-version="0.6.0">
-        <p class="vlabel">0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores (<a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>).</p>
+        <p class="vlabel">0.6.0 and earlier: classic encryption by default, not post-quantum. 1.x cannot read their stores (<a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>).</p>
         <div class="rulers">
           <figure class="ruler">
             <figcaption><b>Read one secret</b> with a key file. Apple M5 Pro, 0.x. A shorter bar is faster.</figcaption>
@@ -306,26 +306,26 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 <section id="result"><div class="wrap">
   <div class="sec-head">
     <h2>What a read costs.</h2>
-    <p class="lede">1.0.0 costs more time on the chip and less with a key file. Here is every number from the 1.0.0 release run, next to 0.6.0 on the same Mac.</p>
+    <p class="lede">1.1.0 costs more time on the chip than 0.6.0 and less with a key file. Here is every number, from one run on one Mac.</p>
   </div>
   <div class="vt md-skip" role="group" aria-label="Version shown on this page"><span class="vt-label" aria-hidden="true">Version</span><span class="vt-btns"><button type="button" data-v="1.0.0" aria-pressed="true">1.x (post-quantum)</button><button type="button" data-v="0.6.0" aria-pressed="false">0.6.0</button></span></div>
 
   <div data-version="1.0.0">
-    <h3>A chip-key read costs 3.56 ms more. A key-file read got faster.</h3>
-    <div class="tscroll" tabindex="0" role="region" aria-label="Read one name, 1.0.0 beside 0.6.0">
+    <h3>A chip-key read costs 3.84 ms more than on 0.6.0. A key-file read is faster.</h3>
+    <div class="tscroll" tabindex="0" role="region" aria-label="Read one name, 1.1.0 beside 0.6.0">
       <table>
         <caption>Read, one name, median (p50), Apple M5 Pro</caption>
-        <thead><tr><th scope="col">read</th><th scope="col" class="n">0.6.0</th><th scope="col" class="n us">1.0.0</th><th scope="col" class="n">1.0.0 minus 0.6.0</th></tr></thead>
+        <thead><tr><th scope="col">read</th><th scope="col" class="n">0.6.0</th><th scope="col" class="n us">1.1.0</th><th scope="col" class="n">1.1.0 minus 0.6.0</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Chip key, helper running (the default), back to back</th><td class="n">8.36 ms</td><td class="n us">11.92 ms</td><td class="n">+3.56 ms</td></tr>
-          <tr><th scope="row">Chip key, helper running, after 2 s of rest</th><td class="n">16.17 ms</td><td class="n us">19.80 ms</td><td class="n">+3.63 ms</td></tr>
-          <tr><th scope="row">Chip key, <code>chip-helper off</code>, back to back</th><td class="n">8.36 ms</td><td class="n us">16.45 ms</td><td class="n">+8.09 ms</td></tr>
-          <tr><th scope="row">Key file, back to back</th><td class="n">2.68 ms</td><td class="n us">1.84 ms</td><td class="n">-0.84 ms</td></tr>
+          <tr><th scope="row">Chip key, helper running (the default), back to back</th><td class="n">9.46 ms</td><td class="n us">13.30 ms</td><td class="n">+3.84 ms</td></tr>
+          <tr><th scope="row">Chip key, helper running, after 2 s of rest</th><td class="n">15.30 ms</td><td class="n us">18.23 ms</td><td class="n">+2.93 ms</td></tr>
+          <tr><th scope="row">Chip key, <code>chip-helper off</code>, back to back</th><td class="n">9.46 ms</td><td class="n us">17.54 ms</td><td class="n">+8.08 ms</td></tr>
+          <tr><th scope="row">Key file, back to back</th><td class="n">3.04 ms</td><td class="n us">1.97 ms</td><td class="n">-1.07 ms</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="small muted">One run on the build that ships, on one Apple M5 Pro with macOS 27.2.1, December 9, 2026. Each number is the median of 306 reads back to back, or of 156 reads each after 2 s of rest, a new process per read. The 0.6.0 column reads 0.6.0's own keys (a classic chip key, which had no helper, and a key file); 1.0.0 reads post-quantum keys. The table is for a Mac: Linux reads and a read after a long idle are not in it. Method and raw numbers: <a href="https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/">docs/pqc/evidence/t16-rc/</a>.</p>
-    <h3>1.1.0: key-file reads are faster again, most of all on Linux.</h3>
+    <p class="small muted">One run of the released 1.1.0 and the released 0.6.0, on one Apple M5 Pro with macOS 27.3, December 31, 2026. Each number is the median of 306 reads back to back, or of 156 reads each after 2 s of rest, a new process per read. The 0.6.0 column reads 0.6.0's classic chip key, which had no helper, and the same post-quantum key file as 1.1.0. The table is for a Mac: Linux reads and a read after a long idle are not in it. Method and raw numbers: <a href="https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-1.1.0/">docs/pqc/evidence/t16-1.1.0/</a>. The same test on December 9 gave 11.92 ms for a chip key on 1.0.0 and 8.36 ms on 0.6.0 (<a href="https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/t16-rc/">that run</a>). Both versions were slower on December 31, on a newer macOS and a busier Mac; we did not measure why. Compare numbers only within one run.</p>
+    <h3>1.1.0 beside 1.0.1: key-file reads are faster, most of all on Linux.</h3>
     <p>1.1.0 prepares the post-quantum key once per run instead of once per scope, and it finds a name faster in a large scope. A newer version of the <code>ml-kem</code> library does the math. On Linux it also skips a list of names that only a Mac uses.</p>
     <div class="tscroll" tabindex="0" role="region" aria-label="Key-file read, 1.0.1 beside 1.1.0">
       <table>
@@ -341,13 +341,13 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
         </tbody>
       </table>
     </div>
-    <p class="small muted">Each pair ran back to back, a new process per read, start-up included, on December 31, 2026. The Linux machine is an x86-64 cloud server. This run times the whole program its own way, so compare 1.1.0 with 1.0.1 here, and not with the 1.0.0 table. A Mac chip-key read does not use the new code. Method and all cases: <a href="https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/">docs/pqc/evidence/v1.1.0/</a>.</p>
+    <p class="small muted">Each pair ran back to back, a new process per read, start-up included, on December 31, 2026. The Linux machine is an x86-64 cloud server. This run times the whole program its own way, so compare 1.1.0 with 1.0.1 here, and not with the table above. A Mac chip-key read does not use the new code. Method and all cases: <a href="https://github.com/abe238/fastsecrets/tree/main/docs/pqc/evidence/v1.1.0/">docs/pqc/evidence/v1.1.0/</a>.</p>
     <p>With a chip key, a small helper stays running for your user while you use secrets, so a chip read does not start a helper of its own. It is on by default, holds the key's handle and never a value, and exits after 10 minutes without a read. <code>fastsecrets chip-helper off</code> turns it off (<a href="docs/#chip-helper">fast chip reads</a>).</p>
     <p>Our public cross-tool benchmark, secrets-index, measured 0.x and has not been rerun on 1.x. Its results are under 0.6.0.</p>
   </div>
 
   <div data-version="0.6.0">
-    <p class="vlabel">0.6.0 and earlier: classic encryption by default, not post-quantum. 1.0.0 cannot read their stores (<a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).</p>
+    <p class="vlabel">0.6.0 and earlier: classic encryption by default, not post-quantum. 1.x cannot read their stores (<a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>). These are secrets-index results for a 0.x build (the Mac rows ran 0.3.1).</p>
     <h3>0.x: fastest with a key file. Fastest with the Secure Enclave chip and no plaintext cache.</h3>
     <p class="prose">We built a public benchmark called secrets-index. We ran it on an Apple M5 Pro, a MacBook Air (M4) and a Linux server. Each tool is compared in its own key mode, operation by operation. We publish every timed run, so you can reproduce our math.</p>
 
@@ -387,7 +387,7 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
     </div>
 
     <details class="research"><summary>Research footnote</summary><div><p>fnox's daemon beats our chip reads by about 1 ms on the M5 (+1.04 ms) and 1.5 ms on the Air (+1.48 ms). It beats our chip mode on 7 of 9 ops. With no cache time limit configured (fnox v1.50.0), the daemon holds every decrypted secret in memory as plain text until it stops, and answers without touching the chip. Per measured op; there is no dump row; counts are for the default build. "Software" means an unencrypted key file at rest plus a names-only index. Chip numbers are compared with the cache-free field (fnox, sops), with fnox's plaintext-cache daemon row shown beside them. Medians of session medians.</p></div></details>
-    <p>These 0.x tables and the 1.0.0 release run use different methods and builds, so their numbers do not compare.</p>
+    <p>These 0.x tables and the 1.1.0 runs use different methods and builds, so their numbers do not compare.</p>
   </div>
   <p><a href="benchmark/">Every table, every non-win, every raw attempt</a>, or straight to <a href="https://github.com/abe238/secrets-index">secrets-index</a>.</p>
 </div></section>
@@ -395,12 +395,12 @@ abe-net,abe-net-foot{--an-bg:oklch(22% 0.03 272);--an-ink:oklch(97.4% 0.009 80);
 <section id="how"><div class="wrap">
   <div class="sec-head">
     <h2>From 32 ms to 3 ms in 0.x. Mostly by removing things.</h2>
-    <p class="lede">This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and in the public benchmark 0.x took 3 ms on an M5 Mac. 1.0.0 keeps that read path and changes the math under it. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.</p>
+    <p class="lede">This started as a bash script that took 32 ms to read one secret. We rewrote the reader in Rust, a language built for fast, safe programs, and in the public benchmark 0.x took 3 ms on an M5 Mac. 1.0.0 kept that read path and changed the math under it. 1.1.0 removed more work: it prepares the key once per run. AI agents did a lot of the building, and we kept notes like anthropologists, mistakes included.</p>
   </div>
   <div class="split wide-r">
     <div>
       <ol class="steps">
-        <li><strong>Stop spawning <a href="https://github.com/FiloSottile/age"><code>age</code></a></strong>, the tool the bash script started for every read. The binary decrypts the store itself, Secure Enclave keys included. In 1.0.0 it also encrypts every write: no <a href="https://github.com/FiloSottile/age"><code>age</code></a> process, no plugin process, no shell.</li>
+        <li><strong>Stop spawning <a href="https://github.com/FiloSottile/age"><code>age</code></a></strong>, the tool the bash script started for every read. The binary decrypts the store itself, Secure Enclave keys included. Since 1.0.0 it also encrypts every write: no <a href="https://github.com/FiloSottile/age"><code>age</code></a> process, no plugin process, no shell.</li>
         <li><strong>One decrypt per scope.</strong> Five names cost what one name costs. In the 0.x benchmark on the M5 chip path, five secrets took 9.06 ms and one took 9.05 ms.</li>
         <li><strong>A names-only index.</strong> It records which scope holds which name, so a warm read decrypts one scope instead of all of them. No values, no keys.</li>
         <li><strong>No PATH search.</strong> The reader never runs a binary it finds on PATH. That closed a security hole (see <a href="story/#lessons">the story</a>).</li>
@@ -578,7 +578,7 @@ fastsecrets list                                   <span class="c"># names and s
         <li><code>init</code> makes the store at <code>~/.fastsecrets/store</code> (a git repository) and a post-quantum key at <code>~/.fastsecrets/key.txt</code>. On a Mac with a Secure Enclave, macOS 26 or newer and the chip helper (a <code>cargo install</code> has none), the key lives in the chip; elsewhere it is a key file, and <code>init</code> says why.</li>
         <li>With a chip key, make the recovery key next: <code>fastsecrets recovery init</code>, in your own terminal.</li>
         <li><code>set</code> never takes the value as an argument. Run it in your own terminal, never in an agent's chat.</li>
-        <li>fastsecrets needs git. It runs no <a href="https://github.com/FiloSottile/age">age</a> program, so neither age nor a plugin has to be installed. macOS 15 is the oldest system 1.0.0 was tested on.</li>
+        <li>fastsecrets needs git. It runs no <a href="https://github.com/FiloSottile/age">age</a> program, so neither age nor a plugin has to be installed. macOS 15 is the oldest system 1.0.0 was tested on; 1.1.0 was tested on macOS 27.3.</li>
         <li>More machines: add a private git remote and enroll each machine with its own key. A private key is never copied between machines.</li>
       </ul>
       <p style="margin-top:1.4rem"><a href="docs/">The full guide: scopes, machines, sync, recovery, troubleshooting</a></p>
@@ -592,7 +592,7 @@ fastsecrets list                                   <span class="c"># names and s
         <source src="assets/demos/quickstart.webm" type="video/webm">
       </video>
     </div>
-    <figcaption class="media-cap">Recorded with 0.x in a throwaway home folder with a dummy value. The commands are the same in 1.0.0, which prints its own paths (<code>~/.fastsecrets</code>) and an <code>age1pq1...</code> key. <code>run</code> hands the value to the program; nothing prints it.</figcaption>
+    <figcaption class="media-cap">Recorded with 0.x in a throwaway home folder with a dummy value. The commands are the same in 1.x, which prints its own paths (<code>~/.fastsecrets</code>) and an <code>age1pq1...</code> key. <code>run</code> hands the value to the program; nothing prints it.</figcaption>
   </figure>
 </div></section>
 
@@ -678,8 +678,8 @@ python3 verify.py --quick    <span class="c"># about 10 s</span></code></pre></d
 <section id="faq"><div class="wrap">
   <h2>Questions</h2>
   <div class="faq prose" style="margin-top:1.6rem">
-    <details><summary>I use 0.x. What changes?</summary><p>1.0.0 starts a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>. On 0.6.0, <code>fastsecrets update</code> installs the latest 1.x release, so read that page first.</p></details>
-    <details><summary>How does it compare with other tools?</summary><p>secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the <a href="benchmark/">benchmark page</a> under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.0.0 reads one name in 1.84 ms with a key file and 11.92 ms with a chip key (helper on, back to back).</p></details>
+    <details><summary>I use 0.x. What changes?</summary><p>1.x uses a new store: it does not read a 0.x store, and no further 0.x releases are planned. Move your secrets once, by hand, with the <a href="https://github.com/abe238/fastsecrets/blob/main/docs/upgrade-from-0.x.md">upgrade page</a>. On 0.6.0, <code>fastsecrets update</code> installs the latest 1.x release, so read that page first.</p></details>
+    <details><summary>How does it compare with other tools?</summary><p>secrets-index compared fastsecrets 0.x with fnox, sops and others, and its results are on the <a href="benchmark/">benchmark page</a> under 0.6.0. It has not been rerun on 1.x. On one M5 Pro, 1.1.0 reads one name in 1.97 ms with a key file and 13.30 ms with a chip key (helper on, back to back).</p></details>
     <details><summary>Why not cache decrypted secrets?</summary><p>A cache keeps every secret in plain text in a long-lived process. fastsecrets decrypts from the store on every read and keeps no value between calls. With a chip key, the helper that stays running holds the key's handle, never a value or a file key.</p></details>
     <details><summary>What does "software mode" mean?</summary><p>A key file: the whole private key in a file, mode 600, plus a names-only index. Anyone who can read the key file can read every secret it is a recipient of. Linux uses one, and so do Macs without a Secure Enclave, Macs on macOS older than 26, installs without the chip helper, and <code>init --file</code>.</p></details>
     <details><summary>Does it need a daemon or a background process?</summary><p>With a chip key, a small one, on by default: the chip helper stays running for your user while you use secrets, holds only the key's handle, and exits after 10 minutes without a read. <code>fastsecrets chip-helper off</code> turns it off. With a key file, <code>get</code> and <code>run</code> keep nothing resident. <code>sync install</code> runs an hourly <code>load</code> to keep machines current; that job serves no reads.</p></details>
@@ -737,7 +737,7 @@ python3 verify.py --quick    <span class="c"># about 10 s</span></code></pre></d
 @media (prefers-reduced-motion:reduce){.abe-net__chev{transition:none}}</style><footer class="abe-foot"><div class="abe-foot__in"><a class="abe-foot__lead" href="https://abediaz.ai/">More from Abe Diaz</a><a href="https://decisiontune.com">DecisionTune</a><a href="https://impactsignals.ai">Impact Signals</a><a href="https://decisiontune.com/realstop/">RealStop</a><a href="https://fastsecrets.abediaz.ai" aria-current="page">fastsecrets</a><a href="https://secrets-index.abediaz.ai">secrets-index</a><a href="https://sparephone.abediaz.ai">sparephone</a><a href="https://marathon.abediaz.ai">Marathon</a><a href="https://onionskin.abediaz.ai">Onionskin</a><a href="https://hotin.ai">hotin</a><a href="https://shelf-contained.abediaz.ai">Shelf Contained</a><span class="abe-foot__own">Opinions are my own.</span></div></footer></template></abe-net-foot><!-- abe-net:foot:end -->
 <!-- @foot -->
 <footer class="foot"><div class="wrap">
-<p class="line">fastsecrets. Post-quantum secrets for AI agents, in 12 ms.</p>
+<p class="line">fastsecrets. Post-quantum secrets for AI agents, in 13 ms.</p>
 <ul>
 <li><a href="https://github.com/abe238/fastsecrets">GitHub</a></li>
 <li><a href="https://github.com/abe238/fastsecrets/blob/main/README.md">README</a></li>
