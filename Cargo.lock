@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "fastsecrets"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "age",
  "age-core",

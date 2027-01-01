@@ -78,7 +78,7 @@ chmod 755 "$IP/bin/fastsecrets"
 out="$(SI "$H" "$T/new/state" 2>&1)"; r=$?
 eq "install: exit 0" "$r" "0"
 if is_mac; then
-  has "the job runs the binary's sync run" "$(job)" "<array><string>$IP/bin/fastsecrets</string><string>sync</string><string>run</string></array>"
+  has "the job runs the binary's sync run" "$(job)" "<array><string>/bin/sh</string><string>-c</string><string>exec &quot;\$0&quot; sync run</string><string>$IP/bin/fastsecrets</string></array>"
   has "launchctl loaded that file" "$(cat "$T/launchctl.log")" "bootstrap gui/$(id -u) $PLIST"
 else
   has "the job runs the binary's sync run" "$(job)" "17 * * * * $IP/bin/fastsecrets sync run >/dev/null 2>&1 # fastsecrets-sync"
@@ -194,7 +194,7 @@ has "sync status names the 0.x job" "$(PATH="$REC:$PATH" S sync status 2>&1)" "f
 has "verify warns of it" "$(PATH="$REC:$PATH" S verify 2>&1)" "warning: $want"
 rc "sync install over it: exit 0" 0 SI "$H" "$T/new/state"
 if is_mac; then
-  has "the plist is 1.0's" "$(job)" "<array><string>$IP/bin/fastsecrets</string><string>sync</string><string>run</string></array>"
+  has "the plist is 1.0's" "$(job)" "<array><string>/bin/sh</string><string>-c</string><string>exec &quot;\$0&quot; sync run</string><string>$IP/bin/fastsecrets</string></array>"
   hasnt "nothing of the 0.x job is left" "$(job)" "fastsecrets-sync</string>"
 else
   eq "one marker line is left" "$(grep -c '# fastsecrets-sync$' "$T/crontab.txt")" "1"
@@ -229,7 +229,7 @@ if is_mac; then
   PX="$T/odd &<>\"' prefix"; HX="$(mk_prefix "$PX")"; SX="$T/odd &<>\"' state"
   rc "install from a prefix with & < > \" ': exit 0" 0 SI "$HX" "$SX"
   yes "the plist is well-formed" plutil -lint "$PLIST"
-  eq "the job runs that path" "$(plutil -extract ProgramArguments.0 raw -o - "$PLIST")" "$PX/bin/fastsecrets"
+  eq "the job runs that path" "$(plutil -extract ProgramArguments.3 raw -o - "$PLIST")" "$PX/bin/fastsecrets"
   eq "its log is in that state dir" "$(plutil -extract StandardOutPath raw -o - "$PLIST")" "$SX/sync.launchd.log"
   eq "the label as before" "$(plutil -extract Label raw -o - "$PLIST")" "com.fastsecrets.sync"
   rm -f "$PLIST"
@@ -252,4 +252,80 @@ else
   refused "a tab in the prefix" "$(mk_prefix "$T/tab$(printf '\t')prefix")" "$T/tab-state"
 fi
 rm -f "$PLIST" "$T/crontab.txt"
+
+# ---- an upgrade must not stop a Mac's job ----
+# launchd refuses a program that changed since the login that loaded its job. The job of
+# 1.1.1 starts /bin/sh, which does not change; the one of 1.1.0 and before is named, and
+# converted. On Linux too, with a uname that says Darwin: the code only asks uname, launchctl
+# and the plist. The launchctl here answers print with what $T/lprint holds (exit 113, no
+# such job, without it; $T/nodomain: no login session) and fails bootstrap while
+# $T/bootfail holds a number above 0.
+FM="$T/fakemac"; mkdir -p "$FM"
+printf '#!/bin/sh\n[ "$*" = -s ] && { echo Darwin; exit 0; }\nexec /usr/bin/uname "$@"\n' >"$FM/uname"
+cat >"$FM/launchctl" <<X
+#!/bin/sh
+echo "launchctl \$*" >>"$T/fm.log"
+case "\$1" in
+  print)
+    [ ! -e "$T/nodomain" ] || exit 113
+    case "\$2" in */com.fastsecrets.sync) cat "$T/lprint" 2>/dev/null || exit 113 ;; esac ;;
+  bootstrap)
+    n="\$(cat "$T/bootfail" 2>/dev/null || echo 0)"
+    [ "\$n" -le 0 ] || { echo \$((n-1)) >"$T/bootfail"; exit 5; } ;;
+esac
+exit 0
+X
+chmod +x "$FM"/*
+MS="$T/mac-state"
+mac() { env PATH="$FM:$PATH" FASTSECRETS_STATE_DIR="$MS" FASTSECRETS_DIR="$T/no-store" "$FS" "$@"; }
+# A 1.1.0 job with an edit by hand in it, as the README describes for the keychain backend.
+direct_plist() {
+  mkdir -p "$(dirname "$PLIST")"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n  <key>Label</key><string>com.fastsecrets.sync</string>\n  <key>ProgramArguments</key>\n  <array><string>/opt/a &amp; b/bin/fastsecrets</string><string>sync</string><string>run</string></array>\n  <key>EnvironmentVariables</key>\n  <dict><key>FASTSECRETS_BACKEND</key><string>keychain</string></dict>\n</dict>\n</plist>\n' >"$PLIST"
+}
+shell_line='<array><string>/bin/sh</string><string>-c</string><string>exec &quot;$0&quot; sync run</string><string>/opt/a &amp; b/bin/fastsecrets</string></array>'
+risk="the next upgrade can stop the hourly sync; run: fastsecrets sync install"
+stopped="macOS stopped the hourly sync after an upgrade; run: fastsecrets sync install"
+direct_plist; printf '  state = not running\n  last exit code = 0\n' >"$T/lprint"
+has "status: the 1.1.0 job is at risk" "$(mac sync status 2>&1)" "fastsecrets sync: $risk"
+printf '  state = not running\n  last exit reason = OS_REASON_CODESIGNING\n' >"$T/lprint"
+has "status: a job macOS stopped" "$(mac sync status 2>&1)" "fastsecrets sync: $stopped"
+rm "$T/lprint"
+has "status: a job that is not loaded" "$(mac sync status 2>&1)" "installed but not loaded; run: fastsecrets sync install"
+: >"$T/nodomain"
+hasnt "no login session: not called unloaded" "$(mac sync status 2>&1)" "not loaded"
+rm "$T/nodomain"; printf '  last exit code = 0\n' >"$T/lprint"
+if is_mac; then
+  # verify, on a sound store: a stopped or unloaded job is a problem, one at risk a warning.
+  vm() { env PATH="$FM:$PATH" FASTSECRETS_DIR="$FASTSECRETS_DIR" "$FS" verify --offline 2>&1; }
+  has "verify warns of a job at risk" "$(vm)" "warning: $risk"
+  printf '  last exit reason = OS_REASON_CODESIGNING\n' >"$T/lprint"
+  out="$(vm)"; r=$?
+  has "verify: a stopped job is a problem" "$out" "problem: $stopped"
+  eq "and fails" "$r" "1"
+  printf '  last exit code = 0\n' >"$T/lprint"
+fi
+# The hourly run gives its own job the new form, and reloads nothing (that would end it).
+: >"$T/fm.log"
+rc "a run of the 1.1.0 job (no store here: exit 1)" 1 mac sync run
+has "its file has the new form" "$(cat "$PLIST")" "$shell_line"
+has "an edit by hand is kept" "$(cat "$PLIST")" "<key>FASTSECRETS_BACKEND</key><string>keychain</string>"
+has "the log says so" "$(cat "$MS/sync.log")" "the job now starts through /bin/sh"
+hasnt "nothing was reloaded" "$(cat "$T/fm.log")" "bootstrap"
+no "no half-written file is left" test -e "$PLIST.new"
+hasnt "status: no longer at risk" "$(mac sync status 2>&1)" "sync install"
+before="$(cat "$PLIST")"; mac sync run >/dev/null 2>&1
+eq "the next run leaves the file as it is" "$(cat "$PLIST")" "$before"
+eq "and does not say it again" "$(grep -c 'now starts through' "$MS/sync.log")" "1"
+# What the job starts: sh hands over to the program at that path, whatever is there by then.
+mkdir -p "$T/sh job"; printf '#!/bin/sh\necho "ran $*"\n' >"$T/sh job/fastsecrets"; chmod 755 "$T/sh job/fastsecrets"
+eq "the job's line runs the binary" "$(/bin/sh -c 'exec "$0" sync run' "$T/sh job/fastsecrets")" "ran sync run"
+# sync install: the new form, and a bootstrap that fails while the old job goes is retried.
+echo 2 >"$T/bootfail"; : >"$T/fm.log"
+rc "install: a slow bootout is waited for" 0 env PATH="$FM:$PATH" FASTSECRETS_STATE_DIR="$MS" "$H/fastsecrets-sync" install
+eq "three tries" "$(grep -c bootstrap "$T/fm.log")" "3"
+has "the new form" "$(cat "$PLIST")" '<string>exec &quot;$0&quot; sync run</string><string>'"$IP/bin/fastsecrets</string></array>"
+echo 9 >"$T/bootfail"
+rc "install: launchd refuses for good: exit 1" 1 env PATH="$FM:$PATH" FASTSECRETS_STATE_DIR="$MS" "$H/fastsecrets-sync" install
+rm -f "$PLIST" "$T/lprint" "$T/bootfail"
 finish

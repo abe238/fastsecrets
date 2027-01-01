@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.1 (2027-01-01)
+
+### Fixed
+
+- On a Mac, an upgrade no longer stops the hourly sync. At login macOS ties a background job
+  to the exact program it starts, so the job written by 1.1.0 and earlier could stop at the
+  next upgrade. The job now starts through `/bin/sh`, which an upgrade does not change.
+- `fastsecrets verify` and `fastsecrets sync status` name a job that macOS stopped, one that
+  is not loaded, and one the next upgrade could stop, with the command that fixes it.
+- `fastsecrets update` converts an older job before it upgrades, and an older job that still
+  runs converts itself.
+
+**If a Mac of yours runs the hourly sync:** run `fastsecrets sync install` once after
+upgrading to 1.1.1. Nothing changes in the store, the keys or the speed of a read.
+
 ## 1.1.0 (2026-12-31)
 
 ### Changed

@@ -45,6 +45,8 @@ class Fastsecrets < Formula
   def caveats
     <<~EOS
       Start with: fastsecrets init
+      On a Mac that runs the hourly sync since 1.1.0 or earlier, once after upgrading:
+        fastsecrets sync install
     EOS
   end
 

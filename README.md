@@ -518,6 +518,8 @@ read is finished from a machine that can, with `fastsecrets edit --reencrypt <sc
 LaunchAgent labeled `com.fastsecrets.sync` on macOS, a cron line tagged `# fastsecrets-sync`
 on Linux). With the opt-in `keychain` backend on a Mac, `load` also fills the login keychain
 as a cache for other programs and prunes what the store no longer defines. `fastsecrets verify` reports a sync that stopped.
+After upgrading a Mac from 1.1.0 or earlier, run `fastsecrets sync install` once: macOS could
+stop the older job after an upgrade, and from 1.1.1 on it cannot.
 
 **The recovery key:** `fastsecrets recovery init`, in your own terminal (an agent's shell
 refuses it), makes one extra post-quantum key and locks it with a passphrase that it makes
